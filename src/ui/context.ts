@@ -1,4 +1,4 @@
-import { PAGE_SIZES, PHONE_PAGE, SURFACE_PAGE, type PageSize } from '../model/make';
+import { ALL_SIZES, PHONE_PAGE, SURFACE_PAGE, type PageSize } from '../model/make';
 import { PAPERS } from '../model/tools';
 import type { IdbStore } from '../store/idb';
 import type { Saver } from '../store/saver';
@@ -42,6 +42,6 @@ export function lastPaper(): string {
 /** The size last chosen for a new notebook, or else the one that suits this device. */
 export function lastSize(phone: boolean): PageSize {
   const id = recall('size', '');
-  return PAGE_SIZES.find((s) => s.id === id) ?? deviceSize(phone);
+  return ALL_SIZES.find((s) => s.id === id) ?? deviceSize(phone);
 }
 export const deviceSize = (phone: boolean): PageSize => (phone ? PHONE_PAGE : SURFACE_PAGE);

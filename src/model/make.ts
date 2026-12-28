@@ -22,12 +22,22 @@ export const PAGE_SIZES: readonly PageSize[] = [
   paperSize('tabloid', 'Tabloid', 279.4, 431.8),
 ];
 
-export const sizeOf = (page: { width: number }): PageSize | undefined => PAGE_SIZES.find((s) => s.width === page.width);
+/**
+ * The same papers on their side, in the same order. Each is a tenth of a millimetre wider than it
+ * should be, because A5 on its side is otherwise exactly as wide as upright A4.
+ */
+export const LANDSCAPE: readonly PageSize[] = PAGE_SIZES.map((s) =>
+  ({ id: `${s.id}-landscape`, name: s.name, width: s.height + 1, height: s.width, mm: [s.mm[1], s.mm[0]] }));
 
-/** Points, 72 to the inch. Standard papers print at their true size. The two screen shapes print as wide as A4. */
+export const ALL_SIZES: readonly PageSize[] = [...PAGE_SIZES, ...LANDSCAPE];
+
+export const sizeOf = (page: { width: number }): PageSize | undefined => ALL_SIZES.find((s) => s.width === page.width);
+
+/** Points, 72 to the inch. Standard papers print at their true size. The two screen shapes print as wide as A4 held the same way. */
 export function printSize(page: { width: number; height: number }): { width: number; height: number } {
   const size = sizeOf(page);
-  const width = !size || size === PHONE_PAGE || size === SURFACE_PAGE ? 595 : (size.mm[0] * 72) / 25.4;
+  const screen = !size || size.name === PHONE_PAGE.name || size.name === SURFACE_PAGE.name;
+  const width = !screen ? (size.mm[0] * 72) / 25.4 : size && LANDSCAPE.includes(size) ? 842 : 595;
   return { width, height: (width * page.height) / page.width };
 }
 

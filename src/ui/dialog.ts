@@ -1,4 +1,4 @@
-import { PAGE_SIZES, type PageSize } from '../model/make';
+import { LANDSCAPE, PAGE_SIZES, type PageSize } from '../model/make';
 import { paperSample } from '../ink/drawn';
 import { PAPERS } from '../model/tools';
 import { button, h, swatch } from './dom';
@@ -51,19 +51,30 @@ export async function askNotebook(name: string, paper: string, size: PageSize, p
     type: 'button', onclick: () => { paper = id; mark(papers, i); },
   }, paperSample(id, size, Math.round(64 * devicePixelRatio)), label));
   const measure = h('span', { class: 'detail', role: 'status' });
+  let landscape = LANDSCAPE.includes(size);
   const setSize = (i: number) => {
-    size = PAGE_SIZES[i]!;
+    size = (landscape ? LANDSCAPE : PAGE_SIZES)[i]!;
     mark(sizes, i);
+    mark(ways, landscape ? 1 : 0);
     measure.textContent = `${size.mm[0]} × ${size.mm[1]} mm`;
   };
   const sizes = PAGE_SIZES.map((s, i) => h('button', { type: 'button', onclick: () => setSize(i) }, s.name));
+  const ways = ['Portrait', 'Landscape'].map((way, i) => h('button', {
+    type: 'button',
+    onclick: () => {
+      const at = (landscape ? LANDSCAPE : PAGE_SIZES).indexOf(size);
+      landscape = i === 1;
+      setSize(at);
+    },
+  }, way));
   mark(papers, PAPERS.findIndex(([id]) => id === paper));
-  setSize(PAGE_SIZES.indexOf(size));
+  setSize((landscape ? LANDSCAPE : PAGE_SIZES).indexOf(size));
   const answer = show<NotebookChoice>('New notebook', [
     input,
     h('div', { class: 'papers', role: 'group', 'aria-label': 'Paper' }, ...papers),
     h('div', { class: 'size-name' }, h('h2', {}, 'Size'), measure),
     h('div', { class: 'sizes', role: 'group', 'aria-label': 'Size' }, ...sizes),
+    h('div', { class: 'ways', role: 'group', 'aria-label': 'Which way up' }, ...ways),
   ], (close) => {
     const submit = h('button', { type: 'submit', class: 'main' }, 'Create');
     submit.addEventListener('click', () => close({ title: input.value.trim() || name, paper, size }));

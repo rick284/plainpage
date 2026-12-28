@@ -149,6 +149,6 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 
 **Page sizes and zoom**, asked for by the owner
 - Sizes are true to life at 9 units to the millimetre, so handwriting and ruled lines are the same real size on A5 and A4. PDFs of standard papers come out at their true size. Pocket and Notebook still print as wide as A4.
-- A page's size is known from its width, so nothing new is stored. Legal is a tenth of a millimetre wider than Letter to keep them apart.
+- A page's size is known from its width, so nothing new is stored. Legal is a tenth of a millimetre wider than Letter to keep them apart. Landscape papers are a tenth wider than they should be for the same reason.
 - An added page copies the size of the last page, whichever device adds it. It used to take the device's own shape.
 - Full page stays on when turning pages and when the window changes shape.

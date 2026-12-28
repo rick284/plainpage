@@ -242,7 +242,7 @@ Order:
 
 ### 8.4 Pages and paper
 
-- Page sizes: Notebook 3:4 (1620 × 2160 logical units), Pocket 9:16 (954 × 1696), A3, A4, A5, A6, B5, Letter, Legal and Tabloid, at 9 units to the millimetre. A new notebook starts on the size last chosen, or at first the one that suits the device. Quick sheets use the device's own. The size is stored on the page, and added pages copy the page before.
+- Page sizes: Notebook 3:4 (1620 × 2160 logical units), Pocket 9:16 (954 × 1696), A3, A4, A5, A6, B5, Letter, Legal and Tabloid, portrait or landscape, at 9 units to the millimetre. A new notebook starts on the size last chosen, or at first the one that suits the device. Quick sheets use the device's own. The size is stored on the page, and added pages copy the page before.
 - Any page can grow downward. A page is never reflowed to fit another device: it fits to width, then zooms.
 - Papers: plain, ruled (narrow, wide), grid, dotted, checklist, day plan, meeting. Draw them in code.
 - A new notebook asks for its paper, shown as small pictures, and starts on the last one chosen. Quick sheets use the same one. Each device remembers its own. A page added at the end copies the paper of the last page.

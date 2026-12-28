@@ -72,7 +72,8 @@ dialog .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; }
 .papers canvas { width: 64px; border: 1px solid var(--ink-2); }
 .size-name { display: flex; justify-content: space-between; align-items: baseline; }
 .size-name h2 { margin-bottom: var(--u); }
-.sizes { display: grid; grid-template-columns: repeat(5, auto); margin-bottom: calc(2 * var(--u)); }
+.sizes { display: grid; grid-template-columns: repeat(5, auto); }
+.ways { display: grid; grid-template-columns: 1fr 1fr; margin: var(--u) 0 calc(2 * var(--u)); border: 1px solid var(--rule); }
 .sizes button { min-width: 0; padding: 0; font-size: 13px; }
 dialog button.row .detail { margin-left: auto; text-align: right; }
 dialog button.row { width: 100%; justify-content: flex-start; padding: 0 var(--u); border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; text-align: left; }
