@@ -11,6 +11,15 @@ How to read it:
 
 ---
 
+## 0. Changes
+
+- **28 Dec 2026, B:** attachments, photos, web pages, slides and sheets added; draw on all of them (section 10.6). Affects the data model in Phase 1 and the work in Phase 6. Phase 0 is unchanged.
+- **28 Dec 2026, A:** phone is finger-first; the Surface pen decides the stack (section 5).
+
+### Message for a build already under way
+
+> The spec has changed. Replace docs/BUILD-SPEC.md with the new copy and read sections 0, 9.1, 9.3, 10.6 and Phases 1 and 6. Finish the phase you are on first. Tell me which existing code the new model affects before you change it. If Phase 1 has started, add the page `background` and `Placed` object types and their operations now, with a migration that keeps every existing note, even though the import screens come in Phase 6. Do not build Phase 6 early.
+
 ## 1. Kickoff prompt
 
 Paste this into Claude Code in an empty repo that contains this file:
@@ -43,13 +52,13 @@ Version 1 is finished when all of these are true. Everything else is version 2.
 3. A page written on one device appears on the other, and offline edits on both merge with nothing lost.
 4. Folders, tags, favourites, search, page overview, layers and undo all work.
 5. Today's Google Calendar is in the app. One tap makes a meeting note tied to the event.
-6. I can bring in a PDF, Google Doc or Word file from Drive, write on it, and send a marked-up PDF back.
+6. I can bring in a PDF, Google Doc, Word file, photo or web page, draw on it, attach it inside a notebook, and send a marked-up PDF back.
 7. I can turn handwriting into text and send it to a Google Doc or Word file.
 8. A dated backup is made weekly, and I have restored one successfully.
 
 ### In version 1
 
-Notebooks, quick sheets, folders, tags, favourites, trash; nine writing tools, eraser, lasso, shapes, layers; plain, ruled, grid and dotted pages; typed text; PDF markup; handwriting conversion and search; Drive sync; Calendar; Docs and Word in and out; backup.
+Notebooks, quick sheets, folders, tags, favourites, trash; nine writing tools, eraser, lasso, shapes, layers; plain, ruled, grid and dotted pages; typed text; attachments; drawing on PDFs, documents, slides, sheets, photos and web pages; handwriting conversion and search; Drive sync; Calendar; Docs and Word in and out; backup.
 
 ### Not in version 1
 
@@ -127,9 +136,10 @@ Priority: when time or design has to favour one, the Surface pen wins.
 | Stroke outline | `perfect-freehand` (MIT) plus our own brush settings |
 | Local storage | IndexedDB behind a `Store` interface |
 | Offline | Service worker caching the app shell |
-| Server | Netlify Functions: Google token broker and Claude proxy only |
+| Server | Netlify Functions: Google token broker, Claude proxy and web page fetcher only |
 | PDF | `pdfjs-dist` to view, `pdf-lib` to export |
 | Word | `mammoth` to read, `docx` to create |
+| Web pages | `@mozilla/readability` on the server, then Drive conversion to PDF |
 | Tests | Vitest, `fast-check` for merging, Playwright for screens |
 
 **Fallback:** keep all drawing behind an `InkSurface` interface. If the Surface pen fails Phase 0, repeat the ink test in Flutter, then in a native Windows app, before building anything else. Keep the same stroke format. The phone stays on the web app: finger writing does not justify a separate native build.
@@ -141,10 +151,10 @@ src/
   store/      IndexedDB, migrations
   sync/       drive client, outbox, puller, snapshots
   google/     auth client, calendar, docs, picker
-  files/      pdf, word, export
+  files/      assets, import, pdf, word, web, export
   recognise/  page image, conversion, search index
   ui/         screens, toolbar, panels, tokens.css
-netlify/functions/   auth-start, auth-callback, token, disconnect, recognise
+netlify/functions/   auth-start, auth-callback, token, disconnect, recognise, fetch-page
 spike/               Phase 0 page
 docs/                BUILD-SPEC, DECISIONS, RESULTS
 ```
@@ -200,7 +210,7 @@ Surface                                   Phone
 - File type is shown by a square-cornered shape: spine for notebooks, folded corner for PDFs, single sheet for quick sheets. Draw our own.
 - The Today strip shows the next event only. It disappears when there is none.
 - Long-press selects; tap to add more. Actions: Move, Tag, Favourite, Duplicate, Send, Trash.
-- **+ New** opens Notebook, Quick sheet, Folder, Import from Drive. Long-press + starts a quick sheet at once.
+- **+ New** opens Notebook, Quick sheet, Folder, Import (Drive, this device, web link, photo). Long-press + starts a quick sheet at once.
 - Sync state is one plain line in the menu: "Synced 2 min ago", "3 changes waiting", or "Reconnect Google".
 
 ### 8.2 Menu
@@ -218,15 +228,16 @@ Order:
 4. Eraser
 5. Lasso
 6. Type
-7. Undo
-8. Redo
-9. Pages
-10. Layers and paper
-11. Send
-12. More: tags, title, linked event, convert, document settings
+7. Insert: photo, file, web link, pages from a document
+8. Undo
+9. Redo
+10. Pages
+11. Layers and paper
+12. Send
+13. More: tags, title, linked event, convert, document settings
 
 - Tapping the active pen opens one panel: tool, thickness, colour. Each slot remembers its own.
-- On the phone, items 7 to 12 fold into More when space runs out. Undo stays visible.
+- On the phone, items 7 to 13 fold into More when space runs out. Undo stays visible.
 
 ### 8.4 Pages and paper
 
@@ -290,7 +301,16 @@ interface Item { id: Id; kind: 'folder'|'notebook'|'quick'|'pdf'; parent: Id|nul
   recognitionAllowed: boolean; }
 
 interface Page { id: Id; item: Id; order: string; width: number; height: number;
-  paper: string; layers: Layer[]; }
+  paper: string; layers: Layer[];
+  background?: { file: string; page: number; crop?: Rect; rotate: 0|90|180|270 }; }
+
+interface Placed { id: Id; page: Id; layer: Id; order: string;   // sits on a page, under ink
+  kind: 'image' | 'card'; file?: string; url?: string; title: string;
+  x: number; y: number; w: number; h: number; angle: number; }
+
+interface Asset { sha256: string; mime: string; name: string; bytes: number;
+  origin: { kind: 'drive'|'device'|'camera'|'web'; ref?: string; fetchedAt: number };
+  derivedFrom?: string; }                       // e.g. the PDF made from a .docx
 
 interface Stroke { id: Id; page: Id; layer: Id; tool: Tool; color: string; size: number;
   brushVersion: number; seed: number; anchor?: { block: Id; dx: number; dy: number };
@@ -302,6 +322,7 @@ type Op =
   | { t:'stroke.add'; s: Stroke }
   | { t:'stroke.replace'; remove: Id[]; add: Stroke[] }   // erase, move, recolour
   | { t:'block.put'; b: Block }  | { t:'block.remove'; id: Id }
+  | { t:'placed.put'; o: Placed }  | { t:'placed.remove'; id: Id }
   | { t:'page.put'; p: Page }    | { t:'page.remove'; id: Id }
   | { t:'item.set'; id: Id; field: string; value: unknown };
 
@@ -326,7 +347,7 @@ Plainpage/
   library/ops/<device>-<seq>.bin
   pages/<pageId>/ops/<device>-<seq>.bin
   pages/<pageId>/snapshots/<ulid>.bin
-  files/<sha256>.pdf
+  files/<sha256>.<ext>        originals and the PDFs made from them
   exports/
   backups/2026-12-28.zip
 ```
@@ -347,6 +368,7 @@ Plainpage/
 | Both edit the same text block | Highest clock shows; the other is kept beneath as a conflict copy |
 | Page deleted here, written on there | Page is restored with the new ink |
 | Title, tags, order | Highest clock wins |
+| Both move or resize the same picture or card | Highest clock wins |
 
 **[TEST]** Confirm that `changes.list` reports these files under the `drive.file` scope. If not, use `files.list` limited by folder and modified time.
 
@@ -408,6 +430,63 @@ Handwriting can appear in Google Docs and Word as a picture or as converted text
 - **Read or write on it:** upload a temporary copy converted to a Google Doc, export that as PDF, then delete the temporary copy the app made. Keep the original .docx untouched.
 - **Use the text:** `mammoth` to blocks. It follows structure, not exact appearance.
 - **Send to Word:** `docx` creates a new file. If the last file we wrote has changed since, add a number and never replace it.
+
+### 10.6 Attachments, and drawing on anything
+
+**One rule:** anything drawn on becomes a fixed page first. The original is kept untouched, a PDF or picture of it becomes the page background, and ink sits on layers above. Ink then always lines up, whatever happens to the source later.
+
+**Three ways to use a file**
+
+| Choice | Result |
+|---|---|
+| **Open on its own** | Becomes a document in My files. Draw on every page |
+| **Add as pages** | Its pages go into the current notebook, before or after this one. Pick all or some |
+| **Place on this page** | A photo, or one page as a picture, that can be moved, resized, rotated, cropped and drawn over. Any other file sits as a small card that opens it |
+
+**What can be drawn on**
+
+| Source | How it becomes a page |
+|---|---|
+| PDF | Used directly |
+| Photo or image (JPG, PNG, WebP; HEIC where the device can decode it) | Used directly, turned the right way up |
+| Word, Google Doc | Drive conversion to PDF (sections 10.4, 10.5) |
+| PowerPoint, Google Slides | The same; one slide per page |
+| Excel, Google Sheets | The same. Warn that wide sheets split across pages, and suggest saving the wanted area as a PDF |
+| Web page | See below |
+| Anything else (zip, video, CAD) | Card only. Cannot be drawn on, and the app says so |
+
+**Web pages**
+
+- **Read version (default):** paste a link, or share it from the browser. The server fetches the page, `@mozilla/readability` pulls out the article, the HTML is cleaned, and Drive converts it to a PDF. Title, address and date saved go at the top.
+- **Exact look:** use the browser's own Print, Save as PDF, then import that. Also the route for pages behind a login or paywall, which the server cannot see. When the Read version comes back empty or very short, say this in one line.
+- The saved page is a snapshot. It never changes afterwards. **Open original** is always there.
+- **[TEST]** Check that pictures in the article survive Drive's HTML conversion. If not, embed them in a .docx built with `docx` and convert that.
+- The server fetch accepts only signed-in requests and `http` or `https`. Block private, local and cloud-metadata addresses, and re-check after every redirect and DNS lookup. Limit to 5 redirects, 10 MB and 15 seconds. Never run the page's scripts.
+
+**Getting things in**
+
+- **Phone:** the app appears in Android's Share menu for links, photos and PDFs (web app `share_target`). Camera button for a photo of paper or a whiteboard.
+- **Surface:** drag and drop, paste a picture or link, file picker, and "Open with" for PDFs (`file_handlers`).
+- **[TEST]** Try sharing a link, a photo and a PDF on the Find X9 Pro, and "Open with" on the Surface. The file picker is the fallback.
+- A shared item asks one question: "New document" or "Add to" a recent notebook. If offline, keep it and finish when back online.
+
+**While drawing**
+
+- All pens, highlighter, eraser, lasso, layers and undo work as in a notebook. The eraser never touches the background.
+- The highlighter snaps to text where the PDF has real text. Freehand is a switch away.
+- **Add space:** extra blank margin on any side of a page, and blank pages between pages.
+- **Capture:** circle part of any page and place it in another notebook as a picture, with a link back to its source page.
+- On the phone the Read and Write modes in section 5 apply, so scrolling a document never marks it.
+
+**Keeping them**
+
+- Original and PDF are stored once each by content hash. The same file attached twice is stored once.
+- The phone downloads thumbnails first and full files on opening. **Keep on this device** is a per-item switch. The Surface keeps everything unless told not to.
+- If a Drive source changes later, show "A newer version is available". Opening it makes a new document; existing ink stays on the version it was drawn on.
+- Deleting an attachment follows Trash rules. A stored file is removed only when nothing uses it, including anything in Trash or not yet synced.
+- 100 MB limit per file. Say the size and the limit when refused.
+
+**Sending:** a flattened PDF of the marked-up document or notebook, attachments included. Cards appear as a title and link.
 
 ## 11. Pens
 
@@ -487,7 +566,7 @@ These limits are our proposal, not an industry standard. The human test outranks
 **Gate:** the Surface pen passes, or the user accepts a borderline result; phone finger checks pass; Google works. Later phases may start while the day 8 check runs, but Phase 3 cannot be passed until it does.
 
 ### Phase 1: a notebook on one device
-App shell, install, tokens, My files, folders, notebook, quick sheet, fineliner and ballpoint, eraser, undo, local saving.
+Full data model from section 9.1, including page backgrounds and placed objects, though nothing imports yet. App shell, install, tokens, My files, folders, notebook, quick sheet, fineliner and ballpoint, eraser, undo, local saving.
 **Gate:** write ten pages over three days. Kill the app mid-page ten times. Nothing is lost.
 
 ### Phase 2: the full feel
@@ -505,8 +584,9 @@ Token server, outbox, pull, merge, snapshots, status, trash, backup and restore.
 Typed text, anchored ink, conversion, tags, search.
 **Gate:** the 20-page handwriting test, and finding any known note within ten seconds.
 
-### Phase 6: PDF, Docs and Word
-**Gate:** five real files of each type go in, get marked up and come back. Originals are unchanged by checksum or revision. Rotated and cropped PDFs line up.
+### Phase 6: attachments, documents and web pages
+Build in this order, testing each: PDF, photos, Docs and Word, web pages, slides and sheets, cards and capture.
+**Gate:** five real files each of PDF, photo, Google Doc, Word and web page go in, get drawn on and come back, plus two each of slides and sheets. Ink drawn on the Surface sits in the same place on the phone. A 200-page PDF turns pages without holding up the pen. One of each is opened in flight mode after being kept on the device. A link, photo and PDF arrive from the phone's Share menu. Originals are unchanged by checksum or revision. Rotated and cropped PDFs line up.
 
 ### Phase 7: finish
 Fix what a fortnight of daily use shows up. Check all eight points in section 3. Stop.
@@ -515,7 +595,7 @@ Fix what a fortnight of daily use shows up. Check all eight points in section 3.
 
 - Google can read what is in Drive. Version 1 relies on Google account security, device encryption and a screen lock. Turn on two-step verification.
 - Strict content security policy; no analytics or third-party trackers. Allow only our own origin and the Google endpoints in use.
-- Treat imported files as hostile: clean the HTML from Word, turn off PDF scripting, cap imports at 100 MB.
+- Treat imported files as hostile: clean the HTML from Word and web pages, turn off PDF scripting, cap imports at 100 MB.
 - Never log note text, tokens or event details.
 - Disconnect revokes the Google token, deletes it from the server and leaves local notes alone.
 
