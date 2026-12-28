@@ -55,6 +55,7 @@ export function colourName(color: string): string {
 }
 
 export const PAPERS = [
-  ['plain', 'Plain'], ['ruled-narrow', 'Ruled, narrow'], ['ruled-wide', 'Ruled, wide'], ['grid', 'Grid'],
+  ['plain', 'Plain'], ['ruled-narrow', 'Ruled, narrow'], ['ruled-wide', 'Ruled, wide'],
+  ['margin-narrow', 'Margin, narrow'], ['margin-wide', 'Margin, wide'], ['grid', 'Grid'],
   ['dotted', 'Dotted'], ['checklist', 'Checklist'], ['day', 'Day plan'], ['meeting', 'Meeting'],
 ] as const;

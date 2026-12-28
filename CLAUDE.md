@@ -28,7 +28,7 @@ Choices that add to or differ from it are in `docs/DECISIONS.md`. Gate results a
 - `src/main.ts`: starts the app and switches screens. Screens are in `src/ui`.
 - `src/model`: types, point encoding, and `reduce.ts`, which turns operations into records in any order
 - `src/store/idb.ts`: saving. Changes go to the journal first, then are filed into the tables.
-- `src/ink`: pen input (`WebInkSurface.ts`), fingers (`gestures.ts`), brushes, papers, snapping, and `View.ts`, which draws a page in tiles
+- `src/ink`: pen input (`WebInkSurface.ts`), fingers (`gestures.ts`), brushes, papers, snapping, and `View.ts`, which draws a page in tiles. The page can be turned on screen: go between page and screen only through `place.ts`.
 - `src/ui/session.ts`: one open document and its undo. Every change to pages or ink goes through it.
 - `tests/session.test.ts`: random changes, undone and redone, comparing screen with disk. Add new document actions to its list.
 - `src/sync/sync.ts`: sends and takes in files of changes. Read its comments on file order and fixed file IDs before changing it: lost or doubled ink would start there.

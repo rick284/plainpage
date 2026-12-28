@@ -4,6 +4,7 @@ import { ArrowDownToLine, ChevronLeft, ChevronRight, Ellipsis, Eraser, FileText,
 import type { Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
 import type { InkOptions, InkSurfaceEvents } from '../ink/InkSurface';
+import { boxOnPage, toPage } from '../ink/place';
 import { circled } from '../ink/select';
 import { IDLE, View } from '../ink/View';
 import { WebInkSurface } from '../ink/WebInkSurface';
@@ -132,10 +133,13 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   const gestures = new Gestures({
     move(dx, dy) { view.moveBy(dx, dy); moved(); },
     zoom(factor, x, y) { view.zoomBy(factor, x, y); moved(); },
+    // Words are typed on a straight page.
+    turn(angle, x, y) { if (editor) return; view.turnBy(angle, x, y); moved(); },
+    loosen: () => view.loosen(),
     end() { view.settle(); moved(); },
     tap(x, y) {
       if (editor?.touched) return;
-      const { scale, x: left, y: top } = view.place, at = { x: (x - left) / scale, y: (y - top) / scale };
+      const { scale } = view.place, at = toPage(view.place, { x, y });
       const box = session.layout()?.boxes.find((b) => at.y >= b.top && at.y < b.top + b.height), now = performance.now();
       const twice = box && now - lastTap.time < DOUBLE_MS && Math.hypot(x - lastTap.x, y - lastTap.y) < DOUBLE_NEAR;
       lastTap = { x, y, time: now };
@@ -153,6 +157,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     redo: () => void step('redo'),
     swipe(direction) {
       if (busy) return;
+      // It may have been pulled sideways a little on the way.
+      if (view.isFree) { view.resetZoom(); moved(); }
       if (direction === 'previous') { if (session.index > 0) void showPage(session.index - 1); return; }
       if (session.index + 1 < session.pages.length) void showPage(session.index + 1);
       else void offerPage();
@@ -183,6 +189,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     selection?.close();
     const box = stage.getBoundingClientRect(), spot = at && { x: at.x + box.left, y: at.y + box.top };
     if (!editor) {
+      if (view.place.angle !== 0) { view.straighten(); moved(); }
       closeStrip();
       editor = new Editor({
         stage, desk, view, session, gestures, moved, close: () => { closeEditor(); useMode(pen === 0 ? 'a' : 'b'); }, saved: () => { refresh(); void takeIn(); },
@@ -221,7 +228,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
 
   const zoomed = h('button', { type: 'button', class: 'zoom', title: 'Back to 100%', onclick: () => { view.resetZoom(); moved(); } });
   const whole = button('Full page', () => { view.showWhole(); moved(); });
-  const zooms = h('div', { class: 'zooms' }, whole, zoomed);
+  const turned = h('button', { type: 'button', title: 'Straighten', onclick: () => { view.straighten(); moved(); } });
+  const zooms = h('div', { class: 'zooms' }, whole, turned, zoomed);
   const longer = button('Make page longer', act(() => lengthen()), ArrowDownToLine);
   longer.classList.add('longer');
   const note = h('div', { class: 'note', role: 'status', hidden: true });
@@ -243,15 +251,43 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     editor?.place();
     strip?.place();
     const foot = place.y + page.height * place.scale;
-    longer.hidden = !writing || page.height >= LONGEST_PAGE || foot > stage.clientHeight - 20;
+    longer.hidden = place.angle !== 0 || !writing || page.height >= LONGEST_PAGE || foot > stage.clientHeight - 20;
     longer.style.top = `${foot + 8}px`;
-    zooms.hidden = Math.abs(view.zoom - 1) < 0.01;
+    zooms.hidden = !view.isFree && Math.abs(view.zoom - 1) < 0.01;
+    const degrees = Math.round((place.angle * 180) / Math.PI);
+    turned.hidden = place.angle === 0;
+    turned.textContent = `${degrees}°`;
+    turned.setAttribute('aria-label', `Turned ${degrees} degrees, straighten`);
     whole.hidden = view.isWhole;
     zoomed.textContent = `${Math.round(view.zoom * 100)}%`;
     zoomed.setAttribute('aria-label', `Zoom ${zoomed.textContent}, reset`);
   }
 
+  function quarter(way: 1 | -1): void {
+    closeEditor();
+    view.turnBy((way * Math.PI) / 2, stage.clientWidth / 2, stage.clientHeight / 2);
+    view.settle();
+    moved();
+  }
+
+  /** A phone on its side has little height to spare, so the toolbar goes down the side. */
+  const side = (): Edge => (phone && (edge === 'top' || edge === 'bottom') && innerWidth > innerHeight && screen.orientation.type.startsWith('landscape') ? 'left' : edge);
+
+  // The wheel moves the page. With Ctrl, or a pinch on a trackpad, it zooms.
+  let wheelTimer = 0;
+  stage.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (!shown || busy) return;
+    const step = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? stage.clientHeight : 1, box = stage.getBoundingClientRect();
+    if (e.ctrlKey) view.zoomBy(Math.exp(-Math.max(-60, Math.min(60, e.deltaY * step)) / 200), e.clientX - box.left, e.clientY - box.top);
+    else view.moveBy(-(e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * step, e.shiftKey && !e.deltaX ? 0 : -e.deltaY * step);
+    moved();
+    clearTimeout(wheelTimer);
+    if (e.ctrlKey) wheelTimer = window.setTimeout(() => { if (!stopped) { view.settle(); moved(); } }, 200);
+  }, { passive: false });
+
   const observer = new ResizeObserver(() => {
+    if (el.dataset['edge'] !== side()) refresh();
     if (!shown || stage.clientWidth === 0) return;
     view.resize(stage.clientWidth, stage.clientHeight);
     moved();
@@ -387,8 +423,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
 
   function paste(at?: { x: number; y: number }): void {
     const x0 = Math.min(...clip.map((d) => d.bounds.x0)), y0 = Math.min(...clip.map((d) => d.bounds.y0));
-    const { scale, x, y } = view.place;
-    const to = at ?? { x: Math.max(0, -x / scale) + 80, y: Math.max(0, -y / scale) + 80 };
+    const seen = boxOnPage(view.place, { x0: 0, y0: 0, x1: stage.clientWidth, y1: stage.clientHeight });
+    const to = at ?? { x: Math.max(0, seen.x0) + 80, y: Math.max(0, seen.y0) + 80 };
     select(session.paste(clip, to.x - x0, to.y - y0));
     refresh();
   }
@@ -512,6 +548,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       { label: 'Go to page', value: scrub },
       ...(phone ? [{ label: strip ? 'Close writing strip' : 'Writing strip', value: strip ? closeStrip : openStrip }] : []),
       ...(view.isWhole ? [] : [{ label: 'Full page', value: () => { view.showWhole(); moved(); } }]),
+      { label: 'Turn page left', value: () => quarter(-1) },
+      { label: 'Turn page right', value: () => quarter(1) },
       { label: 'Make page longer', value: lengthen },
       { label: 'Recent notes', value: () => void recent() },
       ...(session.page.event ? [{ label: 'Event', value: () => void linkedEvent() }] : []),
@@ -597,7 +635,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       label(tools.forward, atEnd ? 'New page' : 'Next page');
     }
     label(tools.close, `Close ${title}`);
-    el.dataset['edge'] = edge;
+    el.dataset['edge'] = side();
     bar.el.hidden = !barOpen;
     opener.hidden = barOpen;
     opener.replaceChildren(icon(phone && !writing ? SquarePen : Menu));

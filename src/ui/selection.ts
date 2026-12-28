@@ -1,3 +1,4 @@
+import { boxOnScreen, toPage, toScreen } from '../ink/place';
 import { boundsOf, type Bounds, union } from '../ink/brush';
 import { inOrder, PAPER_COLOUR, type Drawn } from '../ink/drawn';
 import { paintOutlines } from '../ink/brush';
@@ -82,22 +83,21 @@ export class Selection {
 
   /** Follows the page when it scrolls or zooms. */
   place(): void {
-    const { scale, x, y } = this.to.view.place, a = this.#area, c = this.#change;
-    const s = this.#box.style;
-    s.left = `${a.x0 * scale + x}px`;
-    s.top = `${a.y0 * scale + y}px`;
+    const { place } = this.to.view, { scale } = place, a = this.#area, c = this.#change;
+    const s = this.#box.style, from = toScreen(place, { x: a.x0, y: a.y0 }), ox = (c.cx - a.x0) * scale, oy = (c.cy - a.y0) * scale;
+    s.left = s.top = '0';
     s.width = `${(a.x1 - a.x0) * scale}px`;
     s.height = `${(a.y1 - a.y0) * scale}px`;
-    s.transformOrigin = `${(c.cx - a.x0) * scale}px ${(c.cy - a.y0) * scale}px`;
-    s.transform = `translate(${c.dx * scale}px, ${c.dy * scale}px) rotate(${c.angle}rad) scale(${c.scale})`;
+    s.transformOrigin = '0 0';
+    s.transform = `translate(${from.x}px, ${from.y}px) rotate(${place.angle}rad) translate(${c.dx * scale + ox}px, ${c.dy * scale + oy}px) rotate(${c.angle}rad) scale(${c.scale}) translate(${-ox}px, ${-oy}px)`;
     this.#menu.hidden = this.#drag !== null;
     if (this.#drag) return;
     const room = this.to.stage, gap = 56;
-    const top = a.y0 * scale + y, bottom = a.y1 * scale + y, high = this.#menu.offsetHeight;
+    const { x0: left, y0: top, y1: bottom } = boxOnScreen(place, a), high = this.#menu.offsetHeight;
     // Clear of the ink and its handles: above, or else below, or else at the top.
     const menuTop = top - gap - high >= 0 ? top - gap - high : bottom + 24 + high <= room.clientHeight ? bottom + 24 : 0;
     this.#menu.style.top = `${menuTop}px`;
-    this.#menu.style.left = `${Math.max(0, Math.min(a.x0 * scale + x, room.clientWidth - this.#menu.offsetWidth))}px`;
+    this.#menu.style.left = `${Math.max(0, Math.min(left, room.clientWidth - this.#menu.offsetWidth))}px`;
   }
 
   #measure(): Bounds {
@@ -147,8 +147,8 @@ export class Selection {
   }
 
   #spot(at: { x: number; y: number }): { x: number; y: number } {
-    const box = this.to.stage.getBoundingClientRect(), { scale, x, y } = this.to.view.place;
-    return { x: (at.x - box.left - x) / scale, y: (at.y - box.top - y) / scale };
+    const box = this.to.stage.getBoundingClientRect();
+    return toPage(this.to.view.place, { x: at.x - box.left, y: at.y - box.top });
   }
 
   #down = (e: PointerEvent): void => {

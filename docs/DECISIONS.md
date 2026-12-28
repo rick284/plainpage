@@ -213,3 +213,18 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - PDFs with East Asian writing and no fonts inside need a connection to show those letters. Their tables are too large to keep with the app.
 - Highlighter lines drawn along printed words become straight and as tall as the words. Follow printed words, in the pen panel, turns that off.
 - Backups hold these pages as pictures, not the original files. The originals are on the device and in Drive.
+- Bringing in a PDF shows a picture of each page to tap, asked for by the owner. All pages is one tap when it becomes a document of its own.
+
+**Moving and turning the page**, asked for by the owner
+- Two fingers move, zoom and turn the page together, by any amount. Once zoomed, pulled aside or turned, it can lie anywhere, as long as a good piece stays in view, and one finger moves it too where fingers do not draw.
+- Turning changes only the view. The page, its ink and what is sent stay as they were. Turning to another page starts straight again.
+- Let go within 5 degrees of a quarter turn, or 4% of the usual size, it goes there exactly. Buttons at the top right straighten it and put the size back.
+- A page not yet pulled aside still turns with a quick sideways swipe. One that has been does not, so a drag is never mistaken for a page turn.
+- Recent notes and Go to page need a quick swipe from the outermost 64 pixels. Slower drags there move the page. They used to swallow any pinch that began near the top.
+- Typing straightens the page first, because the device's own caret and keyboard expect it.
+- The mouse wheel moves the page, and zooms with Ctrl or a trackpad pinch.
+- The app turns with the device. On a phone on its side, a toolbar at the top or bottom moves to the left.
+- A pen that has been silent for 1.5 seconds no longer blocks fingers, in case the device never says it has gone.
+
+**Margin paper**, asked for by the owner
+- Two more papers, narrow and wide, with a soft red line 25 mm from the left, or 14 mm on a pocket page. Typed words start to the right of it.

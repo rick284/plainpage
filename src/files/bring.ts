@@ -64,10 +64,10 @@ export function pagesFrom({ asset, sizes }: Brought, item: Id, numbers: readonly
   });
 }
 
-/** A document of its own, with every page of the file. */
-export function documentOf(brought: Brought, parent: Id | null): { id: Id; ops: NewOp[] } {
+/** A document of its own, with some or all pages of the file. */
+export function documentOf(brought: Brought, parent: Id | null, numbers: readonly number[]): { id: Id; ops: NewOp[] } {
   const id = ulid(), title = brought.asset.name.replace(/\.[a-z0-9]{1,5}$/i, '').trim() || 'PDF';
-  const pages = pagesFrom(brought, id, brought.sizes.map((_, i) => i + 1));
+  const pages = pagesFrom(brought, id, numbers);
   return { id, ops: [{ t: 'asset.put', a: brought.asset }, ...itemOps(id, { kind: 'pdf', parent, title }), ...pages.map((p): NewOp => ({ t: 'page.put', p }))] };
 }
 
@@ -82,6 +82,13 @@ export function pageNumbers(text: string, count: number): number[] | null {
     for (let n = from; n <= to; n++) if (!out.includes(n)) out.push(n);
   }
   return out.length > 0 ? out : null;
+}
+
+/** The other way: 1, 2, 3, 7 as "1-3, 7". */
+export function numbersText(numbers: readonly number[]): string {
+  const runs: [number, number][] = [];
+  for (const n of numbers) { const run = runs.at(-1); if (run && run[1] === n - 1) run[1] = n; else runs.push([n, n]); }
+  return runs.map(([a, b]) => (a === b ? String(a) : `${a}-${b}`)).join(', ');
 }
 
 /** Reads the words and makes a small picture, for searching and for lists. */

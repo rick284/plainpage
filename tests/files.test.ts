@@ -1,10 +1,12 @@
 import { expect, test } from 'vitest';
-import { kindOf, pageNumbers, pageSize } from '../src/files/bring';
+import { kindOf, numbersText, pageNumbers, pageSize } from '../src/files/bring';
 import { driveName, shaOf, sizeText } from '../src/files/shelf';
 import { followWords } from '../src/ink/follow';
 
 test('page numbers are read as people write them, and nonsense is refused', () => {
   expect(pageNumbers('1-3, 7', 9)).toEqual([1, 2, 3, 7]);
+  expect(numbersText([1, 2, 3, 7, 9, 10])).toBe('1-3, 7, 9-10');
+  expect(numbersText([])).toBe('');
   expect(pageNumbers('7 1 – 2;7', 9)).toEqual([7, 1, 2]);
   for (const bad of ['', '0', '10', '3-1', 'a', '1-', '1..3', '1-99999999999']) expect(pageNumbers(bad, 9)).toBeNull();
 });

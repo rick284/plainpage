@@ -1,5 +1,6 @@
 import type { InkPoint, InputKind } from '../model/types';
 import type { Brush } from './brush';
+import type { Place } from './place';
 
 export type Mode = 'draw' | 'erase' | 'lasso';
 
@@ -28,7 +29,7 @@ export interface InkSurfaceEvents {
 }
 
 /** Where the page sits in the window, and how big it is in page units. */
-export interface Placing { scale: number; x: number; y: number; width: number; height: number }
+export interface Placing extends Place { width: number; height: number }
 
 /** Everything that turns input into live ink sits behind this, so it can be swapped (section 6). */
 export interface InkSurface {

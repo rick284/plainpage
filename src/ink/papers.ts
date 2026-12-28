@@ -4,11 +4,14 @@ import type { Bounds } from './brush';
 const RULE = '#C9C4B6';
 const TEXT = '#5E5B54';
 const MARGIN = 96;
+const RED = '#D29C94';
 
 /** Spacing of printed lines, for anything that must land on them. */
-export const LINE_STEPS: Readonly<Record<string, number>> = { 'ruled-narrow': 56, 'ruled-wide': 80, grid: 54, dotted: 54, checklist: 80, meeting: 72 };
+export const LINE_STEPS: Readonly<Record<string, number>> = { 'ruled-narrow': 56, 'ruled-wide': 80, 'margin-narrow': 56, 'margin-wide': 80, grid: 54, dotted: 54, checklist: 80, meeting: 72 };
 
 export const marginOf = (width: number) => (width < 1200 ? MARGIN / 2 : MARGIN);
+/** Where the line down the left of a page with a margin falls: 25 mm in, or 14 mm on a pocket page. */
+export const marginLine = (width: number) => (width < 1200 ? 126 : 225);
 export const HEADING_FONTS = {
   title: '500 44px Newsreader, serif', detail: '400 26px Inter, sans-serif', body: '400 28px Inter, sans-serif',
 } as const;
@@ -60,9 +63,15 @@ export function drawPaper(ctx: CanvasRenderingContext2D, paper: string, width: n
   const label = (text: string, x: number, y: number) => { if (y > area.y0 - 40 && y < area.y1 + 40) ctx.fillText(text, x, y); };
 
   switch (paper) {
-    case 'ruled-narrow': case 'ruled-wide': {
-      const step = paper === 'ruled-narrow' ? 56 : 80;
+    case 'ruled-narrow': case 'ruled-wide': case 'margin-narrow': case 'margin-wide': {
+      const step = LINE_STEPS[paper]!;
       for (let y = step * 2; y < height; y += step) across(y);
+      if (paper.startsWith('ruled')) break;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.strokeStyle = RED;
+      ctx.lineWidth = 2.5;
+      down(marginLine(width));
       break;
     }
     case 'grid':

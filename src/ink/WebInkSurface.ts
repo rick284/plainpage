@@ -2,6 +2,7 @@ import type { InkPoint, InputKind } from '../model/types';
 import { boundsOf, outlinesOf, paintOutlines, reachOf, type Bounds, type Brush } from './brush';
 import type { Gestures } from './gestures';
 import type { InkOptions, InkSurface, InkSurfaceEvents, Placing } from './InkSurface';
+import { boxOnScreen, toPage } from './place';
 import { recognise } from './shapes';
 
 const PEN_GUARD_MS = 300;
@@ -9,7 +10,9 @@ const PEN_GUARD_MS = 300;
 const SECOND_FINGER_MS = 100;
 /** Later than that it is still a pinch if the first finger has hardly moved. */
 const SLOW_PINCH_MS = 400;
-const SLOW_PINCH_MOVE = 12;
+const SLOW_PINCH_MOVE = 20;
+/** A pen held near keeps reporting. Silent for this long, it has gone, whether or not the device said so. */
+const PEN_SILENT_MS = 1500;
 const BARREL_BUTTON = 2;
 const ERASER_BUTTON = 32;
 /**
@@ -38,7 +41,7 @@ export class WebInkSurface implements InkSurface {
   readonly #ctx: CanvasRenderingContext2D;
   readonly #observer = new ResizeObserver(() => this.#resize());
   #options: InkOptions = { mode: 'draw', fingerDraws: false, reading: false };
-  #place: Placing = { scale: 1, x: 0, y: 0, width: 0, height: 0 };
+  #place: Placing = { scale: 1, x: 0, y: 0, angle: 0, width: 0, height: 0 };
   #dpr = 1;
   #live: Live | null = null;
   #erasing: number | null = null;
@@ -50,6 +53,7 @@ export class WebInkSurface implements InkSurface {
   #penDown = false;
   #penNear = false;
   #penLeftAt = -Infinity;
+  #penSeenAt = -Infinity;
 
   constructor(
     private readonly host: HTMLElement,
@@ -110,10 +114,8 @@ export class WebInkSurface implements InkSurface {
 
   #toPoint(e: PointerEvent, startedAt: number): InkPoint {
     const at = this.#onHost(e);
-    const { scale, x, y } = this.#place;
     return {
-      x: (at.x - x) / scale,
-      y: (at.y - y) / scale,
+      ...toPage(this.#place, at),
       pressure: e.pointerType === 'mouse' ? 0.5 : e.pressure,
       tiltX: e.tiltX ?? 0,
       tiltY: e.tiltY ?? 0,
@@ -127,7 +129,7 @@ export class WebInkSurface implements InkSurface {
   }
 
   #penGuard(now: number): boolean {
-    return this.#penDown || this.#penNear || now - this.#penLeftAt < PEN_GUARD_MS;
+    return this.#penDown || (this.#penNear && now - this.#penSeenAt < PEN_SILENT_MS) || now - this.#penLeftAt < PEN_GUARD_MS;
   }
 
   #down = (e: PointerEvent): void => {
@@ -140,6 +142,7 @@ export class WebInkSurface implements InkSurface {
     if (input === 'pen') {
       this.#penDown = true;
       this.#penNear = true;
+      this.#penSeenAt = e.timeStamp;
       this.gestures.cancel();
       // The pen wins over a finger mark already under way.
       if (this.#live?.input === 'touch') this.#discard();
@@ -202,13 +205,14 @@ export class WebInkSurface implements InkSurface {
   #move = (e: PointerEvent): void => {
     if (e.pointerType === 'pen') {
       this.#penNear = true;
+      this.#penSeenAt = e.timeStamp;
       this.gestures.cancel();
     }
     const live = this.#live;
     if (this.#erasing !== e.pointerId && live?.pointer !== e.pointerId) {
       if (e.pointerType === 'touch' && !this.#penGuard(e.timeStamp)) {
         const at = this.#onHost(e);
-        this.gestures.move(e.pointerId, at.x, at.y);
+        this.gestures.move(e.pointerId, at.x, at.y, e.timeStamp);
       }
       return;
     }
@@ -326,10 +330,11 @@ export class WebInkSurface implements InkSurface {
     const live = this.#live;
     if (!live) return;
     this.#clear();
-    const ctx = this.#ctx, { scale, x, y, width, height } = this.#place;
+    const ctx = this.#ctx, { scale, x, y, angle, width, height } = this.#place;
     const k = scale * this.#dpr, left = x * this.#dpr, top = y * this.#dpr;
     ctx.save();
-    ctx.setTransform(k, 0, 0, k, left, top);
+    const cos = Math.cos(angle) * k, sin = Math.sin(angle) * k;
+    ctx.setTransform(cos, sin, -sin, cos, left, top);
     ctx.beginPath();
     ctx.rect(0, 0, width, height);
     ctx.clip();
@@ -346,8 +351,8 @@ export class WebInkSurface implements InkSurface {
       pad += reachOf(this.brush);
     }
     ctx.restore();
-    const b = boundsOf(live.points, pad);
-    this.#dirty = { x0: b.x0 * k + left, y0: b.y0 * k + top, x1: b.x1 * k + left, y1: b.y1 * k + top };
+    const b = boxOnScreen(this.#place, boundsOf(live.points, pad));
+    this.#dirty = { x0: b.x0 * this.#dpr, y0: b.y0 * this.#dpr, x1: b.x1 * this.#dpr, y1: b.y1 * this.#dpr };
   }
 
   #clear(): void {

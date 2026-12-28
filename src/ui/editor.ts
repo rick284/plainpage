@@ -415,7 +415,7 @@ export class Editor {
     if (e.type === 'pointermove') {
       if (!this.#touch.moved && e.timeStamp - this.#touch.at > HOLD_MS) { gestures.cancel(); this.#touch = null; return; }
       this.#touch.moved = true;
-      gestures.move(e.pointerId, x, y);
+      gestures.move(e.pointerId, x, y, e.timeStamp);
       return;
     }
     if (e.type === 'pointerup') gestures.up(e.pointerId, e.timeStamp); else gestures.cancel();

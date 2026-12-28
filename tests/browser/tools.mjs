@@ -227,7 +227,7 @@ await check('holding still turns a rough circle into a neat one, and a quick one
 
 await check('papers, layers and a longer page', async () => {
   await newNote();
-  for (const name of ['Ruled, narrow', 'Ruled, wide', 'Grid', 'Dotted', 'Checklist', 'Day plan', 'Meeting']) {
+  for (const name of ['Ruled, narrow', 'Ruled, wide', 'Margin, narrow', 'Margin, wide', 'Grid', 'Dotted', 'Checklist', 'Day plan', 'Meeting']) {
     await tap('Layers and paper');
     await tap(name);
     assert.ok(await inked(200, 100, 900, 700) > 400, name);
@@ -419,6 +419,73 @@ await check('fingers: pinch, reset, swipe, drawer, and nothing is ever marked', 
   await more('Hide toolbar');
   await page.locator('.tools').waitFor({ state: 'hidden' });
   await tap('Show toolbar');
+});
+
+/** Two fingers round a middle, moved, spread and twisted. */
+const twist = async (x, y, { dx = 0, dy = 0, spread = 1, angle = 0, reach = 70, steps = 14 }) => {
+  const at = (k, side, id) => { const r = reach * (1 + (spread - 1) * k), a = angle * k; return [x + dx * k + side * r * Math.cos(a), y + dy * k + side * r * Math.sin(a), id]; };
+  await touch('touchStart', at(0, -1, 0), at(0, 1, 1));
+  for (let k = 1; k <= steps; k++) { await touch('touchMove', at(k / steps, -1, 0), at(k / steps, 1, 1)); await page.waitForTimeout(20); }
+  await page.waitForTimeout(500);
+  await touch('touchEnd'); await settled();
+};
+/** Middle of the dark ink on screen, in screen pixels. */
+const inkAt = () => page.evaluate(() => { const c = document.querySelector('.paper'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0, x = 0, y = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 90) { n++; x += (i / 4) % c.width; y += Math.floor(i / 4 / c.width); } const k = c.width / c.clientWidth; return { n, x: x / n / k, y: y / n / k }; });
+
+await check('turning: any amount, ink lands under the pen, circling works there, and it straightens', async () => {
+  await newNote(); await usePen('B');
+  await penAway();
+  await twist(700, 450, { angle: 0.7 });
+  const label = async () => Number.parseInt(await page.getByTitle('Straighten').textContent(), 10);
+  const turned = await label();
+  assert.ok(turned > 25 && turned <= 41, String(turned));
+  const left = (await page.locator('.stage').boundingBox()).x;
+  await draw(600, 400, 200); await settled();
+  const lands = await inkAt();
+  assert.ok(lands.n > 200 && Math.abs(lands.x + left - 700) < 15 && Math.abs(lands.y - 400) < 15, JSON.stringify(lands));
+  await shot('turned');
+  // Circled and dragged while turned: it follows the finger, not the page.
+  await tap('Lasso');
+  await pen('mousePressed', 560, 340);
+  for (const [x, y] of [[840, 340], [840, 460], [560, 460], [560, 340]]) await pen('mouseMoved', x, y);
+  await pen('mouseReleased', 560, 340, 0);
+  await page.locator('.selection').waitFor(); await shot('turned-lasso');
+  await page.mouse.move(700, 400); await page.mouse.down(); await page.mouse.move(740, 480, { steps: 4 }); await page.mouse.up(); await settled();
+  await page.keyboard.press('Escape'); await tap('Eraser'); await settled();
+  const moved = await inkAt();
+  assert.ok(Math.abs(moved.x - lands.x - 40) < 4 && Math.abs(moved.y - lands.y - 80) < 4, JSON.stringify([lands, moved]));
+  await page.getByTitle('Straighten').click();
+  assert.ok(await page.locator('.zooms').isHidden());
+  // Nearly straight counts as straight.
+  await penAway();
+  await more('Turn page right'); await settled(); assert.equal(await label(), 90);
+  await twist(700, 450, { angle: 0.2 }); assert.equal(await label(), 90);
+  await tap('Type'); assert.ok(await page.getByTitle('Straighten').isHidden(), 'typing is on a straight page');
+});
+
+await check('moving: a zoomed or shrunk page goes anywhere, also at 100%, and the wheel works', async () => {
+  await newNote(); await usePen('B'); await draw(700, 400, 60); await penAway(); await settled();
+  const start = await inkAt();
+  const went = async (from, x, y, by, what) => { const now = await inkAt(); assert.ok(Math.abs(now.x - from.x - x) < by && Math.abs(now.y - from.y - y) < by, `${what}: ${JSON.stringify([from, now])}`); return now; };
+  await twist(700, 450, { dx: 200, dy: 100 });
+  let at = await went(start, 170, 95, 40, 'at 100%');
+  await fingers([[600, 600, 500, 700]]);
+  at = await went(at, -90, 90, 25, 'one finger, once free');
+  await page.locator('.zoom').click(); await settled();
+  await went(start, 0, 0, 2, 'back');
+  await twist(700, 450, { spread: 0.6 }); at = await inkAt();
+  await twist(700, 450, { dx: -150, dy: 120 });
+  await went(at, -145, 116, 25, 'shrunk');
+  await page.locator('.zoom').click(); await settled();
+  await page.mouse.move(700, 450);
+  // This browser reports only part of the turn when the screen is made sharper, so it is asked.
+  await page.evaluate(() => { window.turned = 0; addEventListener('wheel', (e) => { window.turned += e.deltaY; }, true); });
+  await page.mouse.wheel(0, 40); await settled();
+  const wheel = await page.evaluate(() => window.turned);
+  assert.ok(wheel > 0);
+  await went(start, 0, -wheel, 2, 'wheel');
+  await page.keyboard.down('Control'); await page.mouse.wheel(0, -60); await page.mouse.wheel(0, -60); await page.keyboard.up('Control'); await page.waitForTimeout(400);
+  assert.ok(Number.parseInt(await page.locator('.zoom').textContent(), 10) > 120);
 });
 
 await check('a page of 2,000 strokes: pen delay and page turns', async () => {
@@ -615,6 +682,25 @@ await check('phone: a pinch zooms the page, however slowly the second finger lan
   await touch('touchEnd');
   await settled();
   assert.equal((await onDisk()).shown, before.shown + 1);
+  await context.close();
+});
+
+await check('phone: turning the phone refits the page, moves the toolbar aside, and keeps every mark', async () => {
+  await launch(PHONE);
+  await newNote('Quick sheet'); await usePen('A');
+  await fingers([[80, 80, 340, 80]]); await settled();
+  const before = await onDisk();
+  await shot('upright');
+  await page.setViewportSize({ width: 924, height: 424 }); await page.waitForTimeout(400);
+  const bar = await page.locator('.tools').boundingBox(), stage = await page.locator('.stage').boundingBox();
+  assert.ok(bar.height > 400 && bar.x === 0, JSON.stringify(bar));
+  assert.equal(stage.height, 424);
+  assert.ok(await dark() > 500, 'ink still shown');
+  assert.ok(await page.locator('.zooms').isHidden(), 'as wide as the window');
+  await shot('sideways');
+  await page.setViewportSize({ width: 424, height: 924 }); await page.waitForTimeout(400);
+  assert.ok((await page.locator('.tools').boundingBox()).width > 400);
+  assert.deepEqual(await onDisk(), before);
   await context.close();
 });
 

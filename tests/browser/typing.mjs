@@ -228,17 +228,19 @@ await check('fonts and highlighting go on words chosen by dragging, and look the
 });
 
 await check('titles and words stand on the printed lines', async () => {
+  for (const [paper, x] of [['Ruled, narrow', 90], ['Margin, narrow', 192]]) {
   await page.goto(url);
   await tap('New'); await tap('Notebook');
-  await page.getByRole('group', { name: 'Paper' }).getByRole('button', { name: /narrow/i }).click();
+  await page.getByRole('group', { name: 'Paper' }).getByRole('button', { name: paper }).click();
   await tap('Create'); await page.waitForSelector('.document'); await settled();
   await tap('Type'); await tap('Title'); await type('Hut'); await enter(); await tap('Heading'); await type('Hut'); await enter(); await type('Hut');
   await page.keyboard.press('Escape'); await settled();
   await shot('on-lines');
-  const { rows: r } = await marks({ x: 90, y: 0, width: 160, height: 500 });
+  const { rows: r } = await marks({ x, y: 0, width: 160, height: 500 });
   const feet = r.filter((v, i) => r[i + 1] !== v + 1), step = 56 * 0.809259 * 2;
   assert.equal(feet.length, 3, String(feet));
   for (const f of feet) { const under = Math.ceil(f / step) * step - f; assert.ok(under > 1 && under < 9, `${f} is ${under} above its line`); }
+  }
 });
 
 await check('a finger double tap edits typed words, and a tap on a box ticks it', async () => {

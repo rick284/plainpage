@@ -4,6 +4,7 @@ import type { Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
 import type { InkOptions, InkSurfaceEvents } from '../ink/InkSurface';
 import { LINE_STEPS } from '../ink/papers';
+import { toPage, toScreen } from '../ink/place';
 import { View } from '../ink/View';
 import { WebInkSurface } from '../ink/WebInkSurface';
 import type { Id, Page } from '../model/types';
@@ -70,7 +71,7 @@ export class Strip {
 
   show(page: Page, ink: ReadonlyMap<Id, Drawn>, text: TextLayout | null): void {
     this.#page = page;
-    this.#at = { x: 0, y: Math.max(0, -this.main.place.y / this.main.place.scale) + this.#line };
+    this.#at = { x: 0, y: Math.max(0, toPage(this.main.place, { x: 0, y: 0 }).y) + this.#line };
     this.#view.show(page, ink, text);
     this.#layout();
   }
@@ -95,9 +96,10 @@ export class Strip {
 
   /** Follows the page above when it scrolls or zooms. */
   place(): void {
-    const { scale, x, y } = this.main.place, s = this.marker.style;
-    s.left = `${this.#at.x * scale + x}px`;
-    s.top = `${this.#at.y * scale + y}px`;
+    const { place } = this.main, { scale } = place, s = this.marker.style, from = toScreen(place, this.#at);
+    s.left = `${from.x}px`;
+    s.top = `${from.y}px`;
+    s.transform = `rotate(${place.angle}rad)`;
     s.width = `${this.#width * scale}px`;
     s.height = `${this.#height * scale}px`;
   }

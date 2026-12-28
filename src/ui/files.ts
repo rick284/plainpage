@@ -89,7 +89,7 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
       { label: 'Notebook', value: 'notebook', node: Notebook, note: 'Lined, plain, grid and more' },
       { label: 'Quick sheet', value: 'quick', node: FileText, note: PAPERS.find(([id]) => id === lastPaper())![1] },
       { label: 'Folder', value: 'folder', node: FolderPlus },
-      { label: 'PDF from this device', value: 'file', node: FileInput, note: 'Write on every page' },
+      { label: 'PDF from this device', value: 'file', node: FileInput, note: 'All of it, or the pages you choose' },
     ]);
     if (kind === 'file') {
       const file = await pickFile(), brought = file && (await take(app, file));

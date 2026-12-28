@@ -25,10 +25,11 @@ const choosePdf = async (press, name, buffer) => {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press()]);
   await chooser.setFiles({ name, mimeType: 'application/pdf', buffer });
 };
-const fromHome = async (name, buffer) => {
+const fromHome = async (name, buffer, pages = 1) => {
   await page.goto(url); await page.locator('.files').waitFor();
   await tap('New');
   await choosePdf(() => page.getByRole('button', { name: 'PDF from this device', exact: true }).click(), name, buffer);
+  if (pages > 1) await tap('All pages');
 };
 const opened = async () => { await page.waitForSelector('.document'); await settled(); };
 /** Edges of what is dark in a box of the screen, in screen pixels. */
@@ -49,7 +50,7 @@ await launch();
 
 await check('a PDF opens as a document of its own, upright, drawn sharply, and the original is not changed', async () => {
   const bytes = await make([{}, { turn: 90, text: 'Turned page' }, { turn: 180 }, { turn: 270 }, { crop: 40, text: 'Cropped page' }]);
-  await fromHome('Gate 4.pdf', bytes);
+  await fromHome('Gate 4.pdf', bytes, 5);
   await opened(); await page.waitForTimeout(700);
   assert.equal(await page.locator('.count').textContent(), '1/5');
   const k = (await page.evaluate(() => document.querySelector('.paper').clientWidth)) / 595;
@@ -64,13 +65,13 @@ await check('a PDF opens as a document of its own, upright, drawn sharply, and t
   assert.equal(file.sha, createHash('sha256').update(bytes).digest('hex'));
   assert.equal(file.blob, bytes.length);
   // The same file again is stored once.
-  await fromHome('Gate 4 again.pdf', bytes); await opened();
+  await fromHome('Gate 4 again.pdf', bytes, 5); await opened();
   assert.equal((await table('files', 'plainpage-files')).length, 1);
 });
 
 await check('ink goes on the page, the eraser leaves the page alone, and Send gives back the same page with the ink on it', async () => {
   const bytes = await make([{}, { turn: 90 }, { crop: 40 }]);
-  await fromHome('Marked.pdf', bytes); await opened();
+  await fromHome('Marked.pdf', bytes, 3); await opened();
   await usePen('B');
   const k = (await page.evaluate(() => document.querySelector('.paper').clientWidth)) / 595, left = 1368 - 595 * k;
   for (let n = 1; n <= 3; n++) {
@@ -93,7 +94,7 @@ await check('ink goes on the page, the eraser leaves the page alone, and Send gi
   // Brought back in, the ink must be just where it was drawn.
   const seen = [];
   for (const [name, file] of [['one', null], ['two', back]]) {
-    if (file) { await fromHome(`${name}.pdf`, file); await opened(); } else { await tap('Previous page'); await tap('Previous page'); }
+    if (file) { await fromHome(`${name}.pdf`, file, 3); await opened(); } else { await tap('Previous page'); await tap('Previous page'); }
     for (let n = 1; n <= 3; n++) {
       await page.waitForTimeout(700);
       seen.push(await page.evaluate(([x, y, k]) => { const c = document.querySelector('.paper'), r = c.width / c.clientWidth, d = c.getContext('2d').getImageData(Math.round((x + 210 * k) * r), Math.round(202 * k * r) - 60, 160, 120).data; const rows = []; for (let y = 0; y < 120; y++) for (let x = 0; x < 160; x++) if (d[(y * 160 + x) * 4] < 128) rows.push([x, y]); return [rows.length, rows.reduce((s, p) => s + p[0], 0) / rows.length, rows.reduce((s, p) => s + p[1], 0) / rows.length]; }, [left - 0, 0, k]));
@@ -121,6 +122,23 @@ await check('pages go into a notebook before or after this one, all or some, as 
   assert.equal(await page.locator('.count').textContent(), '2/4');
   await tap('Previous page'); await insert(); await page.getByLabel('Pages to add').fill('4'); await tap('Before this page'); await settled();
   assert.equal(await page.locator('.count').textContent(), '1/5');
+});
+
+await check('one page out of a PDF: tapped by its picture, into a notebook or as a document of its own', async () => {
+  const bytes = await make([{ text: 'Alpha' }, { text: 'Bravo' }, { text: 'Charlie' }, { text: 'Delta' }]);
+  await page.goto(url); await tap('New'); await tap('Notebook'); await tap('Create'); await opened();
+  await tap('Insert'); await choosePdf(() => page.getByRole('button', { name: 'Pages from a PDF', exact: true }).click(), 'Four.pdf', bytes);
+  await tap('After this page');
+  assert.match(await page.locator('dialog [role=status]').textContent(), /Tap the pages you want first/);
+  await tap('Page 3');
+  await page.waitForFunction(() => [...document.querySelectorAll('.picks canvas')].every((c) => c.width === 180));
+  await shot('picks');
+  assert.equal(await page.getByLabel('Pages to add').inputValue(), '3');
+  await tap('After this page'); await settled();
+  assert.equal(await page.locator('.count').textContent(), '2/2');
+  assert.equal((await page.waitForTimeout(400), await table('pages')).filter((p) => p.fields.background?.v).at(-1).fields.background.v.page, 3);
+  await fromHome('One of four.pdf', bytes); await tap('Page 2'); await tap('Page 4'); await tap('Page 2'); await tap('Chosen pages'); await opened();
+  assert.equal(await page.locator('.count').textContent(), '1/1');
 });
 
 await check('zooming in makes the page sharp, words in the file can be found, and bad files are refused plainly', async () => {
@@ -162,7 +180,7 @@ await check('the highlighter follows printed words, and freehand is a switch awa
 await check('a 200-page PDF turns pages quickly and does not hold up the pen', async () => {
   const bytes = await make(Array.from({ length: 200 }, (_, i) => ({ text: `Page number ${i + 1}` })));
   const from = Date.now();
-  await fromHome('Long.pdf', bytes); await opened();
+  await fromHome('Long.pdf', bytes, 200); await opened();
   console.log(`    200 pages opened in ${Date.now() - from} ms`);
   assert.equal(await page.locator('.count').textContent(), '1/200');
   const turns = [];
@@ -183,7 +201,7 @@ await context.close();
 
 await check('phone: a PDF opens to read and a drag never marks it', async () => {
   await launch(PHONE);
-  await fromHome('Phone.pdf', await make([{}, {}])); await opened(); await page.waitForTimeout(700);
+  await fromHome('Phone.pdf', await make([{}, {}]), 2); await opened(); await page.waitForTimeout(700);
   await shot('pdf-phone');
   const box = await darkBox(), k = 424 / 595;
   near(box[0], 100 * k, 3, 'left'); near(box[1], 100 * k, 3, 'top');

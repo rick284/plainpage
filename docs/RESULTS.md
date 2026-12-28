@@ -222,6 +222,12 @@ Built in the spec's order. **PDF is built.** Photos, Docs and Word, web pages, s
 | The original is unchanged | |
 | A rotated and a cropped PDF line up | |
 
+| Moving the page, asked for by the owner | Result |
+|---|---|
+| Phone: two fingers move, zoom and turn the page every time | |
+| Surface: the same, and the pen still lands where it touches on a turned page | |
+| Turning the phone turns the app | |
+
 ### Tested by machine, 28 December 2026
 
 With PDFs made for the test, not real ones, and a pretend Google Drive. This does not count towards the gate.

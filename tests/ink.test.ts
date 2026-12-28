@@ -4,6 +4,7 @@ import type { Drawn } from '../src/ink/drawn';
 import { eraseFrom } from '../src/ink/erase';
 import { Gestures } from '../src/ink/gestures';
 import { circled, moved } from '../src/ink/select';
+import { boxOnPage, boxOnScreen, squared, toPage, toScreen } from '../src/ink/place';
 import { recognise } from '../src/ink/shapes';
 import { orderBetween } from '../src/model/order';
 import type { StoredItem } from '../src/model/reduce';
@@ -168,6 +169,47 @@ describe('fingers', () => {
     expect(play(drag(2, 150, 40, 155, 200))).toEqual(['drawer']);
     expect(play(drag(1, 200, 850, 205, 700))).toEqual(['scrubber']);
   });
+  /** Two fingers either side of a middle that can move, spread and twist. */
+  const two = (y: number, to: { dx?: number; dy?: number; spread?: number; twist?: number }, ms = 900) => {
+    const got = { x: 0, y: 0, zoom: 1, turn: 0, other: [] as string[], loose: 0 }, other = (s: string) => () => { got.other.push(s); };
+    const g = new Gestures({
+      move: (dx, dy) => { got.x += dx; got.y += dy; }, zoom: (f) => { got.zoom *= f; }, turn: (a) => { got.turn += a; }, loosen: () => { got.loose++; }, end() {},
+      tap: other('tap'), undo: other('undo'), redo: other('redo'), swipe: other('swipe'), drawer: other('drawer'), scrubber: other('scrubber'), canMove: () => false,
+    }, () => ({ width: 400, height: 900 }));
+    const at = (k: number, side: number) => {
+      const r = 60 * (1 + ((to.spread ?? 1) - 1) * k), a = (to.twist ?? 0) * k;
+      return [200 + (to.dx ?? 0) * k + side * r * Math.cos(a), y + (to.dy ?? 0) * k + side * r * Math.sin(a)] as const;
+    };
+    g.down(0, ...at(0, -1), 0); g.down(1, ...at(0, 1), 1);
+    for (let k = 1; k <= 30; k++) { g.move(0, ...at(k / 30, -1), (ms * k) / 30); g.move(1, ...at(k / 30, 1), (ms * k) / 30); }
+    g.up(0, ms); g.up(1, ms);
+    return got;
+  };
+  test('a pinch works wherever it starts, top and bottom included', () => {
+    for (const y of [30, 60, 400, 850, 880]) {
+      const got = two(y, { spread: 2 });
+      expect(got.zoom).toBeGreaterThan(1.6);
+      expect([got.turn, got.other]).toEqual([0, []]);
+    }
+  });
+  test('zooming out and back in one go never goes dead near where it began', () => {
+    const seen: number[] = [];
+    const g = new Gestures({ move() {}, zoom: (f) => { seen.push(f); }, end() {}, tap() {}, undo() {}, redo() {}, swipe() {}, drawer() {}, scrubber() {}, canMove: () => false }, () => ({ width: 400, height: 900 }));
+    g.down(0, 100, 400, 0); g.down(1, 300, 400, 0);
+    // One finger stays still.
+    for (const x of [340, 320, 305, 300, 295]) g.move(1, x, 400);
+    expect(seen).toHaveLength(3);
+    expect(seen.at(-1)).toBeLessThan(1);
+  });
+  test('a twist turns, a pinch with a little twist in it does not, and a drag does neither', () => {
+    const turn = two(400, { twist: 1 });
+    expect(turn.turn).toBeGreaterThan(0.75);
+    expect(turn.turn).toBeLessThan(1.01);
+    expect(two(400, { spread: 2, twist: 0.15 }).turn).toBe(0);
+    const drag = two(400, { dx: 120, dy: 50, spread: 1.03, twist: 0.05 });
+    expect([drag.zoom, drag.turn, drag.other, drag.loose]).toEqual([1, 0, [], 1]);
+    expect(drag.x).toBeGreaterThan(100);
+  });
   test('a pinch zooms and never turns the page', () => {
     expect(play((g) => {
       g.down(0, 180, 400, 0); g.down(1, 220, 400, 5);
@@ -175,6 +217,18 @@ describe('fingers', () => {
       g.up(0, 200); g.up(1, 210);
     })).toEqual(['zoom']);
   });
+});
+
+test('a spot on the page and on the screen go back and forth at any turn and size', () => {
+  fc.assert(fc.property(fc.double({ min: -3, max: 3, noNaN: true }), fc.double({ min: 0.1, max: 5, noNaN: true }), fc.integer({ min: -500, max: 500 }), fc.integer({ min: -500, max: 500 }), (angle, scale, x, y) => {
+    const place = { scale, angle, x: 40, y: -70 }, back = toPage(place, toScreen(place, { x, y }));
+    expect(back.x).toBeCloseTo(x, 5);
+    expect(back.y).toBeCloseTo(y, 5);
+  }));
+  const quarter = { scale: 2, angle: Math.PI / 2, x: 100, y: 0 };
+  expect(Object.values(boxOnScreen(quarter, { x0: 0, y0: 0, x1: 10, y1: 20 })).map(Math.round)).toEqual([60, 0, 100, 20]);
+  expect(Object.values(boxOnPage(quarter, { x0: 60, y0: 0, x1: 100, y1: 20 })).map((n) => Math.round(n) + 0)).toEqual([0, 0, 10, 20]);
+  expect([squared(0.05, 0.08), squared(1.55, 0.08), squared(0.5, 0.08), squared(-3.12, 0.08)].map((a) => Number(Math.abs(a).toFixed(4)))).toEqual([0, 1.5708, 0.5, 3.1416]);
 });
 
 test('circling takes ink that is mostly inside, and ink turns about a point', () => {

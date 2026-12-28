@@ -1,5 +1,5 @@
 import type { Bounds } from '../ink/brush';
-import { LINE_STEPS, marginOf } from '../ink/papers';
+import { LINE_STEPS, marginLine, marginOf } from '../ink/papers';
 import type { StoredBlock } from '../model/reduce';
 import type { BlockStyle, Id, Page, Run, RunFont } from '../model/types';
 
@@ -77,7 +77,8 @@ export function lookOf(page: Sheet, style: BlockStyle): Look {
 
 export function edges(page: Sheet): { left: number; width: number } {
   const margin = marginOf(page.width);
-  const left = Math.round(margin + (page.paper === 'checklist' ? 64 : page.paper === 'day' ? 128 : 0));
+  // Words keep clear of the line down a page with a margin.
+  const left = page.paper.startsWith('margin') ? marginLine(page.width) + 24 : Math.round(margin + (page.paper === 'checklist' ? 64 : page.paper === 'day' ? 128 : 0));
   return { left, width: Math.min(page.width - left - margin, MEASURE * baseSize(page)) };
 }
 

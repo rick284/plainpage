@@ -170,3 +170,9 @@ void (navigator.storage?.persist?.() ?? Promise.resolve(false)).then((ok) => { a
 void copyPhase0(store, app.phone).catch(() => 0).then(() => calendar.start())
   // Printed headings and typed words need the app's own fonts. Not waited for long.
   .then(() => Promise.race([Promise.all([measurer(), loadTextFonts().then(forgetWidths)]), new Promise((resolve) => setTimeout(resolve, 1500))])).then(() => show()).then(() => { void calendar.refresh(); return sync.start(); });
+
+// Turns with the phone. Only an installed app may ask, and only some devices listen.
+if (matchMedia('(display-mode: standalone)').matches) {
+  const { orientation } = screen as { orientation?: { lock?(to: string): Promise<void> } };
+  orientation?.lock?.('any').catch(() => {});
+}
