@@ -220,7 +220,7 @@ await check('a full disk is reported at once, and nothing written meanwhile is l
 
 await check('killed mid-page ten times, with no network: every finished stroke is there', async () => {
   await page.goto(url);
-  await page.waitForFunction(async () => (await caches.keys()).length > 0 && navigator.serviceWorker.controller);
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await page.waitForTimeout(500);
   await new Promise((r) => { server.close(r); server.closeAllConnections(); });
   await page.getByRole('button', { name: /^Ten pages/ }).click();
