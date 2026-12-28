@@ -245,6 +245,7 @@ Order:
 - Page widths: Surface 3:4 (1620 × 2160 logical units); pocket 9:16 (954 × 1696). Chosen from the creating device and stored on the page.
 - Any page can grow downward. A page is never reflowed to fit another device: it fits to width, then zooms.
 - Papers: plain, ruled (narrow, wide), grid, dotted, checklist, day plan, meeting. Draw them in code.
+- A new notebook asks for its paper, shown as small pictures, and starts on the last one chosen. Quick sheets use the same one. Each device remembers its own. A page added at the end copies the paper of the last page.
 - Pages view: thumbnails, drag to reorder, duplicate, move to another notebook, delete with undo.
 
 ### 8.5 Gestures
@@ -323,7 +324,8 @@ interface Block { id: Id; page: Id; order: string; style: BlockStyle; runs: Run[
 type Op =
   | { t:'stroke.add'; s: Stroke }
   | { t:'stroke.replace'; remove: Id[]; add: Stroke[] }   // erase, move, recolour
-  | { t:'block.put'; b: Block }  | { t:'block.remove'; id: Id }
+  | { t:'block.put'; b: Block; seen?: Record<Id, number> }     // seen: as page.remove, to tell a
+  | { t:'block.remove'; id: Id; seen?: Record<Id, number> }    // clash from one change after another
   | { t:'placed.put'; o: Placed }  | { t:'placed.remove'; id: Id }
   | { t:'asset.put'; a: Asset }
   | { t:'page.put'; p: Page }                             // makes a page; changes use page.set
@@ -349,21 +351,26 @@ A normal visible folder, so notes survive uninstalling and can be copied by hand
 ```
 Plainpage/
   README.txt
-  library/ops/<device>-<seq>.bin
-  pages/<pageId>/ops/<device>-<seq>.bin
-  pages/<pageId>/snapshots/<ulid>.bin
-  files/<sha256>.<ext>        originals and the PDFs made from them
-  exports/
+  changes/<device>-<seq>.bin          everything one device changed, in order
+  changes/<device>-<from>-<to>.bin    many small files joined into one
   backups/2026-12-28.zip
+  files/<sha256>.<ext>                Phase 6: originals and the PDFs made from them
+  exports/                            Phase 6
 ```
+
+Each device has one numbered run of files covering all its notes, not a run for each page. Deleting a page records the newest change seen from each device, and that is only safe if every earlier change has been seen too. With a run for each page, a page could be deleted along with ink that had not arrived.
+
+The app finds its files by private marks (`appProperties`), not by name or place, so moving the folder does no harm.
 
 ### 9.4 Rules
 
 - Each device writes only its own operation files and never edits one after upload. Two devices can never overwrite each other.
-- Upload after 3 idle seconds, when the app is hidden, and on demand. Before retrying, look for the same name so repeats do no harm.
+- Upload after 3 idle seconds, when the app is hidden, and on demand. Choose each file's Drive ID and save it before sending, so Drive refuses a repeat.
+- Read each device's files strictly in number order. If one is missing, stop there, say so and try again. Never skip it.
 - Fetch on open, on focus and every 45 seconds while visible. Do not promise syncing while the app is closed.
 - Operation order must not matter. The same set always gives the same page.
-- Snapshot after 500 operations, listing every operation included. Delete old logs only after both devices have recorded that snapshot.
+- After 50 small files or 500 operations, a device joins its own into one file holding exactly the same operations, then moves the small ones to Drive's bin. Nothing in them differs, so there is no need to wait for the other device.
+- If the Plainpage folder is deleted in Drive, stop and say so. Refill Drive only when asked.
 
 | Clash | Result |
 |---|---|
@@ -371,12 +378,15 @@ Plainpage/
 | One deletes a stroke, the other leaves it | Deleted |
 | Both replace the same stroke | Highest clock wins; the other replacement is removed |
 | Both edit the same text block | Highest clock shows; the other is kept beneath as a conflict copy |
+| One deletes a text block, the other edits it unaware | The edit is kept |
 | Page deleted here, written on there | Page is restored with the new ink. Ink counts as new when its clock is above `seen` for its device |
 | Title, tags, order | Highest clock wins |
 | Both move or resize the same picture or card | Highest clock wins |
 | Each changes a different setting of one page | Keep both |
 
-**[TEST]** Confirm that `changes.list` reports these files under the `drive.file` scope. If not, use `files.list` limited by folder and modified time.
+**[DECISION]** Use `files.list`, limited by the app's marks and modified time. `changes.list` was not used, because whether it reports these files under the `drive.file` scope is untested.
+
+**[TEST]** Confirm that `files.list` shows each device the other's files on the real Google Drive.
 
 ### 9.5 Backup
 

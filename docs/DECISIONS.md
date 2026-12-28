@@ -103,8 +103,8 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - `fake-indexeddb`: runs the real storage code in unit tests. Test only.
 - The ZIP and PDF writers are our own, about 80 and 50 lines. `pdf-lib` waits for Phase 6.
 
-**Drive layout differs from BUILD-SPEC 9.3**
-- The spec gives every page its own folder of files. Instead each device has one numbered run of files in `changes/`, always read in order with none skipped.
+**Drive layout differs from the first BUILD-SPEC 9.3**
+- That version gave every page its own folder of files. Instead each device has one numbered run of files in `changes/`, always read in order with none skipped.
 - Why: deleting a page records the newest change known from each device, and trusts that every earlier one is known too. With a run per page, a file could arrive before an older one from another page, and a page could be deleted along with ink nobody had seen.
 - Snapshots became joined files. After 50 small files or 500 changes, a device puts its own into one file holding exactly the same changes, then moves the small ones to Drive's bin. As nothing in them differs, there is no need to wait for the other device to record it.
 - `library/`, `pages/` and `exports/` are therefore not made. `files/` waits for Phase 6.
@@ -132,3 +132,5 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 
 **Paper for new notebooks**, asked for by the owner
 - The New notebook box offers every paper and starts on the last one chosen. Quick sheets use the same one. The choice is remembered on each device separately. Changing the paper inside a note does not change it.
+
+**Spec brought into line**, approved by the owner: BUILD-SPEC 8.4, 9.1, 9.3 and 9.4 now describe what was built.
