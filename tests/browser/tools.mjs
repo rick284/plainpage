@@ -160,6 +160,33 @@ await check('all nine pens draw, and a pen keeps its tool, thickness and colour'
   assert.equal((await onDisk()).shown, 9);
 });
 
+await check('more colours: shades, strong ones and any other, kept by the pen and used on lassoed ink', async () => {
+  await newNote();
+  await usePen('B'); await tapPen('B');
+  await tap('More colours');
+  await shot('colours');
+  await tap('Bright red');
+  const saved = () => page.evaluate(() => new Promise((r) => { const q = indexedDB.open('plainpage'); q.onsuccess = () => { const g = q.result.transaction('strokes').objectStore('strokes').getAll(); g.onsuccess = () => { q.result.close(); r(JSON.stringify(g.result)); }; }; }));
+  await draw(300, 400); await settled();
+  assert.match(await saved(), /#FF0000/);
+  await penAway();
+  await page.reload();
+  await page.waitForSelector('.document'); await settled();
+  assert.match(await page.getByRole('button', { name: /^Pen B: / }).getAttribute('aria-label'), /bright red/);
+  await usePen('B'); await tapPen('B');
+  assert.equal(await page.getByRole('button', { name: 'Bright red', exact: true }).getAttribute('aria-pressed'), 'true');
+  await tap('More colours');
+  await page.getByRole('button', { name: 'Bright red, used lately' }).waitFor();
+  await page.locator('.other input').fill('#12ab9f');
+  await page.locator('dialog').waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
+  await draw(300, 500); await settled();
+  assert.match(await saved(), /#12AB9F/);
+  await penAway();
+  await usePen('B'); await tapPen('B'); await tap('Black');
+  await page.keyboard.press('Escape');
+});
+
 await check('highlighter goes under ink, and one stroke crossing itself does not darken', async () => {
   await newNote();
   await usePen('B');

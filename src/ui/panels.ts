@@ -1,9 +1,10 @@
-import { Eye, EyeOff, Trash2 } from 'lucide';
-import { COLOURS, PAPERS, SIZE_NAMES, TOOLS } from '../model/tools';
+import { askColour } from './dialog';
+import { Eye, EyeOff, Trash2, Palette } from 'lucide';
+import { colourName, COLOURS, PAPERS, SIZE_NAMES, TOOLS } from '../model/tools';
 import type { Tool } from '../model/types';
 import { button, h, iconButton, swatch } from './dom';
 import type { DocumentSession } from './session';
-import { colourName, TOOL_ICONS, type Slot } from './slots';
+import { TOOL_ICONS, type Slot } from './slots';
 
 /** One small panel beside the toolbar. Opening another, or touching anything else, closes it. */
 export class Panel {
@@ -73,14 +74,17 @@ export function penPanel(slot: Slot, phone: boolean, change: (part: Partial<Slot
   // Without pressure or tilt, these are the ones that work best with a finger.
   const first: Tool[] = phone ? ['fineliner', 'highlighter'] : [];
   const tools = [...first, ...(Object.keys(TOOLS) as Tool[]).filter((t) => !first.includes(t))];
+  // One picked from More colours joins the nine while it is in use.
+  const near = COLOURS.some(([, c]) => c === slot.color) ? COLOURS : [...COLOURS, [colourName(slot.color), slot.color] as const];
   return [
     h('h2', {}, 'Pen'),
     h('div', { class: 'choices' }, ...tools.map((t) => pressed(button(TOOLS[t].name, () => change({ tool: t }), TOOL_ICONS[t]), t === slot.tool))),
     h('h2', {}, 'Thickness'),
     h('div', { class: 'choices three' }, ...SIZE_NAMES.map((name, i) => pressed(button(name, () => change({ size: i as Slot['size'] })), i === slot.size))),
     h('h2', {}, `Colour: ${colourName(slot.color).toLowerCase()}`),
-    h('div', { class: 'choices colours' }, ...COLOURS.map(([name, c]) => pressed(
+    h('div', { class: 'choices colours' }, ...near.map(([name, c]) => pressed(
       h('button', { type: 'button', class: 'icon', 'aria-label': name, title: name, onclick: () => change({ color: c }) }, swatch(c)), c === slot.color))),
+    h('div', { class: 'rows' }, button('More colours', () => void askColour(slot.color).then((color) => { if (color) change({ color }); }), Palette)),
   ];
 }
 

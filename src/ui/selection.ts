@@ -3,9 +3,8 @@ import { inOrder, PAPER_COLOUR, type Drawn } from '../ink/drawn';
 import { paintOutlines } from '../ink/brush';
 import type { Change } from '../ink/select';
 import type { View } from '../ink/View';
-import { COLOURS } from '../model/tools';
 import type { Layer } from '../model/types';
-import { choose } from './dialog';
+import { askColour, choose } from './dialog';
 import { button, h } from './dom';
 import type { DocumentSession } from './session';
 
@@ -117,7 +116,7 @@ export class Selection {
   }
 
   async #colour(): Promise<void> {
-    const color = await choose<string>('Colour', COLOURS.map(([label, value]) => ({ label, value, swatch: value })));
+    const color = await askColour(this.ink[0]?.stroke.color ?? '');
     if (color && this.#box.isConnected) this.#hold(this.to.session.recolour(this.ink, color));
   }
 

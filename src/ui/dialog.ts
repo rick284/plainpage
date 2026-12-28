@@ -1,6 +1,7 @@
 import { LANDSCAPE, PAGE_SIZES, type PageSize } from '../model/make';
 import { paperSample } from '../ink/drawn';
-import { PAPERS } from '../model/tools';
+import { colourName, COLOURS, isColour, PAPERS, SHADED, STRONG } from '../model/tools';
+import { recall, remember } from './context';
 import { button, h, swatch } from './dom';
 
 function show<T>(title: string, body: HTMLElement[], actions: (close: (value: T | null) => void) => HTMLElement[]): Promise<T | null> {
@@ -83,4 +84,31 @@ export async function askNotebook(name: string, paper: string, size: PageSize, p
   if (phone) papers.find((b) => b.getAttribute('aria-pressed') === 'true')?.focus();
   else input.select();
   return answer;
+}
+
+/** Every colour there is: the nine for paper, shades, strong ones, those used lately, and any other. */
+export async function askColour(now: string): Promise<string | null> {
+  const recent = recall<unknown[]>('colours', []);
+  const lately = (Array.isArray(recent) ? recent : []).filter(isColour).slice(0, 10);
+  const picked = await show<string>('Colour', [], (close) => {
+    const grid = (name: string, colours: readonly (readonly [string, string])[]) => [
+      h('h3', {}, name),
+      h('div', { class: 'palette', role: 'group', 'aria-label': name }, ...colours.map(([label, c]) => {
+        const b = h('button', { type: 'button', 'aria-label': label, title: label, 'aria-pressed': String(c === now), onclick: () => close(c) });
+        b.style.background = c;
+        return b;
+      })),
+    ];
+    const other = h('input', { type: 'color', value: isColour(now) ? now.toLowerCase() : '#000000' });
+    other.addEventListener('change', () => close(other.value.toUpperCase()));
+    return [
+      h('div', { class: 'palettes' },
+        ...grid('For paper', COLOURS), ...grid('Shades', SHADED), ...grid('Strong', STRONG),
+        ...(lately.length > 0 ? grid('Used lately', lately.map((c) => [`${colourName(c)}, used lately`, c] as const)) : [])),
+      h('label', { class: 'other' }, 'Any other colour', other),
+      button('Cancel', () => close(null)),
+    ];
+  });
+  if (picked && !COLOURS.some(([, c]) => c === picked)) remember('colours', [picked, ...lately.filter((c) => c !== picked)].slice(0, 10));
+  return picked;
 }

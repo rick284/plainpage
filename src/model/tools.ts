@@ -23,6 +23,37 @@ export const COLOURS = [
   ['Yellow', '#C9A83A'], ['Cyan', '#4D8CA0'], ['Magenta', '#8E5A8C'],
 ] as const;
 
+const HUES = [
+  ['Grey', '#7F7F7F'], ['Brick', '#B23A32'], ['Orange', '#E07B28'], ['Gold', '#D9A400'], ['Leaf', '#5E9C3A'],
+  ['Teal', '#2A9087'], ['Sky', '#3E94D1'], ['Navy', '#3A5BB5'], ['Violet', '#7A4FA8'], ['Pink', '#C9478A'],
+] as const;
+/** How far each row is mixed towards white, or towards black if below zero. */
+const SHADES = [[0.8, ', palest'], [0.6, ', pale'], [0.4, ', light'], [0, ''], [-0.25, ', dark'], [-0.5, ', darkest']] as const;
+
+function shade(color: string, by: number): string {
+  const to = by > 0 ? 255 : 0;
+  return `#${[1, 3, 5].map((i) => {
+    const from = parseInt(color.slice(i, i + 2), 16);
+    return Math.round(from + (to - from) * Math.abs(by)).toString(16).padStart(2, '0');
+  }).join('')}`.toUpperCase();
+}
+
+/** Ten hues across, in six shades down. */
+export const SHADED: readonly (readonly [string, string])[] = SHADES.flatMap(([by, suffix]) =>
+  HUES.map(([name, c]) => [`${name}${suffix}`, shade(c, by)] as const));
+
+/** Strong colours, close to the standard row in word processors. */
+export const STRONG = [
+  ['Deep red', '#C00000'], ['Bright red', '#FF0000'], ['Amber', '#FFC000'], ['Bright yellow', '#FFFF00'], ['Lime', '#92D050'],
+  ['Bright green', '#00B050'], ['Bright cyan', '#00B0F0'], ['Bright blue', '#0070C0'], ['Midnight blue', '#002060'], ['Purple', '#7030A0'],
+] as const;
+
+export const isColour = (c: unknown): c is string => typeof c === 'string' && /^#[0-9A-F]{6}$/.test(c);
+
+export function colourName(color: string): string {
+  return [...COLOURS, ...STRONG, ...SHADED].find(([, c]) => c === color)?.[0] ?? color;
+}
+
 export const PAPERS = [
   ['plain', 'Plain'], ['ruled-narrow', 'Ruled, narrow'], ['ruled-wide', 'Ruled, wide'], ['grid', 'Grid'],
   ['dotted', 'Dotted'], ['checklist', 'Checklist'], ['day', 'Day plan'], ['meeting', 'Meeting'],

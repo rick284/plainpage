@@ -526,6 +526,8 @@ Three sizes each. Colours, softened to sit on paper:
 |---|---|---|---|---|---|---|---|---|
 | #1F1E1C | #85827A | #FFFFFF | #3F5F9E | #A9443F | #5F8250 | #C9A83A | #4D8CA0 | #8E5A8C |
 
+**More colours** opens a palette like a word processor's: ten hues in six shades, ten strong colours, those used lately, and any other colour. It serves pens and lassoed ink, and will serve typed text in Phase 5.
+
 **Drawing pipeline**
 
 1. Collect coalesced points.

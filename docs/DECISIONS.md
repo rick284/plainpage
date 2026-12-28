@@ -152,3 +152,7 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - A page's size is known from its width, so nothing new is stored. Legal is a tenth of a millimetre wider than Letter to keep them apart. Landscape papers are a tenth wider than they should be for the same reason.
 - An added page copies the size of the last page, whichever device adds it. It used to take the device's own shape.
 - Full page stays on when turning pages and when the window changes shape.
+
+**More colours**, asked for by the owner
+- The nine soft colours stay first, one tap away. The rest are behind More colours, so the pen panel stays small.
+- Colours used lately are remembered on each device. Any other colour uses the device's own picker.
