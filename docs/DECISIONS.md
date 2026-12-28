@@ -174,13 +174,18 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 
 **Typing** (Phase 5)
 - Started on the owner's word with the real Google checks of Phases 3 and 4 still open.
-- Typed words start at the top of the page, or below the ink already there, and run down in one column.
+- The Type button starts at the top of the page, or below the ink already there. Words run down in one column.
+- Tapping any line puts the caret there, asked for by the owner. Empty lines are added between words to reach it. A line tapped but not typed on saves nothing.
 - Words are measured the same way everywhere, so lines break in the same places on both devices and ink stays beside its words.
 - Ink that moves with a paragraph keeps its own points as drawn. Only where it is shown changes.
 - Double tap opens the editor when a finger is not drawing: any time on the Surface, and on the phone while reading. With a phone pen chosen it would leave dots, so tap Type instead.
 - On the phone, Write and Stop writing go into More when space runs out, to keep Type and Undo in view.
 - If both devices change one paragraph, both versions show, marked at the side. The next edit on that page makes them two ordinary paragraphs.
 - Newsreader Italic was added, under the same SIL Open Font Licence.
+- Letters stand just above the printed line, whatever their size. They used to float a fifth of a line higher.
+- Fonts, asked for by the owner: Newsreader, Inter, Caveat for handwriting and JetBrains Mono for typewriter, all under the SIL Open Font Licence and kept with the app. Caveat is enlarged and JetBrains Mono reduced so they look the same size.
+- A finger drawn sideways along words chooses them, asked for by the owner. Up and down still scrolls. Two fingers move the page any way.
+- Highlight puts one yellow behind the words chosen. It is part of the words, not ink, so it moves with them.
 
 **Handwriting to text**
 - `@anthropic-ai/sdk`: Anthropic's own library, used only on the server, so requests and errors follow their current rules.

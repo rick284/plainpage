@@ -17,11 +17,11 @@ export function sameBlock(a: Block, b: Block): boolean {
 /** Joins runs that look alike and drops empty ones, always with fields in one order. */
 export function tidyRuns(runs: readonly Run[]): Run[] {
   const out: Run[] = [];
-  for (const { text, bold, italic, color } of runs) {
+  for (const { text, bold, italic, color, font, mark } of runs) {
     if (!text) continue;
     const last = out.at(-1);
-    if (last && !last.bold === !bold && !last.italic === !italic && last.color === color) last.text += text;
-    else out.push({ text, ...(bold ? { bold } : {}), ...(italic ? { italic } : {}), ...(color ? { color } : {}) });
+    if (last && !last.bold === !bold && !last.italic === !italic && last.color === color && last.font === font && last.mark === mark) last.text += text;
+    else out.push({ text, ...(bold ? { bold } : {}), ...(italic ? { italic } : {}), ...(color ? { color } : {}), ...(font ? { font } : {}), ...(mark ? { mark } : {}) });
   }
   return out;
 }

@@ -1,11 +1,13 @@
-import { Bold, Heading1, Heading2, Italic, List, ListOrdered, Palette, SquareCheck, Type } from 'lucide';
+import { ALargeSmall, Bold, Heading1, Heading2, Highlighter, Italic, List, ListOrdered, Palette, SquareCheck, Type } from 'lucide';
+import { PAPER_COLOUR } from '../ink/drawn';
 import type { Gestures } from '../ink/gestures';
 import type { View } from '../ink/View';
 import { ulid } from '../model/id';
-import type { BlockStyle, Id, Run } from '../model/types';
+import type { BlockStyle, Id, Run, RunFont } from '../model/types';
 import { numbered, sameBlock, tidyRuns, type Draft } from '../text/blocks';
-import { indentOf, layoutText, lookOf } from '../text/layout';
-import { askColour } from './dialog';
+import { FACES, indentOf, layoutText, lookOf, usualTop } from '../text/layout';
+import { recall, remember } from './context';
+import { askColour, askFont } from './dialog';
 import { h, iconButton } from './dom';
 import type { DocumentSession } from './session';
 
@@ -14,6 +16,10 @@ const PAUSE = 400, MOST_WAIT = 2000;
 const INK = '#1F1E1C';
 /** A finger held this long is choosing words, not moving the page. */
 const HOLD_MS = 350;
+/** How far a finger goes before it is plain whether it is choosing words or moving the page. */
+const PULL = 8;
+/** Yellow highlighter on this paper. */
+const MARK = '#DFCE99';
 const STYLES: [BlockStyle, string, typeof Type][] = [
   ['title', 'Title', Heading1], ['heading', 'Heading', Heading2], ['body', 'Body', Type],
   ['bullet', 'Bullets', List], ['numbered', 'Numbers', ListOrdered], ['checkbox', 'Checkboxes', SquareCheck],
@@ -49,13 +55,20 @@ export class Editor {
   readonly #styles: HTMLElement[];
   readonly #bold: HTMLElement;
   readonly #italic: HTMLElement;
+  readonly #highlight: HTMLElement;
   readonly #page: Id;
   #dirtySince = 0;
   #timer = 0;
   #composing = false;
   #entered = false;
+  /** A finger or pen drawn along words, choosing them. */
+  #pull: { id: number; x: number; y: number; from: Range; on: boolean } | null = null;
   #touch: { id: number; at: number; moved: boolean } | null = null;
   #stopped = false;
+  /** Where the first line is, once a tap has moved it from where the page has it. */
+  #top: number | null = null;
+  /** Empty lines made to reach a tap. Those at either end are saved only once words need them. */
+  readonly #pads = new Set<HTMLElement>();
 
   constructor(private readonly to: EditorHost) {
     this.#page = to.session.page.id;
@@ -64,7 +77,8 @@ export class Editor {
     this.#bold = this.#button('Bold', Bold, () => this.#mark('bold'));
     this.#italic = this.#button('Italic', Italic, () => this.#mark('italic'));
     this.#bar = h('div', { class: 'format', role: 'toolbar', 'aria-label': 'Typing' },
-      ...this.#styles, this.#bold, this.#italic, this.#button('Text colour', Palette, () => void this.#colour()));
+      ...this.#styles, this.#bold, this.#italic, this.#highlight = this.#button('Highlight', Highlighter, () => this.#marker()),
+      this.#button('Font', ALargeSmall, () => void this.#font()), this.#button('Text colour', Palette, () => void this.#colour()));
     const root = this.#root;
     this.#fill();
     root.addEventListener('beforeinput', this.#before);
@@ -93,22 +107,69 @@ export class Editor {
   /** Puts the caret where the person tapped, or at the end. */
   focus(at?: { x: number; y: number }): void {
     this.#root.focus({ preventScroll: true });
+    if (at && this.#reach(at.y)) return;
     const range = at && document.caretRangeFromPoint(at.x, at.y), choice = getSelection()!;
     if (range && this.#root.contains(range.startContainer)) choice.setBaseAndExtent(range.startContainer, range.startOffset, range.startContainer, range.startOffset);
     else { choice.selectAllChildren(this.#root.lastElementChild!); choice.collapseToEnd(); }
+    this.#dress();
     this.#follow();
+  }
+
+  /** Puts the caret on an empty line above or below the words, wherever on the page was tapped. False if the tap was among the words. */
+  #reach(clientY: number): boolean {
+    const { session, view } = this.to, { page } = session, line = lookOf(page, 'body').line, root = this.#root;
+    const y = (clientY - this.to.stage.getBoundingClientRect().top - view.place.y) / view.place.scale;
+    const least = page.heading?.height ?? 0;
+    // Lines passed over by an earlier tap and never used.
+    const { list, top } = this.#used();
+    let first = top, to: HTMLElement;
+    if (session.text().length === 0 && list.every((p) => runsIn(p).length === 0)) {
+      to = list[0] ?? this.#paragraphs()[0]!;
+      root.replaceChildren(to);
+      const usual = usualTop(page);
+      first = usual + Math.floor((y - usual) / line) * line;
+      while (first < least) first += line;
+    } else {
+      const end = top + list.reduce((sum, p) => sum + p.offsetHeight, 0);
+      const below = y >= end ? Math.floor((y - end) / line) + 1 : 0, above = y < top ? Math.min(Math.ceil((top - y) / line), Math.floor((top - least) / line)) : 0;
+      if (below + above <= 0) return false;
+      root.replaceChildren(...list);
+      const pads = Array.from({ length: below + above }, () => paragraph({ id: ulid(), style: 'body', runs: [] }));
+      for (const p of pads) this.#pads.add(p);
+      if (below) root.append(...pads); else root.prepend(...pads);
+      first -= above * line;
+      to = below ? pads.at(-1)! : pads[0]!;
+    }
+    this.#top = first;
+    this.place();
+    getSelection()!.collapse(to, 0);
+    this.#dress();
+    this.#follow();
+    this.#chosen();
+    return true;
+  }
+
+  /** The lines worth saving, without empty ones at either end that only a tap made, and where the first of them is. */
+  #used(): { list: HTMLElement[]; top: number } {
+    const list = this.#paragraphs(), spare = (p: HTMLElement | undefined) => p !== undefined && this.#pads.has(p) && runsIn(p).length === 0;
+    let top = this.#top ?? this.to.session.textStart;
+    while (spare(list.at(-1))) list.pop();
+    while (spare(list[0])) top += list.shift()!.offsetHeight;
+    return { list, top };
   }
 
   /** Lies exactly over where the page draws its words. In page units, then enlarged, so lines break in the same places at any zoom. */
   place(): void {
     const { session, view } = this.to, { page } = session, { scale, x, y } = view.place, style = this.#root.style;
     if (page.id !== this.#page) return;
-    const top = session.textStart, box = layoutText(page, [{ id: '', page: '', order: '', style: 'body', runs: [] }])!;
+    const top = this.#top ?? session.textStart, box = layoutText(page, [{ id: '', page: '', order: '', style: 'body', runs: [] }])!;
     style.width = `${page.width}px`;
     style.paddingLeft = `${box.left}px`;
     style.paddingRight = `${page.width - box.left - box.width}px`;
-    style.minHeight = `${Math.max(0, page.height - top)}px`;
-    style.transform = `translate(${x}px, ${y + top * scale}px) scale(${scale})`;
+    // All of the page can be tapped, not only its words.
+    style.paddingTop = `${top}px`;
+    style.minHeight = `${page.height}px`;
+    style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
     for (const name of ['title', 'heading', 'body'] as const) {
       const look = lookOf(page, name);
       style.setProperty(`--${name}-size`, `${look.size}px`);
@@ -123,13 +184,13 @@ export class Editor {
     const { session } = this.to;
     if (this.#stopped || this.busy || session.page.id !== this.#page) return;
     session.settleClashes();
-    const saved = session.text(), shown = this.#drafts();
+    const saved = session.text(), shown = this.#drafts(this.#used().list);
     const same = saved.length === shown.length && saved.every((b, i) => b.id === shown[i]!.id && sameBlock(b, { ...b, checked: false, ...shown[i]! }));
     if (!same && !(saved.length === 0 && shown.every((d) => d.runs.length === 0))) {
       const from = this.#spot('anchor'), to = this.#spot('focus');
       this.#fill();
       if (from && to) this.#choose(from, to);
-    }
+    } else if (saved.length > 0 && this.#used().list[0] === this.#paragraphs()[0]) this.#top = null;
     this.place();
   }
 
@@ -140,8 +201,11 @@ export class Editor {
     this.#dirtySince = 0;
     const { session } = this.to;
     if (session.page.id !== this.#page) return;
-    const all = this.#drafts(), drafts = all.every((d) => d.runs.length === 0) ? [] : all;
-    session.setText(numbered(this.#page, drafts, session.text()));
+    const height = session.page.height;
+    const { list, top } = this.#used(), all = this.#drafts(list), drafts = all.every((d) => d.runs.length === 0) ? [] : all;
+    session.setText(numbered(this.#page, drafts, session.text()), drafts.length > 0 ? top : undefined);
+    // The page may only now be long enough for the caret to be brought into view.
+    if (session.page.height !== height && document.activeElement === this.#root) this.#follow();
     this.to.saved();
   }
 
@@ -161,11 +225,13 @@ export class Editor {
 
   #fill(): void {
     const blocks = this.to.session.text();
+    this.#pads.clear();
+    if (blocks.length > 0) this.#top = null;
     this.#root.replaceChildren(...(blocks.length > 0 ? blocks : [{ id: ulid(), style: 'body' as const, runs: [] }]).map(paragraph));
   }
 
-  #drafts(): Draft[] {
-    return this.#paragraphs().map((p) => ({
+  #drafts(list: readonly HTMLElement[]): Draft[] {
+    return list.map((p) => ({
       id: p.dataset['id']!, style: p.dataset['style'] as BlockStyle, runs: runsIn(p),
       ...(p.dataset['style'] === 'checkbox' && p.dataset['checked'] !== undefined ? { checked: true } : {}),
     }));
@@ -199,7 +265,7 @@ export class Editor {
       else if (twin) { const fresh = twin.textContent ? p : twin; fresh.dataset['id'] = ulid(); delete fresh.dataset['checked']; }
       known.set(p.dataset['id']!, p);
       if (twin) known.set(twin.dataset['id']!, twin);
-      if (this.#composing || !p.querySelector(':not(b, i, font, br)')) continue;
+      if (this.#composing || !p.querySelector(':not(b, i, font, mark, br), [style]')) continue;
       const from = this.#spot('anchor'), to = this.#spot('focus');
       p.replaceChildren(...paragraph({ id: '', style: 'body', runs: runsIn(p) }).childNodes);
       if (from && to) this.#choose(from, to);
@@ -287,7 +353,7 @@ export class Editor {
     const type = e.inputType;
     if (type === 'historyUndo') { e.preventDefault(); this.to.undo(); return; }
     if (type === 'historyRedo') { e.preventDefault(); this.to.redo(); return; }
-    if ((type.startsWith('format') && type !== 'formatBold' && type !== 'formatItalic' && type !== 'formatFontColor') || type === 'insertFromDrop') { e.preventDefault(); return; }
+    if ((type.startsWith('format') && type !== 'formatBold' && type !== 'formatItalic' && type !== 'formatFontColor' && type !== 'formatFontName' && type !== 'formatBackColor') || type === 'insertFromDrop') { e.preventDefault(); return; }
     const s = getSelection()!, p = this.#within(s.anchorNode);
     if (!p || !s.isCollapsed || !e.cancelable) return;
     // Enter on an empty list item, or deleting back from the start of any marked line, makes it plain.
@@ -328,6 +394,7 @@ export class Editor {
 
   #click = (e: MouseEvent): void => {
     const p = this.#within(e.target as Node);
+    if (!p && getSelection()!.isCollapsed && this.#reach(e.clientY)) return;
     if (p?.dataset['style'] !== 'checkbox') return;
     const edge = p.getBoundingClientRect().left + parseFloat(getComputedStyle(p).paddingLeft) * this.to.view.place.scale;
     if (e.clientX > edge - 2) return;
@@ -337,7 +404,7 @@ export class Editor {
 
   /** A finger still moves and zooms the page. A finger held still first is choosing words. */
   #pointer = (e: PointerEvent): void => {
-    if (e.pointerType !== 'touch') return;
+    if (e.pointerType === 'mouse' || this.#pulled(e) || e.pointerType !== 'touch') return;
     const { gestures, stage } = this.to, box = stage.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
     if (e.type === 'pointerdown') {
       if (!this.#touch) this.#touch = { id: e.pointerId, at: e.timeStamp, moved: false };
@@ -354,6 +421,37 @@ export class Editor {
     if (e.type === 'pointerup') gestures.up(e.pointerId, e.timeStamp); else gestures.cancel();
     if (!gestures.active) this.#touch = null;
   };
+
+  /** Drawing a finger sideways along words chooses them. Up and down still moves the page, and so does starting where there are no words. */
+  #pulled(e: PointerEvent): boolean {
+    if (e.type === 'pointerdown') {
+      const p = this.#within(e.target as Node), from = p?.textContent ? document.caretRangeFromPoint(e.clientX, e.clientY) : null;
+      // A second finger means the page is being moved.
+      this.#pull = !this.#pull && !this.to.gestures.active && from && this.#root.contains(from.startContainer) ? { id: e.pointerId, x: e.clientX, y: e.clientY, from, on: false } : null;
+      return false;
+    }
+    const pull = this.#pull;
+    if (!pull || pull.id !== e.pointerId) return false;
+    if (e.type !== 'pointermove') {
+      this.#pull = null;
+      if (pull.on) this.#touch = null;
+      return pull.on;
+    }
+    if (!pull.on) {
+      const dx = Math.abs(e.clientX - pull.x), dy = Math.abs(e.clientY - pull.y);
+      if (Math.hypot(dx, dy) < PULL) return false;
+      if (e.pointerType === 'touch' && dx < dy * 1.5) { this.#pull = null; return false; }
+      pull.on = true;
+      this.to.gestures.cancel();
+      this.#root.focus({ preventScroll: true });
+    }
+    const now = document.caretRangeFromPoint(e.clientX, e.clientY);
+    if (now && this.#within(now.startContainer)) {
+      getSelection()!.setBaseAndExtent(pull.from.startContainer, pull.from.startOffset, now.startContainer, now.startOffset);
+      this.#follow();
+    }
+    return true;
+  }
 
   #hidden = (): void => { if (document.visibilityState === 'hidden') this.flush(); };
 
@@ -388,6 +486,46 @@ export class Editor {
     this.#chosen();
   }
 
+  #marked(): boolean { return this.#within(getSelection()!.focusNode) !== null && runsIn(this.#pickedWords()).every((r) => r.mark || !r.text.trim()); }
+
+  /** A copy of the words chosen, or of the letter before the caret, with their looks. */
+  #pickedWords(): HTMLElement {
+    const box = h('div'), s = getSelection()!, node = s.focusNode, up = (n: Node | null) => (n instanceof Element ? n : n?.parentElement) ?? null;
+    if (s.rangeCount === 0 || !node) return box;
+    let part: Node = s.isCollapsed ? document.createTextNode('x') : s.getRangeAt(0).cloneContents();
+    // What the whole of it sits inside is not in the copy.
+    for (let e = up(s.isCollapsed ? node : s.getRangeAt(0).commonAncestorContainer); e && e !== this.#root && e.parentElement !== this.#root && this.#root.contains(e); e = e.parentElement) {
+      const outer = e.cloneNode(false);
+      outer.appendChild(part);
+      part = outer;
+    }
+    box.append(part);
+    return box;
+  }
+
+  #marker(): void {
+    if (document.activeElement !== this.#root) this.focus();
+    document.execCommand('hiliteColor', false, this.#marked() ? PAPER_COLOUR : MARK);
+    this.#changed();
+  }
+
+  async #font(): Promise<void> {
+    const from = this.#spot('anchor'), to = this.#spot('focus');
+    const font = await askFont(runsIn(this.#pickedWords())[0]?.font ?? 'serif');
+    if (this.#stopped) return;
+    this.#root.focus({ preventScroll: true });
+    if (from && to) this.#choose(from, to);
+    if (!font) return;
+    document.execCommand('fontName', false, font === 'serif' ? 'Newsreader' : FACES[font]);
+    if (getSelection()!.isCollapsed) remember('font', font); else this.#changed();
+  }
+
+  /** An empty line takes the font last chosen for typing. */
+  #dress(): void {
+    const font = recall<string>('font', 'serif'), p = this.#within(getSelection()!.anchorNode);
+    if (p && !p.textContent && Object.hasOwn(FACES, font)) document.execCommand('fontName', false, FACES[font as RunFont]);
+  }
+
   async #colour(): Promise<void> {
     const from = this.#spot('anchor'), to = this.#spot('focus');
     const color = await askColour(rgbToHex(String(document.queryCommandValue('foreColor'))));
@@ -402,6 +540,7 @@ export class Editor {
     const list = this.#picked();
     for (const [i, b] of this.#styles.entries()) b.setAttribute('aria-pressed', String(list.length > 0 && list.every((p) => p.dataset['style'] === STYLES[i]![0])));
     this.#bold.setAttribute('aria-pressed', String(document.queryCommandState('bold')));
+    this.#highlight.setAttribute('aria-pressed', String(this.#marked()));
     this.#italic.setAttribute('aria-pressed', String(document.queryCommandState('italic')));
   };
 }
@@ -418,7 +557,14 @@ function paragraph({ id, style, runs, checked }: Draft): HTMLElement {
   const p = h('div', { 'data-id': id, 'data-style': style, 'data-checked': checked === true });
   for (const run of tidyRuns(runs)) {
     let node: Node = document.createTextNode(run.text);
-    if (run.color) { const f = document.createElement('font'); f.setAttribute('color', run.color); f.append(node); node = f; }
+    if (run.color || run.font) {
+      const f = document.createElement('font');
+      if (run.color) f.setAttribute('color', run.color);
+      if (run.font && FACES[run.font]) f.setAttribute('face', FACES[run.font]);
+      f.append(node);
+      node = f;
+    }
+    if (run.mark) node = h('mark', {}, node);
     if (run.italic) node = h('i', {}, node);
     if (run.bold) node = h('b', {}, node);
     p.append(node);
@@ -435,11 +581,19 @@ function runsIn(p: HTMLElement): Run[] {
     if (!(node instanceof HTMLElement)) return;
     if (node.tagName === 'BR') { runs.push({ ...look, text: '\n' }); return; }
     const now = { ...look };
-    const weight = node.style.fontWeight;
-    if (node.tagName === 'B' || node.tagName === 'STRONG' || weight === 'bold' || Number(weight) >= 600) now.bold = true;
-    if (node.tagName === 'I' || node.tagName === 'EM' || node.style.fontStyle === 'italic') now.italic = true;
-    const color = node.getAttribute('color')?.toUpperCase();
-    if (color && /^#[0-9A-F]{6}$/.test(color)) { if (color === INK) delete now.color; else now.color = color; }
+    // The page's security rules stop the browser's own styles from applying, but what it wrote can still be read.
+    const own = new Map((node.getAttribute('style') ?? '').split(';').map((part) => { const at = part.indexOf(':'); return [part.slice(0, at).trim(), part.slice(at + 1).trim()] as const; }));
+    const weight = own.get('font-weight'), slant = own.get('font-style');
+    if (node.tagName === 'B' || node.tagName === 'STRONG') now.bold = true;
+    if (node.tagName === 'I' || node.tagName === 'EM') now.italic = true;
+    if (weight) { if (weight === 'bold' || Number(weight) >= 600) now.bold = true; else delete now.bold; }
+    if (slant) { if (slant === 'italic') now.italic = true; else delete now.italic; }
+    const color = node.getAttribute('color')?.toUpperCase() ?? rgbToHex(own.get('color') ?? '');
+    if (/^#[0-9A-F]{6}$/.test(color)) { if (color === INK) delete now.color; else now.color = color; }
+    const face = (node.getAttribute('face') ?? own.get('font-family'))?.split(',')[0]!.replace(/["']/g, '').trim();
+    if (face) { const font = (Object.keys(FACES) as RunFont[]).find((f) => FACES[f] === face); if (font) now.font = font; else delete now.font; }
+    const behind = own.get('background-color');
+    if (node.tagName === 'MARK' || rgbToHex(behind ?? '') === MARK) now.mark = MARK; else if (behind) delete now.mark;
     if (node.tagName === 'DIV' && runs.length > 0) runs.push({ text: '\n' });
     for (const child of node.childNodes) walk(child, now);
   };

@@ -330,8 +330,8 @@ export class DocumentSession {
     this.events.pages();
   }
 
-  /** Saves the words on this page as they now stand. Settle clashes before reading them to change. Returns false when nothing had changed. */
-  setText(next: readonly Block[]): boolean {
+  /** Saves the words on this page as they now stand. `start` is where the first line goes. Settle clashes before reading them to change. Returns false when nothing had changed. */
+  setText(next: readonly Block[], start = this.textStart): boolean {
     const { page } = this, before = this.text(), old = new Map(before.map((b) => [b.id, b])), now = new Map(next.map((b) => [b.id, b]));
     const puts = next.filter((b) => { const was = old.get(b.id); return !was || !sameBlock(was, b); });
     const gone = before.filter((b) => !now.has(b.id));
@@ -339,8 +339,7 @@ export class DocumentSession {
     const after = sortBlocks(next).map((b) => (puts.includes(b) ? b : old.get(b.id)!));
 
     const fields: Partial<Page> = {};
-    const start = this.textStart;
-    if (page.textTop === undefined && start !== usualTop(page)) fields.textTop = start;
+    if (start !== (page.textTop ?? usualTop(page))) fields.textTop = start;
     // The page grows to hold what is typed.
     const bottom = (layoutText({ ...page, ...fields }, after)?.bottom ?? 0) + FOOT, more = Math.round((sizeOf(page)?.height ?? page.height) / 2);
     if (bottom > page.height) fields.height = page.height + Math.ceil((bottom - page.height) / more) * more;

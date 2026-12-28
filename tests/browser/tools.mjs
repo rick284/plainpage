@@ -83,7 +83,7 @@ await check('page sizes: chosen for a notebook, kept for added pages, and full p
   assert.equal((await sizes())[0], '1332,1890');
 
   await usePen('A');
-  await more('Full page');
+  await more('Full page'); await settled();
   const whole = await zoom();
   assert.ok(whole > 40 && whole < 60, String(whole));
   assert.ok(await page.getByRole('button', { name: 'Full page', exact: true }).isHidden());

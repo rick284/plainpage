@@ -211,7 +211,7 @@ export function readBlocks(records: readonly BlockRecord[]): StoredBlock[] {
     const known = new Set<string>();
     return versions.filter(({ value }) => {
       // Both devices making the same change is no clash.
-      const text = value && JSON.stringify([value.page, value.style, value.checked === true, value.runs.map((r) => [r.text, r.bold === true, r.italic === true, r.color ?? ''])]);
+      const text = value && JSON.stringify([value.page, value.style, value.checked === true, value.runs.map((r) => [r.text, r.bold === true, r.italic === true, r.color ?? '', r.font ?? '', r.mark ?? ''])]);
       return text && !known.has(text) && known.add(text);
     });
   };

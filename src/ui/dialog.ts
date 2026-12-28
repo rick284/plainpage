@@ -1,6 +1,7 @@
 import { LANDSCAPE, PAGE_SIZES, type PageSize } from '../model/make';
 import { paperSample } from '../ink/drawn';
 import { colourName, COLOURS, isColour, PAPERS, SHADED, STRONG } from '../model/tools';
+import type { RunFont } from '../model/types';
 import { recall, remember } from './context';
 import { button, h, swatch } from './dom';
 
@@ -85,6 +86,15 @@ export async function askNotebook(name: string, paper: string, size: PageSize, p
   if (phone) papers.find((b) => b.getAttribute('aria-pressed') === 'true')?.focus();
   else input.select();
   return answer;
+}
+
+const FONTS = [['serif', 'Newsreader'], ['sans', 'Inter'], ['hand', 'Handwriting'], ['mono', 'Typewriter']] as const;
+/** A font for typed words, each shown as itself. */
+export function askFont(now: string): Promise<RunFont | 'serif' | null> {
+  return show('Font', [], (close) => [
+    h('div', { class: 'choices' }, ...FONTS.map(([font, name]) => h('button', { type: 'button', class: `font-${font}`, 'aria-pressed': String(font === now), onclick: () => close(font) }, name))),
+    button('Cancel', () => close(null)),
+  ]);
 }
 
 /** Every colour there is: the nine for paper, shades, strong ones, those used lately, and any other. */

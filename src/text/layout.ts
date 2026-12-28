@@ -1,16 +1,21 @@
 import type { Bounds } from '../ink/brush';
 import { LINE_STEPS, marginOf } from '../ink/papers';
 import type { StoredBlock } from '../model/reduce';
-import type { BlockStyle, Id, Page, Run } from '../model/types';
+import type { BlockStyle, Id, Page, Run, RunFont } from '../model/types';
 
-const INK = '#1F1E1C', FAMILY = 'Newsreader, serif';
+const INK = '#1F1E1C';
+/** The fonts typed words can have, all kept with the app. */
+export const FACES: Readonly<Record<RunFont, string>> = { sans: 'Inter', hand: 'Caveat', mono: 'JetBrains Mono' };
+const familyOf = (font?: RunFont) => (font && FACES[font] ? `"${FACES[font]}", Newsreader, serif` : 'Newsreader, serif');
+/** The gap under the letters on ruled paper, as a share of the space between lines. */
+const ABOVE_LINE = 0.05;
 /** About 68 letters, in multiples of the size of the type. */
 const MEASURE = 31;
 export const INDENT = 1.5;
 
 type Sheet = Pick<Page, 'width' | 'height' | 'paper' | 'heading' | 'textTop'>;
 export type Measure = (text: string, font: string) => number;
-interface Piece { text: string; x: number; font: string; color: string }
+interface Piece { text: string; x: number; font: string; color: string; mark?: string }
 interface Line { y: number; pieces: Piece[] }
 export interface Look { size: number; weight: number; line: number; /** From the top of a line to where letters stand. */ base: number; /** How much lower that is than the middle of the line, to sit on the paper's rules. */ drop: number }
 export interface TextBox { id: Id; block: StoredBlock; top: number; height: number; /** Where the words begin, after any bullet. */ x: number; look: Look; lines: Line[]; number: number }
@@ -39,12 +44,13 @@ function measure(text: string, font: string): number {
 /** Middle of the letters above where they stand, as a share of the size. Newsreader's own proportions. */
 const MIDDLE = 0.235;
 
-export const fontOf = (look: Look, run: Pick<Run, 'bold' | 'italic'>) =>
-  `${run.italic ? 'italic ' : ''}${run.bold ? 700 : look.weight} ${look.size}px ${FAMILY}`;
+export const fontOf = (look: Look, run: Pick<Run, 'bold' | 'italic' | 'font'>) =>
+  `${run.italic ? 'italic ' : ''}${run.bold ? 700 : look.weight} ${look.size}px ${familyOf(run.font)}`;
 
 export async function loadTextFonts(): Promise<void> {
   if (typeof document === 'undefined') return;
-  await Promise.all(['400', '500', '700', 'italic 400', 'italic 700'].map((f) => document.fonts.load(`${f} 32px ${FAMILY}`, 'aā'))).catch(() => {});
+  const load = (look: string, font?: RunFont) => document.fonts.load(`${look} 32px ${familyOf(font)}`, 'aā');
+  await Promise.all([...['400', '500', '700', 'italic 400', 'italic 700'].map((f) => load(f)), ...(Object.keys(FACES) as RunFont[]).map((f) => load('400', f))]).catch(() => {});
 }
 
 /** Where printed lines fall: every `step`, counted from `phase`. */
@@ -63,7 +69,7 @@ export function lookOf(page: Sheet, style: BlockStyle): Look {
   const size = Math.round(base * (style === 'title' ? 1.75 : style === 'heading' ? 1.25 : 1));
   const line = step * Math.ceil((size * 1.05) / step);
   const middle = line / 2 + MIDDLE * size;
-  const base0 = Math.round(ruled ? Math.max(middle, line - step * 0.22) : middle);
+  const base0 = Math.round(ruled ? Math.max(middle, line - step * ABOVE_LINE) : middle);
   return { size, line, weight: style === 'title' || style === 'heading' ? 500 : 400, base: base0, drop: base0 - middle };
 }
 
@@ -99,10 +105,10 @@ export const indentOf = (style: BlockStyle, look: Look) => (style === 'bullet' |
 function wrap(runs: readonly Run[], look: Look, x0: number, width: number, find: Measure): Piece[][] {
   type Part = Omit<Piece, 'x'>;
   const lines: Piece[][] = [[]];
-  const add = (line: Piece[], { text, font, color }: Part): void => {
+  const add = (line: Piece[], { text, font, color, mark }: Part): void => {
     const last = line.at(-1);
-    if (last?.font === font && last.color === color) last.text += text;
-    else line.push({ text, font, color, x: last ? last.x + find(last.text, last.font) : x0 });
+    if (last?.font === font && last.color === color && last.mark === mark) last.text += text;
+    else line.push({ text, font, color, ...(mark ? { mark } : {}), x: last ? last.x + find(last.text, last.font) : x0 });
   };
   const fits = (line: Piece[]) => { const last = line.at(-1); return !last || last.x - x0 + find(last.text, last.font) <= width; };
   // A word may be part bold, so it is gathered across runs before deciding where it goes.
@@ -119,12 +125,12 @@ function wrap(runs: readonly Run[], look: Look, x0: number, width: number, find:
       else {
         // Longer than a whole line, such as a web address.
         if (line.length > 0) lines.push([]);
-        for (const { text, font, color } of word) {
+        for (const { text, ...look } of word) {
           for (const letter of text) {
             const more = lines.at(-1)!.map((p) => ({ ...p }));
-            add(more, { text: letter, font, color });
+            add(more, { text: letter, ...look });
             if (fits(more) || lines.at(-1)!.length === 0) lines[lines.length - 1] = more;
-            else { lines.push([]); add(lines.at(-1)!, { text: letter, font, color }); }
+            else { lines.push([]); add(lines.at(-1)!, { text: letter, ...look }); }
           }
         }
       }
@@ -132,12 +138,12 @@ function wrap(runs: readonly Run[], look: Look, x0: number, width: number, find:
     word = [];
   };
   for (const run of runs) {
-    const font = fontOf(look, run), color = run.color ?? INK;
+    const part = { font: fontOf(look, run), color: run.color ?? INK, ...(run.mark ? { mark: run.mark } : {}) };
     for (const text of run.text.match(/\n|[^\S\n]+|[^\s-]*-+|[^\s-]+/g) ?? []) {
       if (text === '\n') { flush(); lines.push([]); continue; }
       // Spaces hang past the edge and never start a line.
-      if (!text.trim()) { flush(); add(lines.at(-1)!, { text, font, color }); continue; }
-      word.push({ text, font, color });
+      if (!text.trim()) { flush(); add(lines.at(-1)!, { text, ...part }); continue; }
+      word.push({ text, ...part });
       if (text.endsWith('-')) flush();
     }
   }
@@ -209,6 +215,11 @@ export function drawText(ctx: CanvasRenderingContext2D, layout: TextLayout, area
       if (line.y < area.y0 - 100 || line.y > area.y1 + 100) continue;
       for (const p of line.pieces) {
         ctx.font = p.font;
+        if (p.mark) {
+          const { width, fontBoundingBoxAscent: up, fontBoundingBoxDescent: down } = ctx.measureText(p.text);
+          ctx.fillStyle = p.mark;
+          ctx.fillRect(p.x, line.y - up, width, up + down);
+        }
         ctx.fillStyle = p.color;
         ctx.fillText(p.text, p.x, line.y);
       }

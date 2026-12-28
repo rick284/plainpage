@@ -23,6 +23,8 @@ await new Promise((r) => server.listen(0, r));
 export const url = `http://localhost:${server.address().port}`;
 export const profile = mkdtempSync(join(tmpdir(), 'plainpage-app-'));
 const errors = [];
+/** Messages a set of checks expects. */
+export const allowed = [];
 export let context, page, cdp;
 
 export const PHONE = { viewport: { width: 424, height: 924 }, isMobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 16) Chrome/145 Mobile' };
@@ -108,6 +110,6 @@ export function finish(what) {
   rmSync(profile, { recursive: true, force: true });
   server.closeAllConnections();
   server.close();
-  assert.deepEqual(errors.filter((e) => !/ERR_CONNECTION_REFUSED|Failed to load resource/.test(e)), []);
+  assert.deepEqual(errors.filter((e) => !/ERR_CONNECTION_REFUSED|Failed to load resource/.test(e) && !allowed.some((a) => a.test(e))), []);
   console.log(`${passed} ${what} checks passed`);
 }

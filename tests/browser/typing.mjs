@@ -1,14 +1,16 @@
 // Typing, tags, search and reading handwriting, against a pretend reader. Run after `npm run build`.
 import assert from 'node:assert/strict';
-import { check, context, dark, draw, fingers, finish, kill, launch, onDisk, page, pen, penAway, PHONE, settled, shot, tap, touch, url, usePen } from './harness.mjs';
+import { allowed, check, context, dark, draw, fingers, finish, kill, launch, onDisk, page, pen, penAway, PHONE, settled, shot, tap, touch, url, usePen } from './harness.mjs';
 
+// The browser's own styling of typed words is refused by the page's security rules. The editor reads what it wrote and uses its own marks.
+allowed.push(/^Applying inline style violates/);
 const more = async (name) => { await tap('More'); await page.getByRole('dialog').getByRole('button', { name, exact: true }).click(); };
 const saved = () => page.waitForTimeout(700);
 const rows = (table) => page.evaluate((t) => new Promise((r) => { const q = indexedDB.open('plainpage'); q.onsuccess = () => { const s = q.result.transaction(t).objectStore(t).getAll(); s.onsuccess = () => { q.result.close(); r(s.result); }; }; }), table);
 /** Paragraphs on disk, in order, for the newest page that has any. */
 const words = async () => (await rows('blocks')).flatMap((b) => b.versions.filter((v) => v.value).map((v) => v.value))
   .sort((a, b) => (a.page === b.page ? (a.order < b.order ? -1 : 1) : a.page < b.page ? 1 : -1))
-  .filter((b, _, all) => b.page === all[0].page).map((b) => [b.style, b.runs.map((r) => (r.bold ? `*${r.text}*` : r.italic ? `_${r.text}_` : r.text)).join(''), ...(b.checked ? ['ticked'] : [])]);
+  .filter((b, _, all) => b.page === all[0].page).map((b) => [b.style, b.runs.map((r) => (r.bold ? `*${r.text}*` : r.italic ? `_${r.text}_` : r.font || r.mark ? `<${r.font ?? ''}${r.mark ? '!' : ''}:${r.text}>` : r.text)).join(''), ...(b.checked ? ['ticked'] : [])]);
 async function newNote(kind = 'Quick sheet') {
   await page.goto(url);
   await tap('New'); await tap(kind);
@@ -135,6 +137,108 @@ await check('typing: pasted text is plain, Enter after a heading is plain, delet
   const caret = await page.evaluate(() => { const p = document.querySelector('.typing').lastElementChild.getBoundingClientRect(), s = document.querySelector('.stage').getBoundingClientRect(); return p.bottom <= s.bottom + 2 && p.top >= s.top; });
   assert.ok(caret);
   assert.ok((await rows('pages')).some((p) => p.fields.height.v > 2160), 'the page grew');
+});
+
+await check('typing starts on any line tapped, above or below the words, and unused lines are not saved', async () => {
+  await newNote('Notebook');
+  await tap('Type');
+  const rowOf = () => page.evaluate(() => { let p = getSelection().anchorNode; while (p.parentElement && !p.parentElement.classList.contains('typing')) p = p.parentElement; const r = p.getBoundingClientRect(); return [r.top, r.bottom]; });
+  const at = async (y, x = 700) => { await page.mouse.click(x, y); const [t, b] = await rowOf(); assert.ok(t - 12 <= y && b + 4 >= y, `${y} is in ${t} to ${b}`); };
+  await at(600); await at(420);
+  await saved();
+  assert.equal(await page.locator('.typing > div').count(), 1);
+  await type('Middle');
+  await saved();
+  assert.deepEqual(await words(), [['body', 'Middle']]);
+  await at(700); await at(560);
+  await type('Lower');
+  await at(200); await at(300, 150);
+  await type('Upper');
+  await at(850);
+  await saved();
+  const got = await words(), text = got.map((w) => w[1]);
+  assert.deepEqual(text.filter(Boolean), ['Upper', 'Middle', 'Lower']);
+  assert.ok(text[0] === 'Upper' && text.at(-1) === 'Lower' && text.length > 5, JSON.stringify(text));
+  const clip = { x: 80, y: 0, width: 1100, height: 800 }, typed = await marks(clip);
+  await page.keyboard.press('Escape'); await settled();
+  await shot('anywhere');
+  const drawn = await marks(clip);
+  for (const end of [0, -1]) assert.ok(Math.abs(typed.rows.at(end) - drawn.rows.at(end)) <= 4, `${typed.rows.at(end)} and ${drawn.rows.at(end)}`);
+  // Opened again by one finger tap below it all.
+  await tap('Type');
+  await touch('touchStart', [500, 760, 0]); await touch('touchEnd');
+  await page.waitForTimeout(100);
+  await type('Finger');
+  await saved();
+  assert.equal((await words()).at(-1)[1], 'Finger');
+  for (let i = 0; i < 30 && (await page.locator('.typing').textContent()); i++) { await page.keyboard.press('Control+z'); await settled(); }
+  assert.equal(await page.locator('.typing').textContent(), '');
+});
+
+await check('fonts and highlighting go on words chosen by dragging, and look the same once closed', async () => {
+  await newNote('Notebook');
+  await tap('Type');
+  await type('Order the brackets today'); await enter(); await type('Second line of words');
+  await saved();
+  /** Where a word is on screen. */
+  const word = (n, from, to) => page.evaluate(([n, from, to]) => { const t = document.querySelectorAll('.typing > div')[n].firstChild, r = document.createRange(); r.setStart(t, from); r.setEnd(t, to); const b = r.getBoundingClientRect(); return [b.left + 1, b.right - 1, (b.top + b.bottom) / 2]; }, [n, from, to]);
+  const chosen = () => page.evaluate(() => getSelection().toString());
+  const [x0, x1, y] = await word(0, 10, 18);
+  await page.mouse.move(x0, y); await page.mouse.down(); await page.mouse.move((x0 + x1) / 2, y, { steps: 4 }); await page.mouse.move(x1, y, { steps: 4 }); await page.mouse.up();
+  assert.equal(await chosen(), 'brackets');
+  await tap('Highlight');
+  await saved();
+  assert.deepEqual(await words(), [['body', 'Order the <!:brackets> today'], ['body', 'Second line of words']]);
+  await tap('Font'); await shot('fonts');
+  await page.getByRole('button', { name: 'Handwriting', exact: true }).click();
+  await saved();
+  assert.deepEqual((await words())[0], ['body', 'Order the <hand!:brackets> today']);
+  assert.equal(await chosen(), 'brackets');
+  await tap('Highlight'); await saved();
+  assert.deepEqual((await words())[0], ['body', 'Order the <hand:brackets> today']);
+  await tap('Highlight'); await saved();
+  // One finger, sideways.
+  const [a0, a1, b] = await word(1, 7, 11);
+  await touch('touchStart', [a0, b, 0]);
+  for (let i = 1; i <= 8; i++) await touch('touchMove', [a0 + ((a1 - a0) * i) / 8, b, 0]);
+  await touch('touchEnd');
+  await page.waitForTimeout(100);
+  assert.equal(await chosen(), 'line');
+  await tap('Font'); await page.getByRole('button', { name: 'Typewriter', exact: true }).click(); await saved();
+  assert.deepEqual((await words())[1], ['body', 'Second <mono:line> of words']);
+  // With nothing chosen, it is for what is typed next, and for the next empty line tapped.
+  await page.keyboard.press('Control+End');
+  await tap('Font'); await page.getByRole('button', { name: 'Inter', exact: true }).click(); await settled();
+  await type(' more'); await saved();
+  assert.deepEqual((await words())[1], ['body', 'Second <mono:line> of words<sans: more>']);
+  await page.keyboard.press('Control+b'); await type('b'); await tap('Font'); await page.getByRole('button', { name: 'Handwriting', exact: true }).click(); await settled(); await type('h'); await page.keyboard.press('Control+b'); await saved();
+  assert.ok((await rows('blocks')).some((b) => b.versions[0].value?.runs.some((r) => r.text === 'h' && r.bold && r.font === 'hand') && b.versions[0].value.runs.some((r) => r.text === 'b' && r.bold && r.font === 'sans')));
+  await tap('Font'); await page.getByRole('button', { name: 'Inter', exact: true }).click(); await settled();
+  await page.mouse.click(500, 500); await type('Far'); await saved();
+  assert.deepEqual((await words()).at(-1), ['body', '<sans:Far>']);
+  const heights = await page.evaluate(() => [...document.querySelectorAll('.typing > div')].map((p) => p.offsetHeight));
+  assert.ok(heights.every((v) => v === 48), String(heights));
+  await shot('fonts-typing');
+  const clip = { x: 80, y: 0, width: 1100, height: 800 }, typed = await marks(clip);
+  await page.keyboard.press('Escape'); await settled();
+  await shot('fonts-drawn');
+  const drawn = await marks(clip);
+  for (const side of ['rows', 'cols']) for (const end of [0, -1]) assert.ok(Math.abs(typed[side].at(end) - drawn[side].at(end)) <= 4, `${side} ${end}: ${typed[side].at(end)} and ${drawn[side].at(end)}`);
+  await tap('Type'); await tap('Font'); await page.getByRole('button', { name: 'Newsreader', exact: true }).click();
+});
+
+await check('titles and words stand on the printed lines', async () => {
+  await page.goto(url);
+  await tap('New'); await tap('Notebook');
+  await page.getByRole('group', { name: 'Paper' }).getByRole('button', { name: /narrow/i }).click();
+  await tap('Create'); await page.waitForSelector('.document'); await settled();
+  await tap('Type'); await tap('Title'); await type('Hut'); await enter(); await tap('Heading'); await type('Hut'); await enter(); await type('Hut');
+  await page.keyboard.press('Escape'); await settled();
+  await shot('on-lines');
+  const { rows: r } = await marks({ x: 90, y: 0, width: 160, height: 500 });
+  const feet = r.filter((v, i) => r[i + 1] !== v + 1), step = 56 * 0.809259 * 2;
+  assert.equal(feet.length, 3, String(feet));
+  for (const f of feet) { const under = Math.ceil(f / step) * step - f; assert.ok(under > 1 && under < 9, `${f} is ${under} above its line`); }
 });
 
 await check('a finger double tap edits typed words, and a tap on a box ticks it', async () => {
