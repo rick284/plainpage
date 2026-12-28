@@ -4,7 +4,7 @@ import {
   readBlocks, readDeleted, readItem, readPage, readPlaceable, readStrokes, reduce, targets, TABLES,
   type AssetRecord, type DeletedPage, type Records, type StoredBlock, type StoredItem, type StoredPage, type Table,
 } from '../model/reduce';
-import type { Envelope, Id, Op, Seen } from '../model/types';
+import type { Envelope, Id, Op, Placed, Seen } from '../model/types';
 import type { NewOp, PageContent, Store } from './store';
 import { freshState, type SyncState, type Upload } from './uploads';
 
@@ -200,10 +200,10 @@ export class IdbStore implements Store {
     return { strokes: readStrokes(strokes), placed: readPlaceable(placed), blocks: readBlocks(blocks), seen: clock?.seen ?? {} };
   }
 
-  /** Every page and all typed text, for searching. */
-  async written(): Promise<{ pages: StoredPage[]; blocks: StoredBlock[] }> {
-    const [pages, blocks] = await Promise.all([this.#all('pages'), this.#all('blocks')]);
-    return { pages: pages.map(readPage).filter((p) => p !== null), blocks: readBlocks(blocks) };
+  /** Every page, all typed text and every picture, for searching. */
+  async written(): Promise<{ pages: StoredPage[]; blocks: StoredBlock[]; placed: Placed[] }> {
+    const [pages, blocks, placed] = await Promise.all([this.#all('pages'), this.#all('blocks'), this.#all('placed')]);
+    return { pages: pages.map(readPage).filter((p) => p !== null), blocks: readBlocks(blocks), placed: readPlaceable(placed) };
   }
 
   assets(): Promise<AssetRecord[]> {

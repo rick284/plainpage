@@ -68,6 +68,8 @@ export interface Placed {
   order: string;
   kind: 'image' | 'card';
   file?: string;
+  /** Which page of the file, from 1. Missing for a photo. */
+  sheet?: number;
   url?: string;
   title: string;
   x: number;

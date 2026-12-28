@@ -1,10 +1,11 @@
 import { behind } from '../ink/behind';
 import { followWords, type Printed } from '../ink/follow';
-import { ArrowDownToLine, ChevronLeft, ChevronRight, Ellipsis, Eraser, FileText, Lasso, Layers, Menu, Paperclip, Plus, Redo2, Send, SquarePen, Type, Undo2, X, type IconNode } from 'lucide';
-import type { Drawn } from '../ink/drawn';
+import { ArrowDownToLine, Camera, ChevronLeft, ChevronRight, Ellipsis, Eraser, FileText, Image, Lasso, Layers, Menu, Paperclip, Plus, Redo2, Send, SquarePen, Type, Undo2, X, type IconNode } from 'lucide';
+import { isInk, type Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
 import type { InkOptions, InkSurfaceEvents } from '../ink/InkSurface';
 import { boxOnPage, toPage } from '../ink/place';
+import { touches } from '../ink/pictures';
 import { circled } from '../ink/select';
 import { IDLE, View } from '../ink/View';
 import { WebInkSurface } from '../ink/WebInkSurface';
@@ -12,7 +13,8 @@ import { trashedBy } from '../model/library';
 import { itemOps, sizeOf, type PageSize } from '../model/make';
 import type { Id, Item } from '../model/types';
 import type { Touched } from '../store/idb';
-import { addPages, during, handOver, pickFile, take } from './bring';
+import { choosePages, during, handOver, layOut, PDF, PHOTO, pickFile, put, take, type Brought } from './bring';
+import { pagesFrom } from '../files/bring';
 import { flatPdf } from '../files/flat';
 import { deviceSize, lastPaper, recall, remember, type App } from './context';
 import { askName, choose } from './dialog';
@@ -35,7 +37,7 @@ const CLASH = 'This paragraph changed on both devices. Both versions are kept.';
 const DOUBLE_MS = 350, DOUBLE_NEAR = 24;
 const LONGEST_PAGE = 20000;
 
-/** Ink last cut or copied. Lasts until the app closes, so it can be pasted into another notebook. */
+/** Ink and pictures last cut or copied. Lasts until the app closes, so it can be pasted into another notebook. */
 let clip: Drawn[] = [];
 
 export interface DocumentScreen {
@@ -122,11 +124,14 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     lasso(loop) {
       busy = false;
       const caught = loop.length > 2 ? circled(session.visible(), loop) : [];
-      if (mode === 'eraser') { session.remove(caught); refresh(); void takeIn(); return; }
+      if (mode === 'eraser') { session.remove(caught.filter(isInk)); refresh(); void takeIn(); return; }
       if (caught.length > 0) { select(caught); return; }
       void takeIn();
       const first = loop[0]!;
-      if (clip.length > 0 && loop.every((p) => Math.hypot(p.x - first.x, p.y - first.y) * view.place.scale < 12)) void offerPaste(first);
+      if (!loop.every((p) => Math.hypot(p.x - first.x, p.y - first.y) * view.place.scale < 12)) return;
+      // A tap chooses the topmost picture there.
+      const picture = session.visible().filter((d) => touches(d, first)).sort((a, b) => (a.picture!.order < b.picture!.order ? 1 : -1))[0];
+      if (picture) select([picture]); else if (clip.length > 0) void offerPaste(first);
     },
   };
   let lastTap = { x: 0, y: 0, time: 0 };
@@ -220,7 +225,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   async function toText(caught?: Drawn[]): Promise<void> {
     const page = session.page;
     selection?.close();
-    await convert({ app, session, page, ink: caught ?? session.visible(), whole: !caught, say });
+    await convert({ app, session, page, ink: caught ?? session.visible().filter(isInk), whole: !caught, say });
     refresh();
   }
 
@@ -388,7 +393,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     if (busy) return;
     if (mode !== 'eraser' || !writing) { panel.close(); useMode('eraser'); return; }
     panel.toggle(tools.eraser, 'Eraser', () => eraserPanel(eraser, (kind) => { eraser = kind; panel.close(); refresh(); },
-      () => { panel.close(); session.remove(session.visible()); refresh(); }));
+      () => { panel.close(); session.remove(session.visible().filter(isInk)); refresh(); }));
   }
 
   /** The phone's Read and Write. */
@@ -455,11 +460,30 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     selection?.close();
     editor?.flush();
     panel.close();
-    const what = await choose<'pages'>('Insert', [{ label: 'Pages from a PDF', value: 'pages', node: FileText }]);
+    const what = await choose<'photo' | 'camera' | 'pdf'>('Insert', [
+      { label: 'Photo', value: 'photo', node: Image },
+      ...(phone ? [{ label: 'Take a photo', value: 'camera' as const, node: Camera }] : []),
+      { label: 'PDF', value: 'pdf', node: FileText, note: 'One page, some or all' },
+    ]);
     if (!what) return;
-    const file = await pickFile(), brought = file && (await take(app, file));
-    if (brought && !stopped) await addPages(app, session, brought);
+    const file = await pickFile(what === 'pdf' ? PDF : PHOTO, what === 'camera'), brought = file && (await take(app, file, what === 'camera' ? 'camera' : 'device'));
+    if (brought && !stopped) await bring(brought);
     void app.files.run();
+  }
+
+  async function bring(brought: Brought): Promise<void> {
+    const numbers = await choosePages(app, brought);
+    const where = numbers && !stopped && (await put(brought, numbers));
+    if (!numbers || !where || stopped) return;
+    app.saver.save([{ t: 'asset.put', a: brought.asset }]);
+    if (where !== 'here') { session.insertPages((after, before) => pagesFrom(brought, session.item, numbers, after, before), where === 'before'); return; }
+    const { page } = session, seen = boxOnPage(view.place, { x0: 0, y0: 0, x1: stage.clientWidth, y1: stage.clientHeight });
+    const pictures = layOut(brought, numbers, { x0: Math.max(0, seen.x0), y0: Math.max(0, seen.y0), x1: Math.min(page.width, seen.x1), y1: Math.min(page.height, seen.y1) });
+    // The lasso is what chooses things, so that is what a tap beside the picture should mean.
+    useMode('lasso');
+    select(session.place(pictures));
+    refresh();
+    say('Drag to move, pull a corner to resize. Tap beside it when done, then pick a pen.');
   }
 
   /** The whole note as one PDF, with the ink on the pages. */
@@ -543,7 +567,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     const favourite = (await details())?.favourite === true;
     const options: { label: string; value: () => void; node?: IconNode }[] = [
       ...bar.folded.filter((i) => !(i.el as HTMLButtonElement).disabled).map((i) => ({ label: i.el === tools.write ? tools.write.title : i.name, value: i.run })),
-      ...(clip.length > 0 ? [{ label: 'Paste ink', value: () => paste() }] : []),
+      ...(clip.length > 0 ? [{ label: 'Paste', value: () => paste() }] : []),
       { label: 'New page', value: () => session.addPage() },
       { label: 'Go to page', value: scrub },
       ...(phone ? [{ label: strip ? 'Close writing strip' : 'Writing strip', value: strip ? closeStrip : openStrip }] : []),
@@ -659,6 +683,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       }
     },
     fileArrived(sha) {
+      const page = session.page;
+      void session.ink(page).then((list) => { if (!stopped && page.id === shown && [...list.values()].some((d) => d.picture?.file === sha)) { view.redraw(); strip?.redraw(); } });
       if (session.page.background?.file === sha) { printed = { page: null, words: [] }; void readPrinted(); view.redraw(); strip?.redraw(); }
       pages?.draw();
     },

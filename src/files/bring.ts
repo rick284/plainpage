@@ -4,6 +4,7 @@ import { orderBetween } from '../model/order';
 import type { Asset, Id, Page } from '../model/types';
 import type { NewOp } from '../store/store';
 import { Pdf, PdfProblem, textOf } from './pdfs';
+import { openPhoto, sized } from './photos';
 import { MOST_BYTES, shaOf, sizeText, type Shelf } from './shelf';
 
 /** Page units in a point. The same scale as our own paper, so A4 is A4. */
@@ -22,6 +23,12 @@ export function pageSize({ width, height }: { width: number; height: number }): 
   return { width: w, height: Math.round((w * height) / width) };
 }
 
+/** Photos have no true size, so the long side is made as long as A4. */
+export function photoSize({ width, height }: { width: number; height: number }): { width: number; height: number } {
+  const w = Math.max(NARROWEST, Math.round((2673 * width) / Math.max(width, height)));
+  return { width: w, height: Math.round((w * height) / width) };
+}
+
 const starts = (bytes: Uint8Array, text: string, within = 0) => {
   for (let at = 0; at <= within; at++) if ([...text].every((c, i) => bytes[at + i] === c.charCodeAt(0))) return true;
   return false;
@@ -29,17 +36,28 @@ const starts = (bytes: Uint8Array, text: string, within = 0) => {
 /** Goes by what is inside, because names and types given by other apps are often wrong. */
 export function kindOf(bytes: Uint8Array): string | null {
   // The heading may be a little way in.
-  return starts(bytes, '%PDF-', 1024) ? 'application/pdf' : null;
+  if (starts(bytes, '%PDF-', 1024)) return 'application/pdf';
+  if (starts(bytes, '\u00ff\u00d8\u00ff')) return 'image/jpeg';
+  if (starts(bytes, '\u0089PNG')) return 'image/png';
+  if (starts(bytes, 'RIFF') && starts(bytes.subarray(8), 'WEBP')) return 'image/webp';
+  if (starts(bytes.subarray(4), 'ftyp') && /^(hei[cfmsx]|hev[cx]|mif1|msf1)/.test(String.fromCharCode(...bytes.subarray(8, 12)))) return 'image/heic';
+  return null;
 }
 
 /** Checks a file, reads its pages and puts it safely on this device. Nothing refers to it yet. */
 export async function bringIn(shelf: Shelf, file: Blob, name: string, origin: Asset['origin']): Promise<Brought> {
   if (file.size > MOST_BYTES) throw new Refused(`${name} is ${sizeText(file.size)}. The most a file can be is ${sizeText(MOST_BYTES)}.`);
   const bytes = new Uint8Array(await file.arrayBuffer()), mime = kindOf(bytes);
-  if (!mime) throw new Refused(`${name} is not a PDF.`);
-  const sizes = await pagesIn(bytes, name), sha256 = await shaOf(bytes);
+  if (!mime) throw new Refused(`${name} is not a PDF or a photo.`);
+  const sizes = mime === 'application/pdf' ? await pagesIn(bytes, name) : [await photoIn(new Blob([bytes as BlobPart], { type: mime }), name)], sha256 = await shaOf(bytes);
   if (!(await shelf.has(sha256))) await shelf.put(sha256, new Blob([bytes as BlobPart], { type: mime }));
   return { asset: { sha256, mime, name, bytes: bytes.length, origin }, sizes };
+}
+
+async function photoIn(blob: Blob, name: string): Promise<{ width: number; height: number }> {
+  try { return photoSize(await openPhoto(blob)); } catch {
+    throw new Refused(blob.type === 'image/heic' ? `${name} is a HEIC photo, which this browser cannot open. Save or share it as a JPG, then bring that in.` : `${name} is damaged and could not be opened.`);
+  }
 }
 
 async function pagesIn(bytes: Uint8Array, name: string): Promise<Brought['sizes']> {
@@ -95,12 +113,18 @@ export function numbersText(numbers: readonly number[]): string {
 export async function describe(shelf: Shelf, sha: string): Promise<void> {
   const blob = await shelf.get(sha);
   if (!blob || (await shelf.about(sha))) return;
+  const small = async (picture: HTMLCanvasElement) => {
+    const thumb = await new Promise<Blob | null>((resolve) => picture.toBlob(resolve, 'image/jpeg', 0.8));
+    return thumb && new Uint8Array(await thumb.arrayBuffer());
+  };
+  if (blob.type.startsWith('image/')) {
+    await shelf.putAbout({ sha, pages: 1, text: [''], thumb: await small(sized(await openPhoto(blob), THUMB)) });
+    return;
+  }
   const pdf = await Pdf.open(new Uint8Array(await blob.arrayBuffer()));
   try {
     const text: string[] = [];
     for (let n = 1; n <= pdf.count; n++) text.push(textOf(await pdf.words(n).catch(() => [])));
-    const picture = await pdf.draw(1, 0, THUMB, { x: 0, y: 0, w: 1, h: 1 });
-    const thumb = await new Promise<Blob | null>((resolve) => picture.toBlob(resolve, 'image/jpeg', 0.8));
-    await shelf.putAbout({ sha, pages: pdf.count, text, thumb: thumb && new Uint8Array(await thumb.arrayBuffer()) });
+    await shelf.putAbout({ sha, pages: pdf.count, text, thumb: await small(await pdf.draw(1, 0, THUMB, { x: 0, y: 0, w: 1, h: 1 })) });
   } finally { pdf.close(); }
 }

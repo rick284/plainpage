@@ -310,7 +310,7 @@ await check('lasso: move, resize, turn, colour, duplicate, cut, paste and move t
   await tap('Cut');
   assert.equal(await page.locator('.selection').count(), 0);
   await tap('New page');
-  await more('Paste ink');
+  await more('Paste');
   await page.waitForSelector('.selection');
   assert.ok(await inked(60, 20, 500, 700) > 200);
   await tap('Move to page');

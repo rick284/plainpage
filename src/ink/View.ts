@@ -1,6 +1,6 @@
 import type { Id, Page } from '../model/types';
 import type { TextLayout } from '../text/layout';
-import { behind } from './behind';
+import { ready } from './pictures';
 import { overlaps, paintOutlines, type Bounds } from './brush';
 import { boxOnPage, boxOnScreen, squared, tidyAngle, toPage, toScreen, type Place } from './place';
 import { inOrder, layerIndex, paintSheet, PAPER_COLOUR, thumbnail, type Drawn } from './drawn';
@@ -51,7 +51,7 @@ export class View {
   /** Device pixels for each page unit in the present tiles. Differs from the view only mid-pinch. */
   #tileScale = 1;
   #overview: HTMLCanvasElement | null = null;
-  /** False until the file behind the page has been drawn at this size. */
+  /** False until the files on the page have been drawn at this size. */
   #backed = true;
   #dpr = 1;
   #width = 0;
@@ -77,7 +77,7 @@ export class View {
       this.#keep({ page: old, text: this.#text, scale: this.#tileScale, ordered: this.#ordered, tiles: this.#tiles });
     }
     this.#page = page;
-    this.#backed = !page.background;
+    this.#backed = !page.background && ![...ink.values()].some((d) => d.picture);
     this.#text = text;
     this.#ink = ink;
     this.#hidden = new Set();
@@ -231,7 +231,7 @@ export class View {
     this.#overview = this.#ordered = null;
     const added = add.length === 1 && remove.length === 0 ? add[0]! : null;
     // New ink usually goes on top of everything, and can simply be added to what is there.
-    const onTop = added && added.stroke.tool !== 'highlighter'
+    const onTop = added && !added.picture && added.stroke.tool !== 'highlighter'
       && layerIndex(page, added.stroke.layer) === page.layers.length - 1 && !added.stroke.id.includes('~');
     const areas = [...remove, ...add].map((d) => d.bounds);
     for (const [key, tile] of this.#tiles) {
@@ -257,12 +257,12 @@ export class View {
   }
 
   /** Draws a page that is likely to be wanted next, a little at a time while nothing else is happening. */
-  prepare(page: Page, ink: ReadonlyMap<Id, Drawn>, text: TextLayout | null, ready = false): void {
+  prepare(page: Page, ink: ReadonlyMap<Id, Drawn>, text: TextLayout | null, drawn = false): void {
     if (this.#width === 0 || page.id === this.#page?.id) return;
     const scale = this.#fitOf(page);
-    if (page.background && !ready) {
+    if (!drawn && (page.background || [...ink.values()].some((d) => d.picture))) {
       const area = { x0: 0, y0: 0, x1: page.width, y1: Math.min(page.height, this.canvas.height / scale) };
-      void behind.want(page, scale, area, false).then(() => { if (this.#width > 0) this.prepare(page, ink, text, true); }, () => {});
+      void ready(page, ink.values(), scale, area, false).then(() => { if (this.#width > 0) this.prepare(page, ink, text, true); }, () => {});
       return;
     }
     const kept = this.#keptFor(page, ink, text) ?? { page, text, scale, ordered: inOrder(page, ink.values()), tiles: new Map() };
@@ -417,12 +417,14 @@ export class View {
     }
     if (rough) return;
     this.#lookAhead();
-    if (page.background && area.x1 > area.x0 && area.y1 > area.y0) this.#back(page, k, area);
+    if ((page.background || this.#now.ordered[0]?.picture) && area.x1 > area.x0 && area.y1 > area.y0) this.#back(page, k, area);
   }
 
-  /** Asks for the file behind the page at this size. What is there already shows until it comes. */
+  #asked = 0;
+  /** Asks for the files on the page at this size. What is there already shows until it comes. */
   #back(page: Page, scale: number, area: Bounds): void {
-    void behind.want(page, scale, area).then((fresh) => {
+    const asked = ++this.#asked;
+    void ready(page, this.#now.ordered.filter((d) => d.picture), scale, area, true, () => asked === this.#asked).then((fresh) => {
       if (this.#page?.id !== page.id || this.#page.background !== page.background || this.#stopped) return;
       this.#backed = true;
       if (!fresh || this.#tileScale !== scale) return;

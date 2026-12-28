@@ -224,7 +224,7 @@ await check('a PDF drawn on here opens there with its ink, unchanged, and the ph
   doc.addPage([595, 842]).drawRectangle({ x: 100, y: 642, width: 100, height: 100 });
   const bytes = Buffer.from(await doc.save());
   await a.home(); await a.tap('New');
-  const [chooser] = await Promise.all([a.page.waitForEvent('filechooser'), a.tap('PDF from this device')]);
+  const [chooser] = await Promise.all([a.page.waitForEvent('filechooser'), a.tap('PDF or photo')]);
   await chooser.setFiles({ name: 'Bracket.pdf', mimeType: 'application/pdf', buffer: bytes });
   await a.page.waitForSelector('.document'); await a.page.waitForTimeout(500);
   await a.line(700, 500);
@@ -245,6 +245,26 @@ await check('a PDF drawn on here opens there with its ink, unchanged, and the ph
   await until('shown offline', async () => await b.ink() > 10000);
   await b.shot('pdf-offline');
   online = true;
+});
+
+await check('a photo placed on a page appears on the other device, follows when moved, and goes when taken away', async () => {
+  const jpeg = Buffer.from(await a.page.evaluate(async () => { const c = document.createElement('canvas'); c.width = 400; c.height = 300; c.getContext('2d').fillRect(0, 0, 400, 300); const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg')); return [...new Uint8Array(await blob.arrayBuffer())]; }));
+  await a.home(); await a.open(/^Bracket/); await b.home(); await b.open(/^Bracket/);
+  await a.page.waitForTimeout(500);
+  const [before, there] = [await a.ink(), await b.ink()];
+  await a.tap('Insert');
+  const [chooser] = await Promise.all([a.page.waitForEvent('filechooser'), a.tap('Photo')]);
+  await chooser.setFiles({ name: 'Site.jpg', mimeType: 'image/jpeg', buffer: jpeg });
+  await a.tap('On this page');
+  await until('shown here', async () => await a.ink() > before + 20000);
+  await until('shown there', async () => { await a.wake(); await b.wake(); return await b.ink() > there + 20000; });
+  const spots = (d) => d.page.evaluate(() => new Promise((r) => { const q = indexedDB.open('plainpage'); q.onsuccess = () => { const g = q.result.transaction('placed').objectStore('placed').getAll(); g.onsuccess = () => { q.result.close(); r(g.result.filter((o) => o.put && (!o.removed || o.put.n > o.removed.n)).map((o) => [o.id, Math.round(o.value.x), Math.round(o.value.w)])); }; }; }));
+  const first = await spots(b), box = await a.page.locator('.selection').boundingBox();
+  assert.deepEqual(first, await spots(a));
+  await a.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await a.page.mouse.down(); await a.page.mouse.move(box.x + box.width / 2 + 90, box.y + box.height / 2, { steps: 4 }); await a.page.mouse.up();
+  await until('moved there', async () => { await a.wake(); await b.wake(); const now = await spots(b); return now.length === 1 && now[0][0] === first[0][0] && now[0][1] > first[0][1] + 50; });
+  await a.page.locator('.selection-menu').getByRole('button', { name: 'Delete' }).click();
+  await until('gone there', async () => { await a.wake(); await b.wake(); return (await spots(b)).length === 0 && Math.abs(await b.ink() - there) < 200; });
 });
 
 await check('an expired sign-in is said plainly on the files screen', async () => {

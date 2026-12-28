@@ -63,9 +63,9 @@ export class Backups {
 
   async make(): Promise<Blob> {
     await this.quiet();
-    return makeBackup(await this.store.everything(), async (page, strokes, blocks) => {
+    return makeBackup(await this.store.everything(), async (page, content) => {
       await this.quiet();
-      return this.#paint(page, strokes, blocks);
+      return this.#paint(page, content);
     });
   }
 
@@ -73,8 +73,7 @@ export class Backups {
   async sendPdf(item: Id, title: string): Promise<{ id: string; name: string; mime: string }> {
     const pictures: PdfPage[] = [];
     for (const page of await this.store.pages(item)) {
-      const { strokes, blocks } = await this.store.content(page.id);
-      const { jpeg, width, height } = await this.#paint(page, strokes, blocks);
+      const { jpeg, width, height } = await this.#paint(page, await this.store.content(page.id));
       pictures.push({ jpeg, pixels: { width, height }, ...printSize(page) });
     }
     const { folders } = await this.store.syncState();
@@ -86,8 +85,8 @@ export class Backups {
 
   removeFile(id: string): Promise<void> { return this.drive.bin(id); }
 
-  readonly #paint: Paint = async (page, strokes, blocks) => {
-    const { ink, text } = lookAt(page, { strokes, blocks });
+  readonly #paint: Paint = async (page, content) => {
+    const { ink, text } = lookAt(page, content);
     const canvas = await finished(page, ink, Math.round(Math.min(WIDTH, (TALLEST * page.width) / page.height)), text);
     const picture = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
     if (!picture) throw new Error('A page could not be drawn');

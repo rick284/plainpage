@@ -3,7 +3,7 @@ import { itemOps } from '../model/make';
 import { play, readAll } from '../model/play';
 import { ulid } from '../model/id';
 import type { StoredBlock, StoredItem } from '../model/reduce';
-import type { Envelope, Id, Item, Page, Stroke } from '../model/types';
+import type { Envelope, Id, Item, Page, Placed, Stroke } from '../model/types';
 import type { NewOp } from '../store/store';
 import { decodeChanges, encodeChanges } from '../sync/format';
 import { printSize } from '../model/make';
@@ -24,7 +24,7 @@ interface Manifest {
 
 export interface Picture { jpeg: Uint8Array; width: number; height: number }
 /** Turns a page into a picture. Passed in, because it needs a screen. */
-export type Paint = (page: Page, strokes: readonly Stroke[], blocks: readonly StoredBlock[]) => Promise<Picture>;
+export type Paint = (page: Page, content: { strokes: Stroke[]; blocks: StoredBlock[]; placed: Placed[] }) => Promise<Picture>;
 
 async function sha256(bytes: Uint8Array): Promise<string> {
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as BufferSource));
@@ -55,7 +55,7 @@ export async function makeBackup(everything: readonly Envelope[], paint: Paint, 
     if (item.kind === 'folder' || pages.length === 0 || trashedBy(item, items)) continue;
     const pictures: PdfPage[] = [];
     for (const page of pages) {
-      const { jpeg, width, height } = await paint(page, ink.get(page.id) ?? [], words.get(page.id) ?? []);
+      const { jpeg, width, height } = await paint(page, { strokes: ink.get(page.id) ?? [], blocks: words.get(page.id) ?? [], placed: all.placed.filter((o) => o.page === page.id) });
       pictures.push({ jpeg, pixels: { width, height }, ...printSize(page) });
     }
     const path = ['pdf', ...pathTo(item.id, items).map((i) => safe(i.title))].join('/');

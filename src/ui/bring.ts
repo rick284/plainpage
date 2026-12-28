@@ -1,17 +1,21 @@
-import type { Id, Page } from '../model/types';
-import { bringIn, describe, documentOf, numbersText, pageNumbers, pagesFrom, Refused, type Brought } from '../files/bring';
+import type { Bounds } from '../ink/brush';
+import type { Id, Placed } from '../model/types';
+import { bringIn, describe, documentOf, numbersText, pageNumbers, Refused, type Brought } from '../files/bring';
 import { Pdf } from '../files/pdfs';
 import type { App } from './context';
 import { choose, show } from './dialog';
 import { button, h } from './dom';
-import type { DocumentSession } from './session';
 
-export const ACCEPTS = 'application/pdf,.pdf';
+export type { Brought };
+export const PDF = 'application/pdf,.pdf';
+export const PHOTO = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif';
+/** More than this on one page would be too small to use. */
+const MOST_HERE = 12;
 
 /** Opens the device's own file chooser. Null if nothing was chosen. */
-export function pickFile(accept = ACCEPTS): Promise<File | null> {
+export function pickFile(accept: string, camera = false): Promise<File | null> {
   return new Promise((resolve) => {
-    const input = h('input', { type: 'file', accept });
+    const input = h('input', { type: 'file', accept, ...(camera ? { capture: 'environment' } : {}) });
     input.addEventListener('change', () => resolve(input.files?.[0] ?? null));
     input.addEventListener('cancel', () => resolve(null));
     input.click();
@@ -41,7 +45,7 @@ export async function take(app: App, file: File, kind: 'device' | 'camera' = 'de
 }
 
 /** Pictures of every page to tap, and a line to write their numbers in. Each keeps up with the other. */
-function pagePicker(app: App, { asset, sizes }: Brought): { body: HTMLElement[]; chosen: () => number[] | null; stop: () => void } {
+function pagePicker(app: App, { asset, sizes }: Brought): { body: HTMLElement[]; use: (close: (numbers: number[]) => void) => HTMLButtonElement; stop: () => void } {
   const count = sizes.length;
   const which = h('input', { type: 'text', 'aria-label': 'Pages to add', placeholder: 'Or write them: 1-3, 7', autocomplete: 'off' });
   const problem = h('p', { class: 'detail', role: 'status' }, `It has ${count} pages. Tap the ones you want.`);
@@ -57,11 +61,17 @@ function pagePicker(app: App, { asset, sizes }: Brought): { body: HTMLElement[];
     } }, canvas, h('span', {}, String(i + 1)));
     return tile;
   });
+  const go = button('', () => { const numbers = chosen(); if (numbers) answer(numbers); });
+  go.classList.add('main');
+  let answer: (numbers: number[]) => void = () => {};
   const mark = () => {
-    const now = new Set(chosen() ?? []);
+    const numbers = chosen(), now = new Set(numbers ?? []);
     tiles.forEach((t, i) => t.setAttribute('aria-pressed', String(now.has(i + 1))));
-    problem.textContent = now.size > 0 ? `${now.size} of ${count} chosen.` : `It has ${count} pages. Tap the ones you want.`;
+    problem.textContent = numbers ? `${now.size} of ${count} chosen.` : which.value.trim() ? `Write page numbers from 1 to ${count}, such as 1-3, 7` : `It has ${count} pages. Tap the ones you want.`;
+    go.disabled = !numbers;
+    go.textContent = !numbers ? 'Choose a page' : numbers.length === 1 ? `Use page ${numbers[0]}` : `Use ${numbers.length} pages`;
   };
+  mark();
   which.addEventListener('input', mark);
   // Only the pages in view are drawn, one at a time.
   let stopped = false, pdf: Promise<Pdf> | null = null, last: Promise<unknown> = Promise.resolve();
@@ -85,44 +95,59 @@ function pagePicker(app: App, { asset, sizes }: Brought): { body: HTMLElement[];
   });
   for (const t of tiles) seen.observe(t);
   return {
-    body: [h('div', { class: 'picks', role: 'group', 'aria-label': 'Pages' }, ...tiles), which, problem],
-    chosen() {
-      const numbers = chosen();
-      if (!numbers) problem.textContent = which.value.trim() ? `Write page numbers from 1 to ${count}, such as 1-3, 7` : 'Tap the pages you want first.';
-      return numbers;
-    },
+    body: [problem, h('div', { class: 'picks', role: 'group', 'aria-label': 'Pages' }, ...tiles), which],
+    use(close) { answer = close; return go; },
     stop() { stopped = true; seen.disconnect(); void pdf?.then((p) => last.then(() => p.close()), () => {}); },
   };
 }
 
+/** Asks which pages to use. A file with one page needs no asking. */
+export async function choosePages(app: App, brought: Brought): Promise<number[] | null> {
+  const all = brought.sizes.map((_, i) => i + 1);
+  if (all.length === 1) return all;
+  const picker = pagePicker(app, brought);
+  const numbers = await show<number[]>(`Which pages of ${brought.asset.name}?`, picker.body, (close) => [
+    button('Cancel', () => close(null)), button('All pages', () => close(all)), picker.use(close)]);
+  picker.stop();
+  return numbers;
+}
+
+/** Asks where they go: on the page being written on, or as pages of their own. */
+export function put({ asset }: Brought, { length }: readonly number[]): Promise<'here' | 'before' | 'after' | null> {
+  const many = length > 1, own = many ? 'As new pages' : 'As a new page';
+  return choose(many ? `Where should these ${length} pages go?` : `Where should ${asset.mime === 'application/pdf' ? 'this page' : 'this photo'} go?`, [
+    ...(length <= MOST_HERE ? [{ label: 'On this page', value: 'here' as const, note: 'Move and resize it' }] : []),
+    { label: `${own}, after this one`, value: 'after' },
+    { label: `${own}, before this one`, value: 'before' },
+  ]);
+}
+
+/** Pictures side by side in the middle of the part of the page that can be seen, with room round them. */
+export function layOut({ asset, sizes }: Brought, numbers: readonly number[], seen: Bounds): Omit<Placed, 'id' | 'page' | 'layer' | 'order' | 'angle'>[] {
+  const wide = seen.x1 - seen.x0, high = seen.y1 - seen.y0, columns = Math.ceil(Math.sqrt(numbers.length)), rows = Math.ceil(numbers.length / columns);
+  const share = numbers.length === 1 ? 0.6 : 0.8, gap = numbers.length === 1 ? 0 : wide * 0.015;
+  const most = { w: (wide * share) / columns - gap, h: (high * share) / rows - gap };
+  const fitted = numbers.map((n) => {
+    const size = sizes[n - 1]!, k = Math.min(most.w / size.width, most.h / size.height);
+    return { n, w: size.width * k, h: size.height * k };
+  });
+  // Close together, however narrow the pages are.
+  const cell = { w: Math.max(...fitted.map((f) => f.w)) + gap, h: Math.max(...fitted.map((f) => f.h)) + gap };
+  const left = (seen.x0 + seen.x1 - cell.w * columns) / 2, top = (seen.y0 + seen.y1 - cell.h * rows) / 2;
+  return fitted.map(({ n, w, h }, i) => ({
+    kind: 'image', file: asset.sha256, title: asset.name, ...(asset.mime === 'application/pdf' ? { sheet: n } : {}), w, h,
+    x: left + cell.w * ((i % columns) + 0.5) - w / 2, y: top + cell.h * (Math.floor(i / columns) + 0.5) - h / 2,
+  }));
+}
+
 /** Makes a document of the file, or of some of its pages, and opens it. */
 export async function newDocument(app: App, brought: Brought, parent: Id | null): Promise<void> {
-  const all = brought.sizes.map((_, i) => i + 1);
-  let numbers: number[] | null = all;
-  if (all.length > 1) {
-    const picker = pagePicker(app, brought);
-    numbers = await show<number[]>(`Which pages of ${brought.asset.name}?`, picker.body, (close) => [
-      button('Cancel', () => close(null)), button('Chosen pages', () => { const some = picker.chosen(); if (some) close(some); }), button('All pages', () => close(all))]);
-    picker.stop();
-  }
+  const numbers = await choosePages(app, brought);
   if (!numbers) return;
   const { id, ops } = documentOf(brought, parent, numbers);
   app.saver.save(ops);
   await app.saver.idle();
   app.go(`item/${id}`);
-}
-
-/** Asks which pages, and puts them before or after the one being shown. */
-export async function addPages(app: App, session: DocumentSession, brought: Brought): Promise<void> {
-  const all = brought.sizes.map((_, i) => i + 1), picker = all.length > 1 ? pagePicker(app, brought) : null;
-  const chosen = await show<{ before: boolean; numbers: number[] }>(`Add pages from ${brought.asset.name}`, picker?.body ?? [h('p', { class: 'detail' }, 'It has one page.')], (close) => {
-    const go = (before: boolean) => () => { const numbers = picker ? picker.chosen() : all; if (numbers) close({ before, numbers }); };
-    return [button('Cancel', () => close(null)), button('Before this page', go(true)), button('After this page', go(false))];
-  });
-  picker?.stop();
-  if (!chosen) return;
-  app.saver.save([{ t: 'asset.put', a: brought.asset }]);
-  session.insertPages((after, before): Page[] => pagesFrom(brought, session.item, chosen.numbers, after, before), chosen.before);
 }
 
 /** Hands a finished file to the phone's Share menu, or saves it with the downloads. */

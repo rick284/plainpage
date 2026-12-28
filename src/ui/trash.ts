@@ -20,10 +20,10 @@ export async function trashScreen(app: App): Promise<HTMLElement> {
   for (const d of await app.store.deletedPages()) {
     const from = items.get(d.page.item);
     if (!from || daysLeft(d.removedAt) <= 0) continue;
-    const { strokes, blocks } = await app.store.content(d.page.id);
+    const content = await app.store.content(d.page.id);
     // Blank pages, such as one added and undone, are not worth showing.
-    if (strokes.length + blocks.length === 0 && !d.page.background) continue;
-    const { ink, text } = lookAt(d.page, { strokes, blocks });
+    if (content.strokes.length + content.blocks.length + content.placed.length === 0 && !d.page.background) continue;
+    const { ink, text } = lookAt(d.page, content);
     const picture = h('span', { class: 'picture' }, await finished(d.page, ink, Math.round(56 * devicePixelRatio), text));
     pages.push({ ...d, picture, from });
   }

@@ -1,6 +1,6 @@
 import { trashedBy } from '../model/library';
 import type { StoredBlock, StoredItem, StoredPage } from '../model/reduce';
-import type { Id } from '../model/types';
+import type { Id, Placed } from '../model/types';
 import { sortBlocks, textOf } from '../text/blocks';
 
 export interface Found { item: StoredItem; /** Null when it is the note itself that matched. */ page: Id | null; number: number; text: string; from: 'title' | 'tag' | 'typed' | 'meeting' | 'handwriting' | 'document' }
@@ -20,7 +20,7 @@ const MOST = 200;
 export class Index {
   readonly #entries: Entry[] = [];
 
-  constructor(items: readonly StoredItem[], pages: readonly StoredPage[], blocks: readonly StoredBlock[], abouts: readonly { sha: string; text: readonly string[] }[] = []) {
+  constructor(items: readonly StoredItem[], pages: readonly StoredPage[], blocks: readonly StoredBlock[], abouts: readonly { sha: string; text: readonly string[] }[] = [], placed: readonly Placed[] = []) {
     const files = new Map(abouts.map((a) => [a.sha, a.text]));
     const all = new Map(items.map((i) => [i.id, i])), of = new Map<Id, StoredPage[]>(), words = new Map<Id, StoredBlock[]>();
     for (const p of pages) { const list = of.get(p.item); if (list) list.push(p); else of.set(p.item, [p]); }
@@ -35,6 +35,7 @@ export class Index {
         add(p.id, i + 1, 'meeting', (p.heading?.lines ?? []).map((l) => l.text).join(' '));
         add(p.id, i + 1, 'handwriting', p.reading?.text ?? '');
         if (p.background) add(p.id, i + 1, 'document', files.get(p.background.file)?.[p.background.page - 1] ?? '');
+        for (const o of placed) if (o.page === p.id && o.file) add(p.id, i + 1, 'document', files.get(o.file)?.[(o.sheet ?? 1) - 1] ?? '');
       }
     }
   }

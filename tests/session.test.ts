@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { expect, test, vi } from 'vitest';
-import { readBlocks, readPage, readStrokes, reduce, targets, type BlockRecord, type PageRecord, type StrokeRecord } from '../src/model/reduce';
-import type { Block, BlockStyle, Envelope, Id, Op } from '../src/model/types';
+import { readBlocks, readPage, readPlaceable, readStrokes, reduce, targets, type BlockRecord, type PageRecord, type PlacedRecord, type StrokeRecord } from '../src/model/reduce';
+import type { Block, BlockStyle, Envelope, Id, Op, Placed } from '../src/model/types';
 import { ulid } from '../src/model/id';
 import { numbered, sortBlocks, textOf, type Draft } from '../src/text/blocks';
 import type { NewOp, Store } from '../src/store/store';
@@ -13,7 +13,7 @@ const { BRUSH_VERSION } = await import('../src/ink/brush');
 
 /** A store in memory that follows the app's real rules, so what was saved can be read back. */
 function memory() {
-  const pages = new Map<Id, PageRecord>(), strokes = new Map<Id, StrokeRecord>(), blocks = new Map<Id, BlockRecord>();
+  const pages = new Map<Id, PageRecord>(), strokes = new Map<Id, StrokeRecord>(), blocks = new Map<Id, BlockRecord>(), placed = new Map<Id, PlacedRecord>();
   let n = 0;
   const heard: Record<string, number> = {};
   const save = (ops: NewOp[], device = 'me') => {
@@ -26,6 +26,7 @@ function memory() {
       for (const [table, id] of targets(full)) {
         if (table === 'pages') pages.set(id, reduce('pages', id, pages.get(id), e));
         if (table === 'blocks') blocks.set(id, reduce('blocks', id, blocks.get(id), e));
+        if (table === 'placed') placed.set(id, reduce('placed', id, placed.get(id), e));
         if (table === 'strokes') strokes.set(id, reduce('strokes', id, strokes.get(id), e));
       }
     }
@@ -33,7 +34,7 @@ function memory() {
   const store = {
     pages: async (item: Id) => [...pages.values()].map(readPage).filter((p) => p?.item === item).map((p) => p!).sort((a, b) => (a.order < b.order ? -1 : 1)),
     content: async (page: Id) => ({
-      strokes: readStrokes([...strokes.values()].filter((s) => s.page === page)), placed: [], seen: { ...heard },
+      strokes: readStrokes([...strokes.values()].filter((s) => s.page === page)), placed: readPlaceable([...placed.values()].filter((o) => o.page === page)), seen: { ...heard },
       blocks: readBlocks([...blocks.values()]).filter((b) => b.page === page),
     }),
   } as unknown as Store;
@@ -50,9 +51,10 @@ const shape = (pages: { id: Id; order: string }[], ink: Map<Id, unknown[]>) =>
 async function both(s: Session, store: Store) {
   const saved = await store.pages(s.item), onDisk = new Map<Id, unknown[]>(), onScreen = new Map<Id, unknown[]>();
   const words = (list: readonly Block[]) => list.map(({ id, order, style, runs, checked }) => [id, order, style, runs, !!checked]);
+  const pictures = (list: readonly Placed[]) => [...list].sort((a, b) => (a.id < b.id ? -1 : 1));
   for (const p of saved) {
     const content = await store.content(p.id);
-    onDisk.set(p.id, [content.strokes.map((x) => x.id), words(sortBlocks(content.blocks))]);
+    onDisk.set(p.id, [[...content.strokes, ...content.placed].map((x) => x.id).sort(), pictures(content.placed), words(sortBlocks(content.blocks))]);
     // Ink also has to be in the same place, however the words around it have moved.
     const seen = await s.ink(p);
     for (const d of lookAt(p, content).ink) {
@@ -60,7 +62,7 @@ async function both(s: Session, store: Store) {
       if (shown) expect(Math.hypot(shown.x - first.x, shown.y - first.y)).toBeLessThan(1.5);
     }
   }
-  for (const p of s.pages) onScreen.set(p.id, [[...(await s.ink(p)).keys()].sort(), words(s.text(p))]);
+  for (const p of s.pages) onScreen.set(p.id, [[...(await s.ink(p)).keys()].sort(), pictures([...(await s.ink(p)).values()].flatMap((d) => d.picture ?? [])), words(s.text(p))]);
   return [shape(saved, onDisk), shape(s.pages, onScreen)] as const;
 }
 
@@ -99,6 +101,9 @@ const actions: ((s: Session, n: number) => void | Promise<void>)[] = [
   (s, n) => s.removeLayer(s.page.layers[n % s.page.layers.length]!.id),
   (s, n) => s.toggleLayer(s.page.layers[n % s.page.layers.length]!.id),
   (s, n) => s.chooseLayer(s.page.layers[n % s.page.layers.length]!.id),
+  (s, n) => { s.place([n, n + 1].slice(n % 2).map((i) => ({ kind: 'image' as const, file: 'f'.repeat(64), sheet: 1, title: 'f', x: i * 5, y: i * 9, w: 300, h: 200 }))); },
+  (s, n) => { const d = s.visible().find((v) => v.picture); if (d) s.crop(d, { x: 0.1, y: n / 100, w: 0.5, h: 0.4 }); },
+  (s) => { const d = s.visible().find((v) => v.picture); if (d) s.transform([d], { cx: 5, cy: 5, scale: 1.2, angle: 1, dx: 9, dy: 9 }); },
   (s, n) => s.setPage('paper', n % 2 ? 'grid' : 'plain'),
   (s, n) => s.setPage('height', 2000 + n),
   (s, n) => { const to = s.pages[n % s.pages.length]!; const ink = s.visible().slice(0, 2); return ink.length && to !== s.page ? s.moveInk(ink, to) : undefined; },

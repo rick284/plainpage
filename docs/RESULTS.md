@@ -209,7 +209,7 @@ With a pretend reader. This does not count towards the gate: no real handwriting
 
 ## Phase 6: bringing in and sending out
 
-Built in the spec's order. **PDF is built.** Photos, Docs and Word, web pages, slides and sheets, cards and capture are not.
+Built in the spec's order. **PDF and photos are built.** Docs and Word, web pages, slides and sheets, cards and capture are not.
 
 **Gate:** the checks below. The rest of the gate is added as each part is built.
 
@@ -227,6 +227,12 @@ Built in the spec's order. **PDF is built.** Photos, Docs and Word, web pages, s
 | Phone: two fingers move, zoom and turn the page every time | |
 | Surface: the same, and the pen still lands where it touches on a turned page | |
 | Turning the phone turns the app | |
+
+| Placing on a page, on the real devices | Result |
+|---|---|
+| One page of a real PDF goes on the page being written on, and is moved and resized | |
+| Five real photos go in, the right way up, are drawn on, and come back with Send | |
+| A photo is taken from inside the app on the phone | |
 
 ### Tested by machine, 28 December 2026
 

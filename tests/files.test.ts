@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { kindOf, numbersText, pageNumbers, pageSize } from '../src/files/bring';
+import { kindOf, numbersText, pageNumbers, pageSize, photoSize } from '../src/files/bring';
 import { driveName, shaOf, sizeText } from '../src/files/shelf';
 import { followWords } from '../src/ink/follow';
 
@@ -16,6 +16,13 @@ test('a file is known by what is in it, and A4 stays A4', () => {
   expect(kindOf(bytes('%PDF-1.7'))).toBe('application/pdf');
   expect(kindOf(bytes(`${' '.repeat(900)}%PDF-1.7`))).toBe('application/pdf');
   expect(kindOf(bytes('PK'))).toBeNull();
+  expect(kindOf(new Uint8Array([0xff, 0xd8, 0xff, 0xe1]))).toBe('image/jpeg');
+  expect(kindOf(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBe('image/png');
+  expect(kindOf(bytes('RIFF....WEBPVP8 '))).toBe('image/webp');
+  expect(kindOf(bytes('RIFF....WAVE'))).toBeNull();
+  expect(kindOf(bytes('....ftypheic'))).toBe('image/heic');
+  expect(kindOf(bytes('....ftypisom'))).toBeNull();
+  expect(photoSize({ width: 4000, height: 3000 })).toEqual({ width: 2673, height: 2005 });
   expect(kindOf(bytes(''))).toBeNull();
   const { width, height } = pageSize({ width: 595.276, height: 841.89 });
   expect([Math.round(width / 9), Math.round(height / 9)]).toEqual([210, 297]);

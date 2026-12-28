@@ -5,6 +5,7 @@ import { eraseFrom } from '../src/ink/erase';
 import { Gestures } from '../src/ink/gestures';
 import { circled, moved } from '../src/ink/select';
 import { boxOnPage, boxOnScreen, squared, toPage, toScreen } from '../src/ink/place';
+import { cropped, lies, movedPicture, pictured, touches } from '../src/ink/pictures';
 import { recognise } from '../src/ink/shapes';
 import { orderBetween } from '../src/model/order';
 import type { StoredItem } from '../src/model/reduce';
@@ -238,4 +239,21 @@ test('circling takes ink that is mostly inside, and ink turns about a point', ()
   expect(circled([most, little], loop)).toEqual([most]);
   const [p] = moved([point(20, 10)], { cx: 10, cy: 10, scale: 2, angle: Math.PI / 2, dx: 5, dy: 0 });
   expect([p!.x, p!.y].map(Math.round)).toEqual([15, 30]);
+});
+
+test('a placed picture turns, resizes and crops about the right spots, and can be tapped', () => {
+  const o = { id: 'a', page: 'p', layer: 'l', order: 'a', kind: 'image' as const, file: 'f', title: '', x: 100, y: 200, w: 400, h: 200, angle: 0 };
+  const change = { cx: 100, cy: 200, scale: 2, angle: Math.PI / 2, dx: 10, dy: 0 }, now = movedPicture(o, change);
+  expect([now.w, now.h, Number(now.angle.toFixed(4))]).toEqual([800, 400, 1.5708]);
+  // Its own corner stays at the middle of the turn, apart from the move.
+  const corner = lies(now);
+  expect([Math.round(corner.x), Math.round(corner.y)]).toEqual([110, 200]);
+  expect(Object.values(pictured(now).bounds).map(Math.round)).toEqual([-290, 200, 110, 1000]);
+  expect([touches(pictured(now), { x: 0, y: 900 }), touches(pictured(now), { x: 300, y: 300 })]).toEqual([true, false]);
+  // The part kept stays put, turned or not, and cropping can be taken back.
+  const spot = (p: typeof o, x: number, y: number, crop = { x: 0, y: 0, w: 1, h: 1 }) => toScreen(lies(p), { x: ((x - crop.x) / crop.w) * p.w, y: ((y - crop.y) / crop.h) * p.h });
+  const crop = { x: 0.25, y: 0.1, w: 0.5, h: 0.6 }, less = cropped(now, crop), back = cropped(less, { x: 0, y: 0, w: 1, h: 1 });
+  const before = spot(now as typeof o, 0.4, 0.3), after = spot(less as typeof o, 0.4, 0.3, crop);
+  expect(Math.hypot(before.x - after.x, before.y - after.y)).toBeLessThan(1e-6);
+  expect([back.crop, Math.round(back.w), Math.round(back.h), Math.round(back.x), Math.round(back.y)]).toEqual([undefined, 800, 400, Math.round(now.x), Math.round(now.y)]);
 });

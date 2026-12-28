@@ -1,16 +1,25 @@
 import { decodePoints, encodePoints } from '../model/codec';
 import { drawText, type TextLayout } from '../text/layout';
 import { ulid } from '../model/id';
-import type { Id, InkPoint, Page, Stroke } from '../model/types';
+import type { Id, InkPoint, Page, Placed, Stroke } from '../model/types';
 import { behind } from './behind';
 import { boundsOf, outlinesOf, overlaps, paintOutlines, reachOf, type Bounds, type Outline } from './brush';
 import { drawPrint } from './papers';
+import { paintPicture, ready } from './pictures';
 
-/** A stroke ready to draw. */
+/** A stroke, or a picture placed on the page, ready to draw. */
 export interface Drawn {
   stroke: Stroke; points: InkPoint[]; outlines: Outline[]; bounds: Bounds;
   /** How far it is shown from where it was written, to stay beside its paragraph. */
   shift?: { x: number; y: number };
+  /** Set when this is a picture and not ink. The stroke then only says which page and layer it is on. */
+  picture?: Placed;
+}
+
+export const isInk = (d: Drawn): boolean => !d.picture;
+
+export function paintDrawn(ctx: CanvasRenderingContext2D, d: Drawn, area: Bounds): void {
+  if (d.picture) paintPicture(ctx, d.picture, area); else paintOutlines(ctx, d.outlines, d.stroke);
 }
 
 export function toDrawn(stroke: Stroke, points = decodePoints(stroke.points)): Drawn {
@@ -35,12 +44,12 @@ export function layerIndex(page: Pick<Page, 'layers'>, layer: Id): number {
   return Math.max(0, page.layers.findIndex((l) => l.id === layer));
 }
 
-/** Visible ink in drawing order: highlighter first, then each layer from the bottom, oldest first. */
+/** Everything visible in drawing order: pictures first, highlighter, then each layer from the bottom, oldest first. */
 export function inOrder(page: Pick<Page, 'layers'>, ink: Iterable<Drawn>, hidden?: ReadonlySet<Id>): Drawn[] {
-  const rank = (d: Drawn) => (d.stroke.tool === 'highlighter' ? -1 : layerIndex(page, d.stroke.layer));
+  const rank = (d: Drawn) => (d.picture ? -2 : d.stroke.tool === 'highlighter' ? -1 : layerIndex(page, d.stroke.layer));
   return [...ink]
     .filter((d) => !hidden?.has(d.stroke.id) && page.layers[layerIndex(page, d.stroke.layer)]?.visible !== false)
-    .sort((a, b) => rank(a) - rank(b) || (a.stroke.id < b.stroke.id ? -1 : 1));
+    .sort((a, b) => rank(a) - rank(b) || (a.picture && b.picture && a.picture.order !== b.picture.order ? (a.picture.order < b.picture.order ? -1 : 1) : 0) || (a.stroke.id < b.stroke.id ? -1 : 1));
 }
 
 /** Paints part of a page, from ink already put in order. The context must already be scaled to page units. */
@@ -49,18 +58,19 @@ export function paintSheet(ctx: CanvasRenderingContext2D, page: Sheet, ordered: 
   ctx.fillRect(0, 0, page.width, page.height);
   if (page.background) behind.draw(ctx, page, area);
   drawPrint(ctx, page, area);
-  const paint = (d: Drawn) => { if (overlaps(d.bounds, area)) paintOutlines(ctx, d.outlines, d.stroke); };
-  // Highlighter goes under the words, and all other ink over them.
-  const first = text ? ordered.findIndex((d) => d.stroke.tool !== 'highlighter') : 0, over = first < 0 ? ordered.length : first;
+  const paint = (d: Drawn) => { if (overlaps(d.bounds, area)) paintDrawn(ctx, d, area); };
+  // Pictures and highlighter go under the words, and all other ink over them.
+  const first = text ? ordered.findIndex((d) => !d.picture && d.stroke.tool !== 'highlighter') : 0, over = first < 0 ? ordered.length : first;
   ordered.slice(0, over).forEach(paint);
   if (text) drawText(ctx, text, area);
   ordered.slice(over).forEach(paint);
 }
 
-/** The same as `thumbnail`, once the page's file has been read. */
+/** The same as `thumbnail`, once the files on the page have been read. */
 export async function finished(page: Sheet, ink: Iterable<Drawn>, width: number, text: TextLayout | null = null): Promise<HTMLCanvasElement> {
-  await behind.want(page, width / page.width, null);
-  return thumbnail(page, ink, width, text);
+  const all = [...ink];
+  await ready(page, all, width / page.width, null);
+  return thumbnail(page, all, width, text);
 }
 
 /** A picture of a whole page, `width` pixels across. */

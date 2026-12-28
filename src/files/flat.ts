@@ -1,4 +1,5 @@
-import { finished, inOrder, type Drawn } from '../ink/drawn';
+import { finished, inOrder, paintDrawn, type Drawn } from '../ink/drawn';
+import { ready } from '../ink/pictures';
 import { paintOutlines } from '../ink/brush';
 import { drawText, type TextLayout } from '../text/layout';
 import { printSize } from '../model/make';
@@ -83,7 +84,12 @@ export async function flatPdf(title: string, pages: AsyncIterable<FlatPage>, rea
     const ordered = inOrder(page, ink), darkens = (d: Drawn) => d.stroke.tool === 'highlighter' || d.stroke.tool === 'shader';
     // Its lower left corner as seen, and turned so that it is upright once the page is.
     const [x, y] = place(0, page.height), size = { x, y, width: page.width * k, height: page.height * k, rotate: degrees(turn) };
-    const under = ordered.filter(darkens), over = ordered.filter((d) => !darkens(d));
+    const pictures = ordered.filter((d) => d.picture), under = ordered.filter(darkens), over = ordered.filter((d) => !d.picture && !darkens(d));
+    if (pictures.length > 0) {
+      await ready({ width: page.width, height: page.height }, pictures, Math.min(WIDTH / page.width, TALLEST / page.height), null);
+      const picture = await out.embedPng(await bytesOf(layer(page, false, (ctx) => { for (const d of pictures) paintDrawn(ctx, d, { x0: 0, y0: 0, x1: page.width, y1: page.height }); }), 'image/png'));
+      sheet!.drawImage(picture, size);
+    }
     if (under.length > 0) {
       const picture = await out.embedPng(await bytesOf(layer(page, true, (ctx) => { for (const d of under) paintOutlines(ctx, d.outlines, d.stroke); }), 'image/png'));
       sheet!.drawImage(picture, { ...size, blendMode: BlendMode.Multiply });

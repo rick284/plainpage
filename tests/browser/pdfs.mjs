@@ -23,12 +23,12 @@ async function make(pages) {
 }
 const choosePdf = async (press, name, buffer) => {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press()]);
-  await chooser.setFiles({ name, mimeType: 'application/pdf', buffer });
+  await chooser.setFiles({ name, mimeType: /pdf$/.test(name) ? 'application/pdf' : 'image/jpeg', buffer });
 };
 const fromHome = async (name, buffer, pages = 1) => {
   await page.goto(url); await page.locator('.files').waitFor();
   await tap('New');
-  await choosePdf(() => page.getByRole('button', { name: 'PDF from this device', exact: true }).click(), name, buffer);
+  await choosePdf(() => page.getByRole('button', { name: 'PDF or photo', exact: true }).click(), name, buffer);
   if (pages > 1) await tap('All pages');
 };
 const opened = async () => { await page.waitForSelector('.document'); await settled(); };
@@ -108,11 +108,12 @@ await check('ink goes on the page, the eraser leaves the page alone, and Send gi
 await check('pages go into a notebook before or after this one, all or some, as one step', async () => {
   await page.goto(url); await tap('New'); await tap('Notebook'); await tap('Create'); await opened();
   const bytes = await make([{ text: 'Alpha' }, { text: 'Bravo' }, { text: 'Charlie' }, { text: 'Delta' }]);
-  const insert = async () => { await tap('Insert'); await choosePdf(() => page.getByRole('button', { name: 'Pages from a PDF', exact: true }).click(), 'Four.pdf', bytes); };
+  const insert = async () => { await tap('Insert'); await choosePdf(() => page.getByRole('button', { name: 'PDF', exact: true }).click(), 'Four.pdf', bytes); };
   await insert();
-  await page.getByLabel('Pages to add').fill('9'); await tap('After this page');
+  await page.getByLabel('Pages to add').fill('9');
+  assert.ok(await page.getByRole('button', { name: 'Choose a page' }).isDisabled());
   assert.match(await page.locator('dialog [role=status]').textContent(), /from 1 to 4/);
-  await page.getByLabel('Pages to add').fill('2-3, 1'); await tap('After this page'); await settled();
+  await page.getByLabel('Pages to add').fill('2-3, 1'); await tap('Use 3 pages'); await tap('As new pages, after this one'); await settled();
   assert.equal(await page.locator('.count').textContent(), '2/4');
   const behind = async () => (await page.waitForTimeout(400), await table('pages')).filter((p) => p.fields.background?.v).map((p) => p.fields.background.v.page);
   assert.deepEqual((await behind()).slice(-3).sort(), [1, 2, 3]);
@@ -120,25 +121,127 @@ await check('pages go into a notebook before or after this one, all or some, as 
   assert.equal(await page.locator('.count').textContent(), '1/1');
   await tap('Redo'); await settled();
   assert.equal(await page.locator('.count').textContent(), '2/4');
-  await tap('Previous page'); await insert(); await page.getByLabel('Pages to add').fill('4'); await tap('Before this page'); await settled();
+  await tap('Previous page'); await insert(); await page.getByLabel('Pages to add').fill('4'); await tap('Use page 4'); await tap('As a new page, before this one'); await settled();
   assert.equal(await page.locator('.count').textContent(), '1/5');
 });
 
 await check('one page out of a PDF: tapped by its picture, into a notebook or as a document of its own', async () => {
   const bytes = await make([{ text: 'Alpha' }, { text: 'Bravo' }, { text: 'Charlie' }, { text: 'Delta' }]);
   await page.goto(url); await tap('New'); await tap('Notebook'); await tap('Create'); await opened();
-  await tap('Insert'); await choosePdf(() => page.getByRole('button', { name: 'Pages from a PDF', exact: true }).click(), 'Four.pdf', bytes);
-  await tap('After this page');
-  assert.match(await page.locator('dialog [role=status]').textContent(), /Tap the pages you want first/);
+  await tap('Insert'); await choosePdf(() => page.getByRole('button', { name: 'PDF', exact: true }).click(), 'Four.pdf', bytes);
+  assert.match(await page.locator('dialog [role=status]').textContent(), /Tap the ones you want/);
   await tap('Page 3');
   await page.waitForFunction(() => [...document.querySelectorAll('.picks canvas')].every((c) => c.width === 180));
   await shot('picks');
   assert.equal(await page.getByLabel('Pages to add').inputValue(), '3');
-  await tap('After this page'); await settled();
+  await tap('Use page 3'); await shot('where'); await tap('As a new page, after this one'); await settled();
   assert.equal(await page.locator('.count').textContent(), '2/2');
   assert.equal((await page.waitForTimeout(400), await table('pages')).filter((p) => p.fields.background?.v).at(-1).fields.background.v.page, 3);
-  await fromHome('One of four.pdf', bytes); await tap('Page 2'); await tap('Page 4'); await tap('Page 2'); await tap('Chosen pages'); await opened();
+  await fromHome('One of four.pdf', bytes); await tap('Page 2'); await tap('Page 4'); await tap('Page 2'); await tap('Use page 4'); await opened();
   assert.equal(await page.locator('.count').textContent(), '1/1');
+});
+
+/** What is in the box of the screen covered by a colour: its edges, in screen pixels. */
+const coloured = (kind) => page.evaluate((kind) => {
+  const c = document.querySelector('.paper'), { width, height } = c, d = c.getContext('2d').getImageData(0, 0, width, height).data, k = c.clientWidth / width;
+  const hit = { white: (r, g, b) => r > 252 && g > 252 && b > 252, red: (r, g, b) => r > 180 && g < 90 && b < 90, blue: (r, g, b) => b > 180 && r < 90 && g < 90 }[kind];
+  let n = 0, x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const i = (y * width + x) * 4; if (hit(d[i], d[i + 1], d[i + 2])) { n++; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } }
+  return { n: n * k * k, x0: x0 * k, y0: y0 * k, x1: x1 * k, y1: y1 * k };
+}, kind);
+const placed = async () => (await page.waitForTimeout(300), await table('placed')).filter((r) => r.put && (!r.removed || r.put.n > r.removed.n)).map((r) => r.value);
+/** A photo, red on its left and blue on its right as it should be seen, but stored on its side as a phone does. */
+const photo = async () => {
+  const bytes = Buffer.from(await page.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 600; c.height = 900;
+    const x = c.getContext('2d'); x.fillStyle = '#E01010'; x.fillRect(0, 450, 600, 450); x.fillStyle = '#1010E0'; x.fillRect(0, 0, 600, 450);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.95)); return [...new Uint8Array(await blob.arrayBuffer())];
+  }));
+  // Orientation 6: turn it a quarter to the right to see it upright.
+  const exif = Buffer.from('ffe1002245786966000049492a000800000001001201030001000000060000000000000000', 'hex'); exif.writeUInt16BE(exif.length - 2, 2);
+  return Buffer.concat([bytes.subarray(0, 2), exif, bytes.subarray(2)]);
+};
+const insertFile = async (kind, name, buffer) => { await tap('Insert'); await choosePdf(() => page.getByRole('button', { name: kind, exact: true }).click(), name, buffer); };
+
+await check('a PDF page goes on the page being written on: moved, resized, cropped, drawn over, undone, and sent', async () => {
+  const bytes = await make([{ text: 'Alpha' }, { text: 'Bravo' }, { text: 'Charlie' }]);
+  await page.goto(url); await tap('New'); await tap('Quick sheet'); await opened(); await usePen('B');
+  await insertFile('PDF', 'Three.pdf', bytes);
+  await tap('Page 2'); await tap('Use page 2'); await tap('On this page');
+  await page.locator('.selection').waitFor(); await page.waitForTimeout(500); await shot('placed');
+  assert.equal(await page.locator('.count').textContent(), '1/1', 'no new page');
+  assert.equal((await placed())[0].sheet, 2);
+  const first = await coloured('white');
+  near((first.y1 - first.y0) / (first.x1 - first.x0), 842 / 595, 0.02, 'shape');
+  const left = (await page.locator('.stage').boundingBox()).x;
+  const drag = async (x0, y0, x1, y1) => { await page.mouse.move(left + x0, y0); await page.mouse.down(); await page.mouse.move(left + x1, y1, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(500); };
+  const mid = [(first.x0 + first.x1) / 2, (first.y0 + first.y1) / 2];
+  await drag(...mid, mid[0] - 150, mid[1] + 20);
+  const moved = await coloured('white');
+  near(moved.x0, first.x0 - 150, 2, 'moved across'); near(moved.y0, first.y0 + 20, 2, 'moved down');
+  await drag(moved.x1 + 4, moved.y1 + 4, moved.x0 + (moved.x1 - moved.x0) * 0.6, moved.y0 + (moved.y1 - moved.y0) * 0.6);
+  const small = await coloured('white');
+  near(small.x1 - small.x0, (moved.x1 - moved.x0) * 0.6, 6, 'smaller'); near(small.x0, moved.x0, 2, 'its corner stays');
+  await tap('Crop'); await page.waitForTimeout(300); await shot('crop');
+  const box = await page.locator('.crop').boundingBox();
+  await page.mouse.move(box.x + box.width - 2, box.y + box.height - 2); await page.mouse.down(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 3 }); await page.mouse.up();
+  await page.locator('dialog').getByRole('button', { name: 'Crop', exact: true }).click(); await page.waitForTimeout(500);
+  const cut = await coloured('white');
+  near(cut.x1 - cut.x0, (small.x1 - small.x0) / 2, 4, 'cropped'); near(cut.x0, small.x0, 2, 'the rest stays');
+  // Tapping beside it lets go, and tapping it chooses it again.
+  await pen('mousePressed', left + 700, 600); await pen('mouseReleased', left + 700, 600, 0); await settled();
+  assert.equal(await page.locator('.selection').count(), 0);
+  const on = [left + (cut.x0 + cut.x1) / 2, (cut.y0 + cut.y1) / 2];
+  await pen('mousePressed', ...on); await pen('mouseReleased', ...on, 0); await settled();
+  assert.equal(await page.locator('.selection').count(), 1);
+  // Ink goes over it, and the eraser takes the ink and not the picture.
+  await usePen('B'); const before = await darkBox();
+  await draw(on[0] - 60, on[1] + 60, 120); await settled(); await shot('placed-ink');
+  await tap('Eraser'); await pen('mousePressed', on[0] - 80, on[1] + 60); for (let x = -80; x <= 160; x += 8) await pen('mouseMoved', on[0] + x, on[1] + 60 ); await pen('mouseReleased', on[0] + 160, on[1] + 60, 0); await settled();
+  near((await coloured('white')).x0, cut.x0, 1, 'the picture is still there'); assert.deepEqual(await darkBox(), before);
+  assert.equal((await placed()).length, 1);
+  await penAway();
+  // Send has it, where it was.
+  const [saved] = await Promise.all([page.waitForEvent('download'), tap('Send')]);
+  assert.equal((await PDFDocument.load(readFileSync(await saved.path()))).getPageCount(), 1);
+  const steps = async (name, n) => { for (let i = 0; i < n; i++) { await tap(name); await settled(); } };
+  await steps('Undo', 5); near((await coloured('white')).x0, first.x0, 2, 'undone to where it began');
+  await steps('Undo', 1); assert.equal((await placed()).length, 0); assert.ok((await coloured('white')).n < 50);
+  await steps('Redo', 4); await page.waitForTimeout(400); near((await coloured('white')).x1, cut.x1, 2, 'redone');
+  // It comes back from storage.
+  await page.reload(); await opened(); await page.waitForTimeout(600);
+  near((await coloured('white')).x1, cut.x1, 2, 'after opening again');
+  await page.waitForTimeout(500); await page.goto(`${url}/#/search`); await page.getByRole('searchbox').fill('bravo'); await page.locator('.results').getByText('Bravo').first().waitFor();
+});
+
+await check('a photo is the right way up, on a page, on a PDF page and sent, and several pages fit side by side', async () => {
+  const jpeg = await photo();
+  await page.goto(url); await tap('New'); await tap('Quick sheet'); await opened(); await usePen('B');
+  await insertFile('Photo', 'Site.jpg', jpeg);
+  await tap('On this page'); await page.waitForTimeout(600); await shot('photo');
+  const red = await coloured('red'), blue = await coloured('blue');
+  assert.ok(red.x1 <= blue.x0 + 3 && Math.abs(red.y0 - blue.y0) < 3, JSON.stringify([red, blue]));
+  near((blue.x1 - red.x0) / (red.y1 - red.y0), 1.5, 0.03, 'shape');
+  // Kept as it came.
+  const sha = createHash('sha256').update(jpeg).digest('hex');
+  assert.ok((await table('files', 'plainpage-files')).some((f) => f.sha === sha && f.blob === jpeg.length));
+  // As a page and as a document.
+  await insertFile('Photo', 'Site.jpg', jpeg); await tap('As a new page, after this one'); await page.waitForTimeout(600);
+  assert.equal(await page.locator('.count').textContent(), '2/2'); assert.ok((await coloured('red')).n > 100000);
+  await fromHome('Site.jpg', jpeg); await opened(); await page.waitForTimeout(500); assert.ok((await coloured('blue')).n > 100000);
+  // On a PDF's own page, which Send keeps sharp, under the ink.
+  await fromHome('Under.pdf', await make([{ turn: 90 }])); await opened();
+  await insertFile('Photo', 'Site.jpg', jpeg); await tap('On this page'); await page.waitForTimeout(600);
+  const here = [await coloured('red'), await coloured('blue')];
+  const [saved] = await Promise.all([page.waitForEvent('download'), tap('Send')]);
+  await fromHome('Back.pdf', readFileSync(await saved.path())); await opened(); await page.waitForTimeout(700); await shot('photo-sent');
+  for (const [i, kind] of ['red', 'blue'].entries()) { const now = await coloured(kind); for (const side of ['x0', 'y0', 'x1', 'y1']) near(now[side], here[i][side], 3, `${kind} ${side}`); }
+  await page.goto(url); await tap('New'); await tap('Quick sheet'); await opened(); await usePen('B');
+  await insertFile('PDF', 'Many.pdf', await make([{ text: 'A' }, { text: 'B' }, { text: 'C' }, { text: 'D' }]));
+  await page.getByLabel('Pages to add').fill('1-4'); await tap('Use 4 pages'); await tap('On this page'); await page.waitForTimeout(800); await shot('four');
+  const list = (await placed()).slice(-4);
+  for (const a of list) for (const b of list) if (a !== b) assert.ok(a.x + a.w <= b.x + 1 || b.x + b.w <= a.x + 1 || a.y + a.h <= b.y + 1 || b.y + b.h <= a.y + 1, 'none overlap');
+  await fromHome('odd.jpg', Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3])); await page.getByRole('heading', { name: 'odd.jpg is damaged and could not be opened.' }).waitFor(); await tap('OK');
 });
 
 await check('zooming in makes the page sharp, words in the file can be found, and bad files are refused plainly', async () => {
@@ -150,7 +253,7 @@ await check('zooming in makes the page sharp, words in the file can be found, an
   await page.getByText('Galvanised gusset plate').waitFor();
   assert.match(await page.locator('.results').textContent(), /In the file/);
   await fromHome('notes.pdf', Buffer.from('just some text'));
-  assert.equal(await page.locator('dialog h2').textContent().catch(() => ''), 'notes.pdf is not a PDF.');
+  assert.equal(await page.locator('dialog h2').textContent().catch(() => ''), 'notes.pdf is not a PDF or a photo.');
   await tap('OK');
   await fromHome('broken.pdf', Buffer.from('%PDF-1.7\nnothing here'));
   await page.getByRole('heading', { name: 'broken.pdf is damaged and could not be opened.' }).waitFor();
@@ -170,10 +273,11 @@ await check('the highlighter follows printed words, and freehand is a switch awa
   await page.getByRole('button', { name: 'Highlighter', exact: true }).click();
   await page.keyboard.press('Escape'); await page.waitForTimeout(700);
   const k = (await page.evaluate(() => document.querySelector('.paper').clientWidth)) / 595, left = 1368 - 595 * k;
+  const strokes = async () => (await page.waitForTimeout(400), (await table('strokes')).map((s) => (s.value ?? s.put?.value ?? s).size));
+  const already = (await strokes()).length;
   await draw(left + 240 * k, 153 * k, 200); await penAway(); await settled();
   await shot('follow');
-  const strokes = async () => (await page.waitForTimeout(400), (await table('strokes')).map((s) => (s.value ?? s.put?.value ?? s).size));
-  const first = await strokes();
+  const first = (await strokes()).slice(already);
   assert.ok(first.length === 1 && first[0] > 24 * 3.175 * 0.8 && first[0] < 24 * 3.175 * 1.3, String(first));
 });
 
@@ -209,4 +313,17 @@ await check('phone: a PDF opens to read and a drag never marks it', async () => 
   await shot('pdfs');
 });
 await context.close();
+await check('phone: the button to use a page is in view, and the page lands on the one being written on', async () => {
+  await launch(PHONE);
+  await page.goto(url); await tap('New'); await tap('Quick sheet'); await opened(); await usePen('A');
+  await tap('More'); await tap('Insert');
+  await choosePdf(() => page.getByRole('button', { name: 'PDF', exact: true }).click(), 'Long.pdf', await make(Array.from({ length: 30 }, (_, i) => ({ text: `Sheet ${i + 1}` }))));
+  const go = page.locator('dialog button.main'); await page.waitForTimeout(600);
+  const seen = async () => { const b = await go.boundingBox(), { height } = page.viewportSize(); return b && b.y >= 0 && b.y + b.height <= height; };
+  assert.ok(await seen()); await tap('Page 5'); assert.equal(await go.textContent(), 'Use page 5'); await shot('phone-picks'); assert.ok(await seen());
+  await go.click(); await shot('phone-where'); await tap('On this page'); await page.waitForTimeout(700); await shot('phone-placed');
+  assert.ok((await coloured('white')).n > 20000); assert.equal(await page.locator('.selection').count(), 1);
+  await context.close();
+});
+
 finish('PDF');

@@ -1,6 +1,7 @@
 import type { Bounds } from '../ink/brush';
 import type { Behind } from '../ink/behind';
 import type { Page } from '../model/types';
+import { openPhoto, sized } from './photos';
 import { Pdf, PdfProblem, type Area, type Words } from './pdfs';
 
 type Sheet = Pick<Page, 'width' | 'height' | 'background'>;
@@ -51,7 +52,7 @@ export class Backdrops implements Behind {
       const problem = this.#problems.get(b.file);
       if (!problem) return;
       ctx.fillStyle = '#5F5C54';
-      ctx.font = `${page.width / 36}px Inter, sans-serif`;
+      ctx.font = `${Math.max(24, page.width / 36)}px Inter, sans-serif`;
       ctx.textAlign = 'center';
       ctx.fillText(problem, page.width / 2, page.height / 6, page.width * 0.9);
       ctx.textAlign = 'start';
@@ -76,7 +77,8 @@ export class Backdrops implements Behind {
       try {
         const source = await this.#source(b.file);
         drawing = this.#drawings.get(key) ?? { shape: await source.shape(b.page, b.rotate), base: null, near: null };
-        if (this.#enough(page, drawing, scale, area)) return;
+        // Made ready for someone else in the meantime. It is still news to whoever asked for this.
+        if (this.#enough(page, drawing, scale, area)) { result = { x0: 0, y0: 0, x1: page.width, y1: page.height }; return; }
         const at = spread(page, drawing.shape), across = at.w * scale, most = Math.sqrt(MOST_PIXELS / drawing.shape);
         const base = Math.min(across, most);
         if (!drawing.base || drawing.base.across < base * CLOSE_ENOUGH) {
@@ -97,8 +99,8 @@ export class Backdrops implements Behind {
         }
         this.#fresh(key, drawing);
       } catch (error) {
-        this.#problems.set(b.file, error instanceof PdfProblem ? 'This page could not be shown. The file is safe.'
-          : 'The file for this page is not on this device yet. It comes when Google Drive can be reached.');
+        this.#problems.set(b.file, error instanceof PdfProblem ? 'This could not be shown. The file is safe.'
+          : 'This file is not on this device yet. It comes when Google Drive can be reached.');
         result = { x0: 0, y0: 0, x1: page.width, y1: page.height };
       }
     });
@@ -175,6 +177,15 @@ export class Backdrops implements Behind {
 }
 
 async function openSource(blob: Blob): Promise<Source> {
+  if (blob.type.startsWith('image/')) {
+    const photo = await openPhoto(blob).catch(() => { throw new PdfProblem('broken'); });
+    return {
+      shape: () => Promise.resolve(photo.height / photo.width),
+      draw: (_page, _turn, across, area) => Promise.resolve(sized(photo, across, area)),
+      words: () => Promise.resolve([]),
+      close() {},
+    };
+  }
   const pdf = await Pdf.open(new Uint8Array(await blob.arrayBuffer()));
   return {
     async shape(page, turn) { const { width, height } = await pdf.size(page); return turn % 180 === 0 ? height / width : width / height; },

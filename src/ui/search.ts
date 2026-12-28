@@ -10,8 +10,8 @@ let last = '';
 
 /** Finds notes by their titles, tags, typed words and converted handwriting. All on this device. */
 export async function searchScreen(app: App): Promise<HTMLElement> {
-  const [items, { pages, blocks }, abouts] = await Promise.all([app.store.items(), app.store.written(), app.shelf.abouts()]);
-  const index = new Index(items, pages, blocks, abouts);
+  const [items, { pages, blocks, placed }, abouts] = await Promise.all([app.store.items(), app.store.written(), app.shelf.abouts()]);
+  const index = new Index(items, pages, blocks, abouts, placed);
   const input = h('input', { type: 'search', 'aria-label': 'Search', placeholder: 'Search', autocomplete: 'off', enterkeyhint: 'search', oninput: () => { last = input.value; draw(); } });
   input.value = last;
   const count = h('p', { class: 'detail found', role: 'status' });

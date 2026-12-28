@@ -228,3 +228,14 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 
 **Margin paper**, asked for by the owner
 - Two more papers, narrow and wide, with a soft red line 25 mm from the left, or 14 mm on a pocket page. Typed words start to the right of it.
+
+**Placing on a page**, asked for by the owner
+- Choosing pages and saying where they go are two steps, with one solid button that names what it will do, such as "Use page 5". The buttons before were plain words and were not seen as buttons.
+- Insert offers a photo, the phone's camera, or a PDF. Each can go on this page, or as pages of its own before or after it.
+- Up to 12 pages go on one page at once, side by side.
+- A placed PDF page is still the PDF, not a picture of it, so it stays sharp when enlarged. `Placed` gained `sheet`, which says which page of the file it is. Its words are found by search.
+- Pictures lie under all ink. The eraser never touches them. The lasso chooses one with a tap, or by circling it with ink.
+- In the code a picture is one more thing in the page's list of ink, so undo, copying, moving, thumbnails and Send needed little of their own. It keeps its id when moved, so two devices moving it end with one picture, where the later one put it.
+- Cropping only says which part to show. The whole picture can always be brought back.
+- HEIC photos are refused with advice, because Chrome cannot read them. A reader for them would add over a megabyte.
+- Photos have no true size, so as a page the long side is as long as A4.

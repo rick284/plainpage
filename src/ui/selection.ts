@@ -1,10 +1,10 @@
 import { boxOnScreen, toPage, toScreen } from '../ink/place';
 import { boundsOf, type Bounds, union } from '../ink/brush';
-import { inOrder, PAPER_COLOUR, type Drawn } from '../ink/drawn';
-import { paintOutlines } from '../ink/brush';
+import { inOrder, isInk, paintDrawn, PAPER_COLOUR, type Drawn } from '../ink/drawn';
 import type { Change } from '../ink/select';
 import type { View } from '../ink/View';
 import type { Layer } from '../model/types';
+import { askCrop } from './crop';
 import { askColour, choose } from './dialog';
 import { button, h } from './dom';
 import type { DocumentSession } from './session';
@@ -23,7 +23,7 @@ export function picture(ink: readonly Drawn[], layers: Layer[], area: Bounds, sc
   const ctx = canvas.getContext('2d')!;
   if (paper) { ctx.fillStyle = PAPER_COLOUR; ctx.fillRect(0, 0, canvas.width, canvas.height); }
   ctx.setTransform(k, 0, 0, k, -area.x0 * k, -area.y0 * k);
-  for (const d of inOrder({ layers }, ink)) paintOutlines(ctx, d.outlines, d.stroke);
+  for (const d of inOrder({ layers }, ink)) paintDrawn(ctx, d, area);
   return canvas;
 }
 
@@ -40,7 +40,7 @@ export interface SelectionHost {
   closed(): void;
 }
 
-/** Ink that has been circled: a box to drag, resize and turn it, and a small menu. */
+/** Ink or pictures that have been chosen: a box to drag, resize and turn it, and a small menu. */
 export class Selection {
   readonly #box = h('div', { class: 'selection', role: 'group', 'aria-label': 'Circled ink' });
   readonly #menu: HTMLElement;
@@ -60,8 +60,8 @@ export class Selection {
       button('Copy', () => { to.copy(this.ink); to.say('Copied. Paste is in More, or tap the page with the lasso.'); }),
       button('Duplicate', () => this.#hold(session.paste(this.ink, 40, 40))),
       button('Delete', () => this.#remove()),
-      button('Colour', () => void this.#colour()),
-      button('Convert to text', () => to.convert(this.ink)),
+      ...(ink.length === 1 && ink[0]!.picture ? [button('Crop', () => void this.#crop())] : []),
+      ...(ink.some(isInk) ? [button('Colour', () => void this.#colour()), button('Convert to text', () => to.convert(this.ink.filter(isInk)))] : []),
       button('Copy as image', () => void this.#image()),
       move);
     this.#box.addEventListener('pointerdown', this.#down);
@@ -119,8 +119,13 @@ export class Selection {
   }
 
   async #colour(): Promise<void> {
-    const color = await askColour(this.ink[0]?.stroke.color ?? '');
+    const color = await askColour(this.ink.find(isInk)?.stroke.color ?? '');
     if (color && this.#box.isConnected) this.#hold(this.to.session.recolour(this.ink, color));
+  }
+
+  async #crop(): Promise<void> {
+    const [only] = this.ink, part = only?.picture && (await askCrop(only.picture));
+    if (part && this.#box.isConnected) this.#hold([this.to.session.crop(only!, part)]);
   }
 
   async #toPage(): Promise<void> {

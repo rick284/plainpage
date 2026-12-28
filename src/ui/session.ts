@@ -1,5 +1,6 @@
 import type { Brush } from '../ink/brush';
-import { standIn, toDrawn, type Drawn } from '../ink/drawn';
+import { isInk, standIn, toDrawn, type Drawn } from '../ink/drawn';
+import { cropped, movedPicture, pictured } from '../ink/pictures';
 import { eraseFrom } from '../ink/erase';
 import { moved, type Change } from '../ink/select';
 import { encodePoints } from '../model/codec';
@@ -7,7 +8,7 @@ import { ulid } from '../model/id';
 import { newPage, sizeOf, type PageStyle } from '../model/make';
 import { orderBetween } from '../model/order';
 import type { StoredBlock } from '../model/reduce';
-import type { Block, Id, InkPoint, InputKind, Layer, Page, Reading, Seen, Stroke } from '../model/types';
+import type { Block, Id, InkPoint, InputKind, Layer, Page, Placed, Reading, Rect, Seen, Stroke } from '../model/types';
 import type { NewOp, PageContent, Store } from '../store/store';
 import { beside, placed, tied } from '../text/anchor';
 import { sameBlock, settled, sortBlocks } from '../text/blocks';
@@ -95,7 +96,7 @@ export class DocumentSession {
     this.#text.set(page.id, sortBlocks(content.blocks));
     this.#seen.set(page.id, content.seen);
     const text = this.layout(this.pages.find((p) => p.id === page.id) ?? page);
-    const ink = byId(content.strokes.map((s) => placed(s, text)));
+    const ink = byId([...content.placed.map(pictured), ...content.strokes.map((s) => placed(s, text))]);
     this.#ink.set(page.id, ink);
     return ink;
   }
@@ -129,16 +130,18 @@ export class DocumentSession {
 
   #takeIn(stored: Page[], inks: readonly (readonly [Id, PageContent])[]): void {
     const inkChanged = new Set<Id>();
-    for (const [id, { strokes, blocks, seen }] of inks) {
+    for (const [id, { strokes, blocks, placed: pictures, seen }] of inks) {
       this.#seen.set(id, seen);
       const words = sortBlocks(blocks);
       if (!sameText(words, this.#text.get(id) ?? [])) {
         inkChanged.add(id);
         this.#setText(id, words);
       }
-      const now = this.#ink.get(id)!, kept = new Set(strokes.map((s) => s.id));
-      const remove = [...now.values()].filter((d) => !kept.has(d.stroke.id));
-      const add = strokes.filter((s) => !now.has(s.id)).map((s) => toDrawn(s));
+      const now = this.#ink.get(id)!, kept = new Set([...strokes, ...pictures].map((s) => s.id));
+      // A picture keeps its id when it is moved.
+      const changed = pictures.filter((o) => !samePicture(o, now.get(o.id)?.picture)), old = new Set(changed.map((o) => o.id));
+      const remove = [...now.values()].filter((d) => !kept.has(d.stroke.id) || old.has(d.stroke.id));
+      const add = [...changed.map(pictured), ...strokes.filter((s) => !now.has(s.id)).map((s) => toDrawn(s))];
       if (remove.length + add.length === 0) continue;
       inkChanged.add(id);
       this.#swap(id, remove, add);
@@ -263,6 +266,7 @@ export class DocumentSession {
       const words = this.#text.get(page.id) ?? [], names = new Map(words.map((b) => [b.id, ulid()]));
       const blocks = words.map(({ conflictWith: _, ...b }): Block => ({ ...b, id: names.get(b.id)!, page: copy.id }));
       const drawn = ink.sort((a, b) => (a.stroke.id < b.stroke.id ? -1 : 1)).map((d): Drawn => {
+        if (d.picture) return pictured({ ...d.picture, id: ulid(), page: copy.id });
         const { anchor, ...stroke } = d.stroke, block = anchor && names.get(anchor.block);
         return { ...d, stroke: { ...stroke, id: ulid(), page: copy.id, ...(block ? { anchor: { ...anchor, block } } : {}) } };
       });
@@ -271,7 +275,7 @@ export class DocumentSession {
       this.#ink.set(copy.id, byId(drawn));
       after.push(copy);
       show = copy.id;
-      forward.push({ t: 'page.put', p: copy }, ...blocks.map((b): NewOp => ({ t: 'block.put', b })), ...drawn.map((d): NewOp => ({ t: 'stroke.add', s: d.stroke })));
+      forward.push({ t: 'page.put', p: copy }, ...blocks.map((b): NewOp => ({ t: 'block.put', b })), ...drawn.map(adding));
       back.push({ t: 'page.remove', id: copy.id });
     }
     this.#do([], { after, show, forward, back });
@@ -456,7 +460,8 @@ export class DocumentSession {
     erasing.at = to;
     this.#changes++;
     const remove: Drawn[] = [], add: Drawn[] = [];
-    for (const drawn of this.visible()) {
+    // Pictures are never rubbed out by accident. They are deleted by choosing them.
+    for (const drawn of this.visible().filter(isInk)) {
       const left = eraseFrom(drawn.points, from, to, reach + drawn.stroke.size / 2);
       if (!left) continue;
       const origin = erasing.origin.get(drawn.stroke.id) ?? drawn;
@@ -487,7 +492,7 @@ export class DocumentSession {
     this.#remember(this.#step([...erasing.left].map(([id, added]) => ({ removed: erasing.origin.get(id)!, added }))));
   }
 
-  /** Ink that can be seen, and so can be rubbed out or circled. */
+  /** Ink and pictures that can be seen, and so can be circled. */
   visible(): Drawn[] {
     const hidden = new Set(this.page.layers.filter((l) => !l.visible).map((l) => l.id));
     // Ink whose layer is missing shows on the lowest layer, so it hides with that one.
@@ -503,11 +508,21 @@ export class DocumentSession {
 
   /** Moves, resizes or turns ink. Returns what stands in for it. */
   transform(ink: readonly Drawn[], change: Change): Drawn[] {
-    return this.#replace(ink, (d) => this.#tie(standIn(d, moved(d.points, change), { size: d.stroke.size * change.scale })));
+    return this.#replace(ink, (d) => (d.picture ? pictured(movedPicture(d.picture, change)) : this.#tie(standIn(d, moved(d.points, change), { size: d.stroke.size * change.scale }))));
   }
 
   recolour(ink: readonly Drawn[], color: string): Drawn[] {
-    return this.#replace(ink, (d) => this.#keepTie(d, standIn(d, d.points, { color })));
+    return [...ink.filter((d) => d.picture), ...this.#replace(ink.filter(isInk), (d) => this.#keepTie(d, standIn(d, d.points, { color })))];
+  }
+
+  crop(d: Drawn, part: Rect): Drawn { return this.#replace([d], () => pictured(cropped(d.picture!, part)))[0]!; }
+
+  /** Puts pictures on this page, over any already there and under the ink, as one step. */
+  place(pictures: readonly Omit<Placed, 'id' | 'page' | 'layer' | 'order' | 'angle'>[]): Drawn[] {
+    let order = topPicture(this.#onPage());
+    const added = pictures.map((o) => pictured({ ...o, id: ulid(), page: this.page.id, layer: this.layer.id, order: (order = orderBetween(order, null)), angle: 0 }));
+    this.#do(added.map((d) => ({ removed: null, added: [d] })));
+    return added;
   }
 
   #tie(d: Drawn): Drawn { return tied(d, this.layout()); }
@@ -523,7 +538,11 @@ export class DocumentSession {
   paste(ink: readonly Drawn[], dx: number, dy: number): Drawn[] {
     const page = this.page.id, layer = this.layer.id;
     const change: Change = { cx: 0, cy: 0, scale: 1, angle: 0, dx, dy };
-    const added = ink.map((d) => this.#tie(copyTo(d, page, layer, moved(d.points, change))));
+    let order = topPicture(this.#onPage());
+    const added = inPictureOrder(ink).map((d) => {
+      const copy = copyTo(d, page, layer, change, d.picture ? (order = orderBetween(order, null)) : '');
+      return copy.picture ? copy : this.#tie(copy);
+    });
     this.#do(added.map((d) => ({ removed: null, added: [d] })));
     return added;
   }
@@ -532,10 +551,11 @@ export class DocumentSession {
   async moveInk(ink: readonly Drawn[], to: Page): Promise<void> {
     const target = await this.ink(to);
     const layer = to.layers.findLast((l) => l.visible) ?? to.layers[0]!;
-    const added = ink.map((d) => copyTo(d, to.id, layer.id, d.points));
+    let order = topPicture(target.values());
+    const added = inPictureOrder(ink).map((d) => copyTo(d, to.id, layer.id, null, d.picture ? (order = orderBetween(order, null)) : ''));
     const step = this.#step(ink.map((removed) => ({ removed, added: [] })));
-    step.forward.push(...added.map((d): NewOp => ({ t: 'stroke.add', s: d.stroke })));
-    step.back.push({ t: 'stroke.replace', remove: added.map((d) => d.stroke.id), add: [] });
+    step.forward.push(...added.map(adding));
+    step.back.push(...taking(added));
     this.#elsewhere.set(step, { page: to.id, added });
     this.#remember(step);
     for (const d of added) target.set(d.stroke.id, d);
@@ -634,9 +654,9 @@ export class DocumentSession {
 }
 
 /** A page's ink and words, straight from storage. */
-export function lookAt(page: Page, { strokes, blocks }: { strokes: readonly Stroke[]; blocks: readonly StoredBlock[] }): { ink: Drawn[]; text: TextLayout | null } {
+export function lookAt(page: Page, { strokes, blocks, placed: pictures }: Pick<PageContent, 'strokes' | 'blocks' | 'placed'>): { ink: Drawn[]; text: TextLayout | null } {
   const text = layoutText(page, sortBlocks(blocks));
-  return { ink: strokes.map((s) => placed(s, text)), text };
+  return { ink: [...pictures.map(pictured), ...strokes.map((s) => placed(s, text))], text };
 }
 
 const NO_WORDS: readonly StoredBlock[] = [];
@@ -649,23 +669,37 @@ const plainPage = (page: Page) => JSON.stringify(Object.entries({ ...page, chang
 const samePage = (a: Page, b: Page) => plainPage(a) === plainPage(b);
 const removedIn = (parts: readonly Part[]) => parts.flatMap((p) => (p.removed ? [p.removed] : []));
 
-function copyTo(from: Drawn, page: Id, layer: Id, points: InkPoint[]): Drawn {
+const orderly = (o: Placed) => JSON.stringify([o.page, o.layer, o.order, o.file, o.sheet, o.x, o.y, o.w, o.h, o.angle, o.crop && [o.crop.x, o.crop.y, o.crop.w, o.crop.h]]);
+const samePicture = (a: Placed, b: Placed | undefined) => b !== undefined && orderly(a) === orderly(b);
+const topPicture = (list: Iterable<Drawn>) => [...list].reduce<string | null>((top, { picture }) => (picture && (top === null || picture.order > top) ? picture.order : top), null);
+/** Copies must lie over each other as the originals do. */
+const inPictureOrder = (list: readonly Drawn[]) => [...list].sort((a, b) => (a.picture && b.picture ? (a.picture.order < b.picture.order ? -1 : a.picture.order > b.picture.order ? 1 : 0) : 0));
+
+/** `order` is used only for a picture. */
+function copyTo(from: Drawn, page: Id, layer: Id, change: Change | null, order: string): Drawn {
+  if (from.picture) return pictured({ ...(change ? movedPicture(from.picture, change) : from.picture), id: ulid(), page, layer, order });
   const { anchor: _, ...stroke } = from.stroke;
-  return toDrawn({ ...stroke, id: ulid(), page, layer, points: encodePoints(points) } satisfies Stroke);
+  return toDrawn({ ...stroke, id: ulid(), page, layer, points: encodePoints(change ? moved(from.points, change) : from.points) } satisfies Stroke);
 }
+
+const adding = (d: Drawn): NewOp => (d.picture ? { t: 'placed.put', o: d.picture } : { t: 'stroke.add', s: d.stroke });
+function taking(list: readonly Drawn[]): NewOp[] {
+  const ink = list.filter(isInk);
+  return [...list.filter((d) => d.picture).map((d): NewOp => ({ t: 'placed.remove', id: d.stroke.id })), ...(ink.length > 0 ? [{ t: 'stroke.replace' as const, remove: ink.map((d) => d.stroke.id), add: [] }] : [])];
+}
+/** Those not in the other list. A picture that only changed is in both. */
+const missing = (list: readonly Drawn[], from: readonly Drawn[]) => list.filter((d) => !from.some((o) => o.stroke.id === d.stroke.id));
 
 /** One operation for each line touched, so a clash over one line cannot undo work on another. */
 function forward(parts: readonly Part[]): NewOp[] {
   return parts.flatMap(({ removed, added }): NewOp[] => {
-    const add = added.map((d) => d.stroke);
-    return removed ? [{ t: 'stroke.replace', remove: [removed.stroke.id], add }] : add.map((s) => ({ t: 'stroke.add', s }));
+    if (!removed) return added.map(adding);
+    if (removed.picture) return [...taking(missing([removed], added)), ...added.map(adding)];
+    return [{ t: 'stroke.replace', remove: [removed.stroke.id], add: added.map((d) => d.stroke) }];
   });
 }
 
 /** Puts the original back under its own id, then takes away what stood in for it. */
 function backward(parts: readonly Part[]): NewOp[] {
-  return parts.flatMap(({ removed, added }): NewOp[] => [
-    ...(removed ? [{ t: 'stroke.add' as const, s: removed.stroke }] : []),
-    ...(added.length > 0 ? [{ t: 'stroke.replace' as const, remove: added.map((d) => d.stroke.id), add: [] }] : []),
-  ]);
+  return parts.flatMap(({ removed, added }): NewOp[] => [...(removed ? [adding(removed)] : []), ...taking(missing(added, removed ? [removed] : []))]);
 }
