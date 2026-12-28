@@ -96,7 +96,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       void takeIn();
     },
     dropped() { busy = false; void takeIn(); },
-    erase(x, y, first) { session.erase(x, y, first, eraser === 'line' ? 'line' : 'part'); },
+    erase(x, y, first, reach) { session.erase(x, y, first, eraser === 'line' ? 'line' : 'part', reach); },
     eraseEnd() { busy = false; session.eraseEnd(); refresh(); void takeIn(); },
     lasso(loop) {
       busy = false;

@@ -48,7 +48,7 @@ async function both(s: Session, store: Store) {
 const actions: ((s: Session, n: number) => void | Promise<void>)[] = [
   (s, n) => s.addStroke(line(n * 10), 'pen', pen),
   (s, n) => s.addStroke(line(n * 10), 'pen', pen),
-  (s, n) => { s.erase(100, n * 10 - 40, true, n % 2 ? 'part' : 'line'); s.erase(100, n * 10 + 40, false, n % 2 ? 'part' : 'line'); s.eraseEnd(); },
+  (s, n) => { s.erase(100, n * 10 - 40, true, n % 2 ? 'part' : 'line', 10); s.erase(100, n * 10 + 40, false, n % 2 ? 'part' : 'line', 10); s.eraseEnd(); },
   (s) => { const ink = s.visible().slice(0, 3); if (ink.length) s.transform(ink, { cx: 5, cy: 5, scale: 1.5, angle: 1, dx: 9, dy: 9 }); },
   (s) => { const ink = s.visible().slice(-2); if (ink.length) s.recolour(ink, '#3F5F9E'); },
   (s) => { const ink = s.visible().slice(0, 2); if (ink.length) s.paste(ink, 20, 20); },

@@ -17,7 +17,8 @@ export interface InkSurfaceEvents {
   stroke(points: InkPoint[], input: InputKind): void;
   /** An unfinished mark was thrown away: a palm, a second finger, or the system took over. */
   dropped(): void;
-  erase(x: number, y: number, first: boolean): void;
+  /** `reach` is how far the eraser stretches from its middle, in page units. */
+  erase(x: number, y: number, first: boolean, reach: number): void;
   /** The eraser lifted. Everything since `first` is one step. */
   eraseEnd(): void;
   /** A loop was drawn, in page units. */

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { encodePoints } from '../../src/model/codec.ts';
 import { ulid } from '../../src/model/id.ts';
 import {
-  check, context, count, dark, draw, fingers, finish, launch, onDisk, page, pen, PHONE, settled, shot, tap, tapPen, penAway, url, usePen,
+  check, context, count, dark, draw, fingers, finish, launch, onDisk, page, pen, PHONE, settled, shot, tap, tapPen, penAway, touch, url, usePen,
 } from './harness.mjs';
 
 /** How many pixels of the page differ from plain paper, inside a box on screen. */
@@ -434,6 +434,42 @@ await check('phone: opens to read, writes on request, and the writing strip land
   await tapPen('A');
   assert.deepEqual((await page.locator('.panel .choices button').allTextContents()).slice(0, 2), ['Fineliner', 'Highlighter']);
   await shot('phone-panel');
+  await context.close();
+});
+
+await check('phone: the eraser is as wide as a fingertip at any zoom, and a ring shows what it covers', async () => {
+  await launch(PHONE);
+  await page.goto(url);
+  await tap('New'); await tap('Quick sheet');
+  await page.waitForSelector('.document');
+  const ring = () => page.evaluate(() => {
+    const c = document.querySelector('canvas.live');
+    return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v) => v > 0);
+  });
+  const none = (await onDisk()).shown;
+  const wipe = async (off) => { await fingers([[70, 300 + off, 350, 300 + off]]); await settled(); return (await onDisk()).shown - none; };
+  for (const zoomed of [false, true]) {
+    if (zoomed) { await fingers([[190, 450, 130, 450], [230, 450, 290, 450]]); await settled(); }
+    await usePen('A');
+    await fingers([[80, 300, 340, 300]]);
+    await settled();
+    await tap('Eraser');
+    assert.equal(await wipe(30), 1, 'well clear of the line');
+    assert.equal(await wipe(10), 0, 'a near miss still rubs out');
+  }
+  await usePen('A');
+  await fingers([[80, 300, 340, 300]]);
+  await settled();
+  await tap('Eraser');
+  await touch('touchStart', [200, 280, 0]);
+  await touch('touchMove', [200, 300, 0]);
+  await settled();
+  assert.ok(await ring());
+  await shot('phone-eraser');
+  await touch('touchEnd');
+  await settled();
+  assert.ok(!(await ring()));
+  assert.equal((await onDisk()).shown, none + 2, 'one line cut in two');
   await context.close();
 });
 finish('tool');

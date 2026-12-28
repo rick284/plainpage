@@ -10,7 +10,6 @@ import type { Id, InkPoint, InputKind, Layer, Page, Stroke } from '../model/type
 import type { NewOp, Store } from '../store/store';
 
 const HISTORY = 200;
-const ERASER_REACH = 10;
 
 /** One piece of a step: ink added, ink removed, or one line replaced by what stands in for it. */
 interface Part { removed: Drawn | null; added: Drawn[] }
@@ -298,7 +297,7 @@ export class DocumentSession {
   }
 
   /** Nothing is saved until the eraser lifts, so a crash part way leaves the ink as it was. */
-  erase(x: number, y: number, first: boolean, kind: EraseKind): void {
+  erase(x: number, y: number, first: boolean, kind: EraseKind, reach: number): void {
     if (first || !this.#erasing) this.#erasing = { at: { x, y }, origin: new Map(), left: new Map() };
     const erasing = this.#erasing;
     const from = erasing.at, to = { x, y };
@@ -306,7 +305,7 @@ export class DocumentSession {
     this.#changes++;
     const remove: Drawn[] = [], add: Drawn[] = [];
     for (const drawn of this.visible()) {
-      const left = eraseFrom(drawn.points, from, to, ERASER_REACH + drawn.stroke.size / 2);
+      const left = eraseFrom(drawn.points, from, to, reach + drawn.stroke.size / 2);
       if (!left) continue;
       const origin = erasing.origin.get(drawn.stroke.id) ?? drawn;
       const parts = kind === 'line' ? [] : left.map((points) => standIn(drawn, points));

@@ -134,3 +134,7 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - The New notebook box offers every paper and starts on the last one chosen. Quick sheets use the same one. The choice is remembered on each device separately. Changing the paper inside a note does not change it.
 
 **Spec brought into line**, approved by the owner: BUILD-SPEC 8.4, 9.1, 9.3 and 9.4 now describe what was built.
+
+**Eraser size**, after the owner found it erased too little on the phone
+- It was 10 page units, under 4 pixels each side of a finger on a phone, because the page is shrunk to fit. It is now set on screen: 14 pixels each side for a finger, 10 for a pen, at any zoom. Zoom in, or use the writing strip, for finer work.
+- A ring shows what it covers while it is down.

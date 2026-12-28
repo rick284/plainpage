@@ -8,6 +8,12 @@ const PEN_GUARD_MS = 300;
 const SECOND_FINGER_MS = 100;
 const BARREL_BUTTON = 2;
 const ERASER_BUTTON = 32;
+/**
+ * From the eraser's middle to its edge, on screen. It keeps this size however far the page is
+ * shrunk to fit, so zooming in rubs out finer detail. A fingertip hides its own middle, so it needs more.
+ */
+const ERASER_PEN = 10;
+const ERASER_FINGER = 14;
 const HOLD_MS = 500;
 const HOLD_MOVE = 4;
 
@@ -143,7 +149,9 @@ export class WebInkSurface implements InkSurface {
     if (this.#options.mode === 'erase' || (input === 'pen' && (e.buttons & ERASER_BUTTON) !== 0)) {
       this.#erasing = e.pointerId;
       this.events.started();
+      this.#clear();
       this.#eraseAt(e, true);
+      this.#ring(e);
       return;
     }
     const lasso = this.#options.mode === 'lasso' || (input === 'pen' && (e.buttons & BARREL_BUTTON) !== 0);
@@ -197,6 +205,7 @@ export class WebInkSurface implements InkSurface {
     const samples = coalesced.length > 0 ? coalesced : [e];
     if (!live || this.#erasing === e.pointerId) {
       for (const s of samples) this.#eraseAt(s, false);
+      this.#ring(e);
       return;
     }
     if (live.snapped) return;
@@ -224,6 +233,7 @@ export class WebInkSurface implements InkSurface {
     this.#release(e);
     if (this.#erasing === e.pointerId) {
       this.#erasing = null;
+      this.#clear();
       this.events.eraseEnd();
       return;
     }
@@ -252,6 +262,7 @@ export class WebInkSurface implements InkSurface {
     this.gestures.cancel();
     if (this.#erasing === e.pointerId) {
       this.#erasing = null;
+      this.#clear();
       this.events.eraseEnd();
     }
     if (this.#live?.pointer === e.pointerId) this.#discard();
@@ -279,7 +290,23 @@ export class WebInkSurface implements InkSurface {
 
   #eraseAt(e: PointerEvent, first: boolean): void {
     const p = this.#toPoint(e, e.timeStamp);
-    this.events.erase(p.x, p.y, first);
+    this.events.erase(p.x, p.y, first, this.#eraserSize(e) / this.#place.scale);
+  }
+
+  #eraserSize(e: PointerEvent): number { return e.pointerType === 'touch' ? ERASER_FINGER : ERASER_PEN; }
+
+  /** Shows what the eraser covers. */
+  #ring(e: PointerEvent): void {
+    this.#clear();
+    const ctx = this.#ctx, at = this.#onHost(e), size = this.#eraserSize(e), k = this.#dpr;
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+    ctx.beginPath();
+    ctx.arc(at.x, at.y, size, 0, Math.PI * 2);
+    ctx.strokeStyle = '#1F1E1C';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    const out = size + 1;
+    this.#dirty = { x0: (at.x - out) * k, y0: (at.y - out) * k, x1: (at.x + out) * k, y1: (at.y + out) * k };
   }
 
   #draw(): void {
