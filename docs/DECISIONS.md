@@ -67,3 +67,30 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - Finger width now depends only on nearby points, so erasing one end of a line does not change the other. Test ink keeps its old look.
 - The app uses the plain canvas until the Surface films show whether another way is faster.
 - Left for their own phases: Trash, tags and favourites; thickness and colour; swipes, zoom and Read mode; the pages view. Sort by size waits until files have a meaningful size.
+
+## Phase 2, 28 December 2026
+
+**Started early.** The owner said to start while the Phase 1 three-day check was still open.
+
+**Pens**
+- Still no One Euro filter, for the reason given in Phase 0. Add it only if real lines look shaky.
+- Sizes, darkness and taper are first guesses, to be tuned by the owner's hand. Any change needs a new `BRUSH_VERSION`, so ink already written stays as it is.
+- The live line uses the plain canvas. The three faster ways stay on the ink test page, which keeps its own copy of the old drawing code in `spike/ink`, until the Surface films choose one.
+
+**Phone**
+- The spec gives the pen button two jobs when tapped again: open the pen panel, and return to Read. So Write is its own button, and tapping the pen in use opens the panel.
+- Closed, the toolbar leaves the Write button. In Read mode, tapping the page shows or hides the toolbar, so a note can be closed without entering Write.
+- Any new note opens in Write, not only quick sheets. There is nothing in it to read.
+- The writing strip is three times life size. It moves on 0.7 seconds after a line ends in its last quarter.
+
+**Pages, layers and undo**
+- Everything can be undone, including new pages, paper, layers and page deletion. One page always stays.
+- Deleting a layer deletes its ink, as one step. The last visible layer cannot be hidden. Hidden ink cannot be rubbed out or circled.
+- Highlighter is drawn under the ink of every layer.
+- Cut, moved or recoloured ink gets an id starting with the original's, so it keeps its place in front of or behind other ink.
+- The clipboard for ink lasts until the app closes.
+- Neighbouring pages are drawn ahead while the app is idle.
+
+**Left for their own phases**
+- Convert to text (5), Insert and typed text (5 and 6), Send (6), tags and favourites (3 to 5).
+- Duplicating a page copies its ink and settings. It must also copy placed objects when Phase 6 adds them.

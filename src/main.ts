@@ -4,7 +4,7 @@ import { IdbStore } from './store/idb';
 import { copyPhase0 } from './store/phase0';
 import { Saver } from './store/saver';
 import type { NewOp } from './store/store';
-import { documentScreen } from './ui/document';
+import { documentScreen, type DocumentScreen } from './ui/document';
 import type { App } from './ui/context';
 import { h } from './ui/dom';
 import { filesScreen } from './ui/files';
@@ -35,7 +35,7 @@ function warn(text: string): void {
   warning.hidden = text === '';
 }
 
-async function screenFor(route: string): Promise<HTMLElement> {
+async function screenFor(route: string): Promise<HTMLElement | DocumentScreen> {
   const [kind, id] = route.split('/');
   if (kind === 'settings') return settingsScreen(app);
   if (kind === 'folder' && id) return filesScreen(app, id);
@@ -47,6 +47,7 @@ async function screenFor(route: string): Promise<HTMLElement> {
 }
 
 let showing = 0;
+let open: DocumentScreen | null = null;
 async function show(): Promise<void> {
   const turn = ++showing;
   // The old screen stays up until its ink is safe, so nothing unsaved is ever out of sight.
@@ -54,7 +55,10 @@ async function show(): Promise<void> {
   try {
     const screen = await screenFor(location.hash.slice(2));
     if (turn !== showing) return;
-    root.replaceChildren(screen);
+    open?.stop();
+    open = screen instanceof HTMLElement ? null : screen;
+    root.replaceChildren(screen instanceof HTMLElement ? screen : screen.el);
+    await open?.start();
   } catch {
     if (turn !== showing) return;
     root.replaceChildren(h('main', { class: 'sheet' },

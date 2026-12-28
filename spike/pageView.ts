@@ -1,4 +1,4 @@
-import { boundsOf, overlaps, strokePath, touches, type Bounds } from '../src/ink/brush';
+import { boundsOf, overlaps, strokePath, touches, type Bounds } from './ink/brush';
 import { decodePoints } from '../src/model/codec';
 import type { Id, InkPoint } from '../src/model/types';
 import type { Stroke } from './store';

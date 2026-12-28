@@ -1,105 +1,84 @@
 import type { InkPoint, InputKind } from '../model/types';
-import { boundsOf, strokePath, type Bounds, type Brush } from './brush';
-import type { InkOptions, InkSurface, InkSurfaceEvents } from './InkSurface';
-
-interface InkPresenter {
-  updateInkTrailStartPoint(event: PointerEvent, style: { color: string; diameter: number }): void;
-}
-interface InkNavigator {
-  ink?: { requestPresenter(options: { presentationArea: Element }): Promise<InkPresenter> };
-}
+import { boundsOf, outlinesOf, paintOutlines, reachOf, type Bounds, type Brush } from './brush';
+import type { Gestures } from './gestures';
+import type { InkOptions, InkSurface, InkSurfaceEvents, Placing } from './InkSurface';
+import { recognise } from './shapes';
 
 const PEN_GUARD_MS = 300;
 const SECOND_FINGER_MS = 100;
-const TAP_MS = 300;
-const TAP_MOVE = 12;
+const BARREL_BUTTON = 2;
 const ERASER_BUTTON = 32;
-const MAX_PREDICTED = 2;
+const HOLD_MS = 500;
+const HOLD_MOVE = 4;
 
 interface Live {
   pointer: number;
   input: InputKind;
+  kind: 'draw' | 'lasso';
   startedAt: number;
   points: InkPoint[];
-}
-
-interface Fingers {
-  startedAt: number;
-  most: number;
-  middle: number;
-  isTap: boolean;
+  /** Set once the line has become a neat shape. Later movement no longer changes it. */
+  snapped: boolean;
+  /** Where the pointer came to rest, on screen. */
+  rest: { x: number; y: number };
+  start: { x: number; y: number };
 }
 
 export class WebInkSurface implements InkSurface {
-  #canvas!: HTMLCanvasElement;
-  #ctx!: CanvasRenderingContext2D;
-  #options: InkOptions = { desynchronized: false, prediction: false, inkApi: false, fingerDraws: false, eraser: false };
-  #presenter: InkPresenter | null = null;
-  #scale = 1;
-  #scrollY = 0;
+  readonly #canvas = document.createElement('canvas');
+  readonly #ctx: CanvasRenderingContext2D;
+  readonly #observer = new ResizeObserver(() => this.#resize());
+  #options: InkOptions = { mode: 'draw', fingerDraws: false, reading: false };
+  #place: Placing = { scale: 1, x: 0, y: 0, width: 0, height: 0 };
   #dpr = 1;
   #live: Live | null = null;
   #erasing: number | null = null;
   #dirty: Bounds | null = null;
   #clearTimer = 0;
+  #holdTimer = 0;
   #penDown = false;
   #penNear = false;
   #penLeftAt = -Infinity;
-  #touches = new Map<number, { x: number; y: number; x0: number; y0: number }>();
-  #fingers: Fingers | null = null;
 
   constructor(
     private readonly host: HTMLElement,
     private readonly events: InkSurfaceEvents,
+    private readonly gestures: Gestures,
     private brush: Brush,
   ) {
-    this.#makeCanvas();
+    const ctx = this.#canvas.getContext('2d');
+    if (!ctx) throw new Error('This browser cannot draw on a canvas');
+    this.#ctx = ctx;
+    this.#canvas.className = 'live';
+    host.append(this.#canvas);
     host.addEventListener('pointerdown', this.#down);
     host.addEventListener('pointermove', this.#move);
     host.addEventListener('pointerup', this.#up);
     host.addEventListener('pointercancel', this.#cancel);
     host.addEventListener('pointerleave', this.#leave);
     host.addEventListener('contextmenu', (e) => e.preventDefault());
-    new ResizeObserver(() => this.#resize()).observe(host);
+    this.#observer.observe(host);
+    this.setBrush(brush);
   }
 
-  setOptions(options: InkOptions): void {
-    const remake = options.desynchronized !== this.#options.desynchronized;
-    const inkApiChanged = options.inkApi !== this.#options.inkApi;
-    this.#options = { ...options };
-    if (remake) this.#makeCanvas();
-    if (remake || inkApiChanged) void this.#requestPresenter();
-  }
+  setOptions(options: InkOptions): void { this.#options = { ...options }; }
 
   setBrush(brush: Brush): void {
     this.brush = brush;
+    // Lets the highlighter look right while it is still being drawn over ink.
+    const mixes = brush.tool === 'highlighter' || brush.tool === 'shader';
+    this.#canvas.style.mixBlendMode = mixes ? 'multiply' : '';
   }
 
-  setView(scale: number, scrollY: number): void {
-    this.#scale = scale;
-    this.#scrollY = scrollY;
+  setView(place: Placing): void {
+    this.#place = { ...place };
+    if (this.#live) this.#draw();
   }
 
-  status() {
-    return {
-      desynchronized: this.#ctx.getContextAttributes().desynchronized === true,
-      prediction: this.#options.prediction && 'getPredictedEvents' in PointerEvent.prototype,
-      inkApi: this.#presenter !== null,
-    };
-  }
-
-  // Desynchronized can only be chosen when a canvas is made, so switching it needs a new one.
-  #makeCanvas(): void {
-    const canvas = document.createElement('canvas');
-    canvas.className = 'live';
-    const ctx = canvas.getContext('2d', { desynchronized: this.#options.desynchronized });
-    if (!ctx) throw new Error('This browser cannot draw on a canvas');
-    this.#canvas?.remove();
-    this.#canvas = canvas;
-    this.#ctx = ctx;
-    this.#dirty = null;
-    this.host.append(canvas);
-    this.#resize();
+  stop(): void {
+    clearTimeout(this.#clearTimer);
+    clearTimeout(this.#holdTimer);
+    this.#observer.disconnect();
   }
 
   #resize(): void {
@@ -110,32 +89,30 @@ export class WebInkSurface implements InkSurface {
     this.#canvas.width = width;
     this.#canvas.height = height;
     this.#dirty = null;
-    if (this.#live) this.#draw([]);
+    if (this.#live) this.#draw();
   }
 
-  async #requestPresenter(): Promise<void> {
-    this.#presenter = null;
-    const ink = (navigator as InkNavigator).ink;
-    const canvas = this.#canvas;
-    if (!this.#options.inkApi || !ink) return;
-    try {
-      const presenter = await ink.requestPresenter({ presentationArea: canvas });
-      if (this.#options.inkApi && canvas === this.#canvas) this.#presenter = presenter;
-    } catch {
-      // status() reports it as not granted.
-    }
+  #onHost(e: PointerEvent): { x: number; y: number } {
+    const box = this.host.getBoundingClientRect();
+    return { x: e.clientX - box.left, y: e.clientY - box.top };
   }
 
   #toPoint(e: PointerEvent, startedAt: number): InkPoint {
-    const box = this.host.getBoundingClientRect();
+    const at = this.#onHost(e);
+    const { scale, x, y } = this.#place;
     return {
-      x: (e.clientX - box.left) / this.#scale,
-      y: (e.clientY - box.top + this.#scrollY) / this.#scale,
+      x: (at.x - x) / scale,
+      y: (at.y - y) / scale,
       pressure: e.pointerType === 'mouse' ? 0.5 : e.pressure,
       tiltX: e.tiltX ?? 0,
       tiltY: e.tiltY ?? 0,
       t: Math.max(0, e.timeStamp - startedAt),
     };
+  }
+
+  #onPage(e: PointerEvent): boolean {
+    const p = this.#toPoint(e, 0);
+    return p.x >= 0 && p.y >= 0 && p.x <= this.#place.width && p.y <= this.#place.height;
   }
 
   #penGuard(now: number): boolean {
@@ -144,7 +121,6 @@ export class WebInkSurface implements InkSurface {
 
   #down = (e: PointerEvent): void => {
     e.preventDefault();
-    this.events.input(e, [e]);
     const input = e.pointerType as InputKind;
     if (input === 'touch') {
       this.#touchDown(e);
@@ -153,115 +129,98 @@ export class WebInkSurface implements InkSurface {
     if (input === 'pen') {
       this.#penDown = true;
       this.#penNear = true;
-      this.#fingers = null;
+      this.gestures.cancel();
       // The pen wins over a finger mark already under way.
-      if (this.#live?.input === 'touch') this.#discard('second-finger');
+      if (this.#live?.input === 'touch') this.#discard();
     }
-    if (this.#live || this.#erasing !== null) return;
+    if (this.#live || this.#erasing !== null || this.#options.reading || !this.#onPage(e)) return;
     this.host.setPointerCapture(e.pointerId);
-    if (this.#options.eraser || (e.buttons & ERASER_BUTTON) !== 0) {
+    this.#mark(e, input);
+  };
+
+  /** Starts whatever this pointer does: draw, rub out or circle. */
+  #mark(e: PointerEvent, input: InputKind): void {
+    if (this.#options.mode === 'erase' || (input === 'pen' && (e.buttons & ERASER_BUTTON) !== 0)) {
       this.#erasing = e.pointerId;
+      this.events.started();
       this.#eraseAt(e, true);
       return;
     }
-    this.#begin(e, input);
-  };
+    const lasso = this.#options.mode === 'lasso' || (input === 'pen' && (e.buttons & BARREL_BUTTON) !== 0);
+    this.#clear();
+    const at = { x: e.clientX, y: e.clientY };
+    this.#live = {
+      pointer: e.pointerId, input, kind: lasso ? 'lasso' : 'draw', startedAt: e.timeStamp,
+      points: [this.#toPoint(e, e.timeStamp)], snapped: false, rest: at, start: at,
+    };
+    this.events.started();
+    this.#draw();
+    this.#restart(at);
+  }
 
   #touchDown(e: PointerEvent): void {
-    if (this.#penGuard(e.timeStamp)) {
-      this.events.touchIgnored();
-      return;
-    }
-    this.#touches.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
+    if (this.#penGuard(e.timeStamp)) return;
     this.host.setPointerCapture(e.pointerId);
-
-    if (this.#touches.size === 1 && this.#options.fingerDraws) {
-      if (this.#options.eraser) {
-        this.#erasing = e.pointerId;
-        this.#eraseAt(e, true);
-      } else if (!this.#live) {
-        this.#begin(e, 'touch');
-      }
-      return;
-    }
-    if (this.#live?.input === 'touch') {
-      // A late second finger is a stray touch: finish the line rather than lose it.
-      if (e.timeStamp - this.#live.startedAt > SECOND_FINGER_MS) {
-        this.events.touchIgnored();
-        return;
-      }
-      this.#discard('second-finger');
-    }
-    if (this.#erasing !== null || this.#live) return;
-    this.#fingers = {
-      startedAt: this.#fingers?.startedAt ?? e.timeStamp,
-      most: Math.max(this.#fingers?.most ?? 0, this.#touches.size),
-      middle: this.#middle(),
-      isTap: this.#fingers?.isTap ?? true,
-    };
-  }
-
-  #middle(): number {
-    let sum = 0;
-    for (const p of this.#touches.values()) sum += p.y;
-    return sum / Math.max(1, this.#touches.size);
-  }
-
-  #begin(e: PointerEvent, input: InputKind): void {
-    this.#clear();
-    this.#live = { pointer: e.pointerId, input, startedAt: e.timeStamp, points: [] };
-    this.#live.points.push(this.#toPoint(e, e.timeStamp));
-    this.events.started(input);
-    this.#draw([]);
-    this.events.drawn(performance.now() - e.timeStamp);
-  }
-
-  #move = (e: PointerEvent): void => {
-    const coalesced = e.getCoalescedEvents?.() ?? [];
-    const samples = coalesced.length > 0 ? coalesced : [e];
-    this.events.input(e, samples);
-    if (e.pointerType === 'pen') {
-      this.#penNear = true;
-      this.#fingers = null;
-    }
-
-    if (this.#erasing === e.pointerId) {
-      for (const s of samples) this.#eraseAt(s, false);
+    const busy = this.#live !== null || this.#erasing !== null;
+    if (!busy && !this.gestures.active && this.#options.fingerDraws && !this.#options.reading && this.#onPage(e)) {
+      this.#mark(e, 'touch');
       return;
     }
     const live = this.#live;
-    if (live?.pointer === e.pointerId) {
-      for (const s of samples) live.points.push(this.#toPoint(s, live.startedAt));
-      const predicted = this.#options.prediction
-        ? (e.getPredictedEvents?.() ?? []).slice(0, MAX_PREDICTED).map((p) => this.#toPoint(p, live.startedAt))
-        : [];
-      this.#draw(predicted);
-      this.#presenter?.updateInkTrailStartPoint(e, {
-        color: this.brush.color,
-        diameter: Math.max(1, this.brush.size * this.#scale * (0.4 + 1.2 * 0.5 * (e.pressure || 0.5))),
-      });
-      this.events.drawn(performance.now() - e.timeStamp);
+    if (live?.input === 'touch' && e.timeStamp - live.startedAt <= SECOND_FINGER_MS) {
+      // Two fingers together move the page. The first one's mark was never meant.
+      this.#discard();
+      const box = this.host.getBoundingClientRect();
+      this.gestures.down(live.pointer, live.start.x - box.left, live.start.y - box.top, live.startedAt);
+    } else if (busy) {
+      // A late second finger is a stray touch: finish the line rather than lose it.
       return;
     }
-    if (e.pointerType === 'touch') this.#touchMove(e);
+    const at = this.#onHost(e);
+    this.gestures.down(e.pointerId, at.x, at.y, e.timeStamp);
+  }
+
+  #move = (e: PointerEvent): void => {
+    if (e.pointerType === 'pen') {
+      this.#penNear = true;
+      this.gestures.cancel();
+    }
+    const live = this.#live;
+    if (this.#erasing !== e.pointerId && live?.pointer !== e.pointerId) {
+      if (e.pointerType === 'touch' && !this.#penGuard(e.timeStamp)) {
+        const at = this.#onHost(e);
+        this.gestures.move(e.pointerId, at.x, at.y);
+      }
+      return;
+    }
+    const coalesced = e.getCoalescedEvents?.() ?? [];
+    const samples = coalesced.length > 0 ? coalesced : [e];
+    if (!live || this.#erasing === e.pointerId) {
+      for (const s of samples) this.#eraseAt(s, false);
+      return;
+    }
+    if (live.snapped) return;
+    for (const s of samples) live.points.push(this.#toPoint(s, live.startedAt));
+    this.#draw();
+    if (Math.hypot(e.clientX - live.rest.x, e.clientY - live.rest.y) > HOLD_MOVE) this.#restart({ x: e.clientX, y: e.clientY });
   };
 
-  #touchMove(e: PointerEvent): void {
-    const touch = this.#touches.get(e.pointerId);
-    if (!touch) return;
-    touch.x = e.clientX;
-    touch.y = e.clientY;
-    const f = this.#fingers;
-    if (!f || this.#penGuard(e.timeStamp)) return;
-    const middle = this.#middle();
-    const dy = middle - f.middle;
-    f.middle = middle;
-    if (Math.hypot(touch.x - touch.x0, touch.y - touch.y0) > TAP_MOVE) f.isTap = false;
-    if (!f.isTap) this.events.scroll(-dy);
+  /** Holding still at the end of a line turns it into the shape it was meant to be. */
+  #restart(at: { x: number; y: number }): void {
+    clearTimeout(this.#holdTimer);
+    const live = this.#live;
+    if (live?.kind !== 'draw') return;
+    live.rest = at;
+    this.#holdTimer = window.setTimeout(() => {
+      const shape = this.#live === live ? recognise(live.points) : null;
+      if (!shape) return;
+      live.points = shape.points;
+      live.snapped = true;
+      this.#draw();
+    }, HOLD_MS);
   }
 
   #up = (e: PointerEvent): void => {
-    this.events.input(e, [e]);
     this.#release(e);
     if (this.#erasing === e.pointerId) {
       this.#erasing = null;
@@ -269,34 +228,33 @@ export class WebInkSurface implements InkSurface {
       return;
     }
     const live = this.#live;
-    if (live?.pointer === e.pointerId) {
-      // Lifting reports no pressure, so the last real pressure is kept.
-      const last = live.points.at(-1)!;
-      const end = this.#toPoint(e, live.startedAt);
-      if (end.x !== last.x || end.y !== last.y) live.points.push({ ...end, pressure: last.pressure });
-      this.#live = null;
-      this.events.stroke(live.points, live.input);
-      this.#clearSoon();
+    if (live?.pointer !== e.pointerId) {
+      if (e.pointerType === 'touch') this.gestures.up(e.pointerId, e.timeStamp);
       return;
     }
-    const f = this.#fingers;
-    if (e.pointerType !== 'touch' || !f) return;
-    if (this.#touches.size > 0) {
-      f.middle = this.#middle();
+    // Lifting reports no pressure, so the last real pressure is kept.
+    const last = live.points.at(-1)!;
+    const end = this.#toPoint(e, live.startedAt);
+    if (!live.snapped && (end.x !== last.x || end.y !== last.y)) live.points.push({ ...end, pressure: last.pressure });
+    this.#live = null;
+    clearTimeout(this.#holdTimer);
+    if (live.kind === 'lasso') {
+      this.#clear();
+      this.events.lasso(live.points);
       return;
     }
-    this.#fingers = null;
-    if (f.isTap && f.most === 2 && e.timeStamp - f.startedAt <= TAP_MS) this.events.undo();
+    this.events.stroke(live.points, live.input);
+    this.#clearSoon();
   };
 
   #cancel = (e: PointerEvent): void => {
     this.#release(e);
-    this.#fingers = null;
+    this.gestures.cancel();
     if (this.#erasing === e.pointerId) {
       this.#erasing = null;
       this.events.eraseEnd();
     }
-    if (this.#live?.pointer === e.pointerId) this.#discard('cancelled');
+    if (this.#live?.pointer === e.pointerId) this.#discard();
   };
 
   #leave = (e: PointerEvent): void => {
@@ -306,19 +264,17 @@ export class WebInkSurface implements InkSurface {
   };
 
   #release(e: PointerEvent): void {
-    this.#touches.delete(e.pointerId);
-    if (e.pointerType === 'pen') {
-      this.#penDown = false;
-      this.#penLeftAt = e.timeStamp;
-    }
+    if (e.pointerType !== 'pen') return;
+    this.#penDown = false;
+    this.#penLeftAt = e.timeStamp;
   }
 
-  #discard(reason: 'cancelled' | 'second-finger'): void {
-    const live = this.#live;
-    if (!live) return;
+  #discard(): void {
+    if (!this.#live) return;
     this.#live = null;
+    clearTimeout(this.#holdTimer);
     this.#clear();
-    this.events.dropped(reason, live.input);
+    this.events.dropped();
   }
 
   #eraseAt(e: PointerEvent, first: boolean): void {
@@ -326,18 +282,32 @@ export class WebInkSurface implements InkSurface {
     this.events.erase(p.x, p.y, first);
   }
 
-  #draw(predicted: InkPoint[]): void {
+  #draw(): void {
     const live = this.#live;
     if (!live) return;
     this.#clear();
-    const points = predicted.length > 0 ? [...live.points, ...predicted] : live.points;
-    const k = this.#scale * this.#dpr;
-    this.#ctx.setTransform(k, 0, 0, k, 0, -this.#scrollY * this.#dpr);
-    this.#ctx.fillStyle = this.brush.color;
-    this.#ctx.fill(strokePath(points, this.brush, live.input));
-    const b = boundsOf(points, this.brush.size + 2);
-    const top = this.#scrollY * this.#dpr;
-    this.#dirty = { x0: b.x0 * k, y0: b.y0 * k - top, x1: b.x1 * k, y1: b.y1 * k - top };
+    const ctx = this.#ctx, { scale, x, y, width, height } = this.#place;
+    const k = scale * this.#dpr, left = x * this.#dpr, top = y * this.#dpr;
+    ctx.save();
+    ctx.setTransform(k, 0, 0, k, left, top);
+    ctx.beginPath();
+    ctx.rect(0, 0, width, height);
+    ctx.clip();
+    let pad = 4 / scale;
+    if (live.kind === 'lasso') {
+      ctx.beginPath();
+      for (const p of live.points) ctx.lineTo(p.x, p.y);
+      ctx.strokeStyle = '#1F1E1C';
+      ctx.lineWidth = 1.5 / scale;
+      ctx.setLineDash([6 / scale, 5 / scale]);
+      ctx.stroke();
+    } else {
+      paintOutlines(ctx, outlinesOf(live.points, this.brush, live.input), this.brush);
+      pad += reachOf(this.brush);
+    }
+    ctx.restore();
+    const b = boundsOf(live.points, pad);
+    this.#dirty = { x0: b.x0 * k + left, y0: b.y0 * k + top, x1: b.x1 * k + left, y1: b.y1 * k + top };
   }
 
   #clear(): void {
@@ -352,8 +322,10 @@ export class WebInkSurface implements InkSurface {
 
   // The finished stroke is already on the page canvas, but the two canvases can reach the
   // screen on different frames. Waiting a moment stops the line blinking as the pen lifts.
+  // See-through ink would show twice as dark for that moment, so it is cleared at once.
   #clearSoon(): void {
     clearTimeout(this.#clearTimer);
+    if (this.#canvas.style.mixBlendMode) { this.#clear(); return; }
     this.#clearTimer = window.setTimeout(() => { if (!this.#live) this.#clear(); }, 50);
   }
 }

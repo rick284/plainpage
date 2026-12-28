@@ -80,7 +80,7 @@ Delay = frames between the pen passing a point and the ink reaching it, × 4.17 
 
 | | Decision | Date |
 |---|---|---|
-| Phase 1, may start Phase 2 | | |
+| Phase 1, may start Phase 2 | Owner: "start Phase 2". The three-day check above is still open | 28 Dec 2026 |
 
 ### Tested by machine, 28 December 2026
 
@@ -93,6 +93,36 @@ Simulated input in desktop Chromium. This does not count towards the gate.
 - Phase 0 test ink copied across, original left alone.
 - 60,000 random eraser passes: only the ink beneath is taken.
 - Erase, undo and redo, folders, rename, move and sort.
+
+## Phase 2: the full feel
+
+**Gate:** a 2,000-stroke page adds no more than 10 ms of delay. Page change under 100 ms from cache. The user signs off the feel.
+
+| Check | Surface | Phone |
+|---|---|---|
+| Each pen feels right. Note any to change | | |
+| A very full page writes as quickly as an empty one | | |
+| Turning pages feels instant | | |
+| Fingers: scroll, pinch, swipe, two-finger tap | | |
+| Any gesture that clashes with the system's own | | |
+| Lasso: move, resize, turn | | |
+| Barrel button lassos (optional) | | – |
+| Read and Write modes, writing strip | – | |
+
+| | Decision | Date |
+|---|---|---|
+| Phase 2, may start Phase 3 | | |
+
+### Tested by machine, 28 December 2026
+
+Simulated input in desktop Chromium, without a graphics card. This does not count towards the gate.
+
+- Event to finished frame while writing, middle: 21.9 ms on an empty page, 21.3 ms with 2,000 strokes. Lifting the pen: 21.6 ms on both. This compares the two pages. It is not the full pen delay.
+- Turning to or from the 2,000-stroke page, once drawn ahead: 16 to 19 ms. Not drawn ahead: about 90 to 155 ms.
+- The slowest single scroll step on that page was 61 ms.
+- 4,000 random histories of up to 30 changes each were undone and redone, with the screen compared with what was saved after every step.
+- Earlier ink draws exactly as before.
+- All nine pens, papers, layers, lasso, snapping, pages view, gestures, Read and Write modes and the strip.
 
 ## Phase 0, already tested by machine
 

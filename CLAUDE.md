@@ -20,7 +20,7 @@ Choices that add to or differ from it are in `docs/DECISIONS.md`. Gate results a
 
 - `npm test`: unit tests
 - `npm run build`: type check and build to `dist/`
-- `npm run check:browser`: drives the built app and ink test page with simulated input. Build first. Needs Playwright.
+- `npm run check:browser`: drives the built app and ink test page with simulated input. Build first. Needs Playwright. `ONLY=lasso node tests/browser/tools.mjs` runs matching checks.
 - `npm run dev`: local page, without the service worker or the sign-in functions
 
 ## Where things are
@@ -28,6 +28,8 @@ Choices that add to or differ from it are in `docs/DECISIONS.md`. Gate results a
 - `src/main.ts`: starts the app and switches screens. Screens are in `src/ui`.
 - `src/model`: types, point encoding, and `reduce.ts`, which turns operations into records in any order
 - `src/store/idb.ts`: saving. Changes go to the journal first, then are filed into the tables.
-- `src/ink`: pen input, brushes, eraser, page drawing
+- `src/ink`: pen input (`WebInkSurface.ts`), fingers (`gestures.ts`), brushes, papers, snapping, and `View.ts`, which draws a page in tiles
+- `src/ui/session.ts`: one open document and its undo. Every change to pages or ink goes through it.
+- `tests/session.test.ts`: random changes, undone and redone, comparing screen with disk. Add new document actions to its list.
 - `spike/`, `ink.html`, `google.html`: the Phase 0 test pages, kept until their checks are done
 - `netlify/lib/auth.ts`: all sign-in logic. The files in `netlify/functions` only connect it to Netlify.

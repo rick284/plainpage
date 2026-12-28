@@ -1,139 +1,453 @@
-import { ChevronLeft, ChevronRight, Eraser, Pen, PenLine, Plus, Redo2, Undo2, X } from 'lucide';
-import { BRUSH_VERSION, type Brush } from '../ink/brush';
-import { PageView } from '../ink/PageView';
+import { ArrowDownToLine, ChevronLeft, ChevronRight, Ellipsis, Eraser, Lasso, Layers, Menu, Plus, Redo2, SquarePen, Undo2, X, type IconNode } from 'lucide';
+import type { Drawn } from '../ink/drawn';
+import { Gestures } from '../ink/gestures';
+import type { InkOptions, InkSurfaceEvents } from '../ink/InkSurface';
+import { circled } from '../ink/select';
+import { View } from '../ink/View';
 import { WebInkSurface } from '../ink/WebInkSurface';
-import { PHONE_PAGE, SURFACE_PAGE } from '../model/make';
+import { itemOps, PHONE_PAGE, SURFACE_PAGE } from '../model/make';
 import type { Id } from '../model/types';
 import { recall, remember, type App } from './context';
-import { h, icon, iconButton } from './dom';
+import { askName, choose } from './dialog';
+import { button, h, icon, iconButton } from './dom';
+import { pagesView, type PagesView } from './pages';
+import { eraserPanel, Panel, penPanel, sheetPanel, type EraserKind } from './panels';
+import { Selection } from './selection';
 import { DocumentSession } from './session';
+import { brushOf, readSlots, saveSlots, slotName, TOOL_ICONS, type Slot } from './slots';
+import { Strip } from './strip';
+import { Toolbar, type Edge, type ToolItem } from './toolbar';
 
-const INK = '#1F1E1C';
-type Mode = 'fineliner' | 'ballpoint' | 'eraser';
+type Mode = 'a' | 'b' | 'eraser' | 'lasso';
+const LONGEST_PAGE = 20000;
 
-export async function documentScreen(app: App, item: Id, title: string, parent: Id | null): Promise<HTMLElement> {
-  const size = app.phone ? PHONE_PAGE : SURFACE_PAGE;
-  const session = await DocumentSession.open(app.store, (ops) => app.saver.save(ops), item, size);
-  const last = recall<Id | null>(`page:${item}`, null);
-  session.index = Math.max(0, session.pages.findIndex((p) => p.id === last));
+/** Ink last cut or copied. Lasts until the app closes, so it can be pasted into another notebook. */
+let clip: Drawn[] = [];
+
+export interface DocumentScreen {
+  el: HTMLElement;
+  /** Call once it is on the page, because drawing needs its size. */
+  start(): Promise<void>;
+  stop(): void;
+}
+
+export async function documentScreen(app: App, item: Id, title: string, parent: Id | null): Promise<DocumentScreen> {
+  const { phone } = app;
+  const session = await DocumentSession.open(app.store, (ops) => app.saver.save(ops), item, phone ? PHONE_PAGE : SURFACE_PAGE);
+  session.index = Math.max(0, session.indexOf(recall<Id>(`page:${item}`, '')));
 
   const canvas = h('canvas', { class: 'paper' });
   const host = h('div', { class: 'page', role: 'img', 'aria-label': 'Page to write on' }, canvas);
   const stage = h('div', { class: 'stage' }, host);
-  const view = new PageView(canvas);
+  // The writing strip goes under the page, wherever the toolbar is.
+  const desk = h('div', { class: 'desk' }, stage);
+  const el = h('main', { class: 'document' });
+  const view = new View(canvas);
+  const panel = new Panel(el);
 
-  // A finger line on the phone starts one size heavier than the pen on the Surface.
-  const brushFor = (tool: Brush['tool']): Brush => ({
-    tool, color: INK, brushVersion: BRUSH_VERSION, size: (tool === 'fineliner' ? 3 : 4) + (app.phone ? 1 : 0),
-  });
+  const slots = readSlots(phone);
   // Always opens with a pen, never the eraser, so the first mark cannot rub anything out.
-  let pen: 'fineliner' | 'ballpoint' = recall<string>('pen', 'ballpoint') === 'fineliner' ? 'fineliner' : 'ballpoint';
-  let mode: Mode = pen;
-  let ready = false;
+  let pen: 0 | 1 = recall<number>('slot', 1) === 0 ? 0 : 1;
+  let mode: Mode = pen === 0 ? 'a' : 'b';
+  let eraser: EraserKind = 'part';
+  // On the phone a note opens for reading, so nothing is marked by accident. A new one opens for writing.
+  let writing = !phone || session.isNew;
+  let barOpen = phone ? writing : recall('bar', true);
+  let edge = recall<Edge>('edge', phone ? 'bottom' : 'left');
+  let shown: Id | null = null;
   // While a pen or eraser is down, nothing may change page: the mark would land on the wrong one.
   let busy = false;
+  let selection: Selection | null = null;
+  let strip: Strip | null = null;
+  let pages: PagesView | null = null;
 
-  const surface = new WebInkSurface(host, {
-    started() { busy = true; },
+  /** For anything that changes the page or its ink from a button. */
+  const act = (work: () => void) => () => { if (!busy) { selection?.close(); work(); } };
+
+  // Marks
+
+  const ink: InkSurfaceEvents = {
+    started() { busy = true; selection?.close(); },
     stroke(points, input) {
       busy = false;
-      session.addStroke(points, input, brushFor(pen));
+      session.addStroke(points, input, brushOf(slots[pen]));
       refresh();
     },
     dropped() { busy = false; },
-    erase(x, y, first) { busy = true; session.erase(x, y, first); },
+    erase(x, y, first) { session.erase(x, y, first, eraser === 'line' ? 'line' : 'part'); },
     eraseEnd() { busy = false; session.eraseEnd(); refresh(); },
-    undo() { void step('undo'); },
-    scroll(dy) {
-      view.scrollTo(view.scrollY + dy);
-      surface.setView(view.scale, view.scrollY);
+    lasso(loop) {
+      busy = false;
+      const caught = loop.length > 2 ? circled(session.visible(), loop) : [];
+      if (mode === 'eraser') { session.remove(caught); refresh(); return; }
+      if (caught.length > 0) { select(caught); return; }
+      const first = loop[0]!;
+      if (clip.length > 0 && loop.every((p) => Math.hypot(p.x - first.x, p.y - first.y) * view.place.scale < 12)) void offerPaste(first);
     },
-    touchIgnored() {},
-    input() {},
-    drawn() {},
-  }, brushFor(pen));
+  };
+  const gestures = new Gestures({
+    move(dx, dy) { view.moveBy(dx, dy); moved(); },
+    zoom(factor, x, y) { view.zoomBy(factor, x, y); moved(); },
+    end() { view.settle(); moved(); },
+    tap() {
+      if (selection) selection.close();
+      else if (phone && !writing) { barOpen = !barOpen; refresh(); }
+    },
+    undo: () => void step('undo'),
+    redo: () => void step('redo'),
+    swipe(direction) {
+      if (busy) return;
+      if (direction === 'previous') { if (session.index > 0) void showPage(session.index - 1); return; }
+      if (session.index + 1 < session.pages.length) void showPage(session.index + 1);
+      else void offerPage();
+    },
+    drawer: () => void recent(),
+    scrubber: () => scrub(),
+    canMove: (dx) => view.canMove(dx),
+  }, () => ({ width: stage.clientWidth, height: stage.clientHeight }));
+  const surface = new WebInkSurface(host, ink, gestures, brushOf(slots[pen]));
 
-  function layout(): void {
-    if (!ready || stage.clientWidth === 0) return;
-    const height = view.layout(stage.clientWidth, stage.clientHeight);
-    // The writing area stops where the page does, so no ink can land outside it.
-    host.style.height = `${Math.min(stage.clientHeight, height)}px`;
-    surface.setView(view.scale, view.scrollY);
+  function select(caught: Drawn[]): void {
+    selection?.close();
+    selection = new Selection({
+      stage, view, session, moved, say,
+      copy: (list) => { clip = [...list]; },
+      closed: () => { selection = null; refresh(); },
+    }, caught);
   }
+
+  // What is on screen
+
+  const zoomed = h('button', { type: 'button', class: 'zoom', title: 'Back to 100%', onclick: () => { view.resetZoom(); moved(); } });
+  const longer = button('Make page longer', act(() => lengthen()), ArrowDownToLine);
+  longer.classList.add('longer');
+  const note = h('div', { class: 'note', role: 'status', hidden: true });
+  stage.append(longer, zoomed, note);
+
+  let noteTimer = 0;
+  function say(text: string): void {
+    clearTimeout(noteTimer);
+    note.textContent = text;
+    note.hidden = false;
+    noteTimer = window.setTimeout(() => { note.hidden = true; }, 4000);
+  }
+
+  /** Everything laid over the page follows it here. */
+  function moved(): void {
+    const { page } = session, { place } = view;
+    surface.setView({ ...place, width: page.width, height: page.height });
+    selection?.place();
+    strip?.place();
+    const foot = place.y + page.height * place.scale;
+    longer.hidden = !writing || page.height >= LONGEST_PAGE || foot > stage.clientHeight - 20;
+    longer.style.top = `${foot + 8}px`;
+    zoomed.hidden = Math.abs(view.zoom - 1) < 0.01;
+    zoomed.textContent = `${Math.round(view.zoom * 100)}%`;
+    zoomed.setAttribute('aria-label', `Zoom ${zoomed.textContent}, reset`);
+  }
+
+  const observer = new ResizeObserver(() => {
+    if (!shown || stage.clientWidth === 0) return;
+    view.resize(stage.clientWidth, stage.clientHeight);
+    moved();
+  });
 
   let turning = 0;
   async function showPage(index: number): Promise<void> {
     const turn = ++turning;
+    selection?.close();
     // No pen marks while a page loads: they would land on the wrong one.
     host.inert = true;
-    const ink = await session.ink(session.pages[index]!);
+    if (strip) strip.el.inert = true;
+    const list = await session.ink(session.pages[index]!);
     if (turn !== turning) return;
     session.index = index;
-    session.show = (remove, add) => view.change(remove, add);
-    view.show(session.page, ink);
-    ready = true;
-    layout();
+    shown = session.page.id;
+    view.resize(stage.clientWidth, stage.clientHeight);
+    view.show(session.page, list);
+    strip?.show(session.page, list);
+    moved();
     host.inert = false;
-    remember(`page:${item}`, session.page.id);
+    if (strip) strip.el.inert = false;
+    remember(`page:${item}`, shown);
     refresh();
+    pages?.draw();
+    // Ready before they are asked for, so a turn is instant.
+    for (const near of [session.pages[index + 1], session.pages[index - 1]]) {
+      if (near) requestIdleCallback(() => { if (turn === turning) void session.ink(near).then((list) => { if (turn === turning) view.prepare(near, list); }); });
+    }
   }
 
+  session.events = {
+    ink(remove, add) { view.change(remove, add); strip?.change(remove, add); },
+    pages() {
+      if (session.page.id !== shown) { void showPage(session.index); return; }
+      view.update(session.page);
+      strip?.update(session.page);
+      moved();
+      refresh();
+      pages?.draw();
+    },
+  };
+
   async function step(direction: 'undo' | 'redo'): Promise<void> {
+    if (busy) return;
+    selection?.close();
     const page = session.stepPage(direction);
-    if (page < 0 || busy) return;
-    if (page !== session.index) await showPage(page);
+    if (page >= 0 && page !== session.index) await showPage(page);
     session[direction]();
     refresh();
   }
 
-  function setMode(next: Mode): void {
+  // Tools
+
+  function useMode(next: Mode): void {
+    selection?.close();
     mode = next;
-    if (next !== 'eraser') {
-      pen = next;
-      remember('pen', pen);
+    if (next === 'a' || next === 'b') {
+      pen = next === 'a' ? 0 : 1;
+      remember('slot', pen);
     }
-    surface.setBrush(brushFor(pen));
-    surface.setOptions({ desynchronized: false, prediction: false, inkApi: false, fingerDraws: app.phone, eraser: mode === 'eraser' });
+    writing = true;
     refresh();
   }
 
-  const modes: Record<Mode, HTMLButtonElement> = {
-    fineliner: iconButton(PenLine, 'Fineliner', () => setMode('fineliner')),
-    ballpoint: iconButton(Pen, 'Ballpoint', () => setMode('ballpoint')),
-    eraser: iconButton(Eraser, 'Eraser', () => setMode('eraser')),
-  };
-  const undo = iconButton(Undo2, 'Undo', () => void step('undo'));
-  const redo = iconButton(Redo2, 'Redo', () => void step('redo'));
-  const back = iconButton(ChevronLeft, 'Previous page', () => { if (!busy) void showPage(session.index - 1); });
-  const count = h('span', { class: 'count', role: 'status' });
-  const forward = iconButton(ChevronRight, 'Next page', () => {
-    if (busy) return;
-    const next = session.index + 1;
-    if (next === session.pages.length) session.addPage();
-    void showPage(next);
-  });
-
-  function refresh(): void {
-    for (const [name, b] of Object.entries(modes)) b.setAttribute('aria-pressed', String(name === mode));
-    undo.disabled = !session.canUndo;
-    redo.disabled = !session.canRedo;
-    back.disabled = session.index === 0;
-    count.textContent = `${session.index + 1}/${session.pages.length}`;
-    count.setAttribute('aria-label', `Page ${session.index + 1} of ${session.pages.length}`);
-    const atEnd = session.index === session.pages.length - 1;
-    const name = atEnd ? 'New page' : 'Next page';
-    if (forward.title !== name || !forward.firstChild) {
-      forward.replaceChildren(icon(atEnd ? Plus : ChevronRight));
-      forward.title = name;
-      forward.setAttribute('aria-label', name);
-    }
+  function setSlot(part: Partial<Slot>): void {
+    slots[pen] = { ...slots[pen], ...part };
+    saveSlots(slots);
+    refresh();
+    panel.redraw();
   }
 
-  const close = iconButton(X, `Close ${title}`, () => { if (!busy) app.go(parent ? `folder/${parent}` : ''); });
-  const tools = h('nav', { class: 'tools', 'aria-label': 'Tools' },
-    close, modes.fineliner, modes.ballpoint, modes.eraser, undo, redo, back, count, forward);
-  setMode(mode);
-  new ResizeObserver(layout).observe(stage);
-  await showPage(session.index);
-  return h('main', { class: 'document' }, tools, stage);
+  function tapPen(which: 'a' | 'b'): void {
+    if (busy) return;
+    if (mode !== which || !writing) { panel.close(); useMode(which); return; }
+    panel.toggle(tools[which], 'Pen', () => penPanel(slots[pen], phone, setSlot));
+  }
+
+  function tapEraser(): void {
+    if (busy) return;
+    if (mode !== 'eraser' || !writing) { panel.close(); useMode('eraser'); return; }
+    panel.toggle(tools.eraser, 'Eraser', () => eraserPanel(eraser, (kind) => { eraser = kind; panel.close(); refresh(); },
+      () => { panel.close(); session.remove(session.visible()); refresh(); }));
+  }
+
+  /** The phone's Read and Write. */
+  function toggleWriting(): void {
+    if (busy) return;
+    selection?.close();
+    panel.close();
+    writing = !writing;
+    barOpen = writing;
+    if (!writing) closeStrip();
+    refresh();
+  }
+
+  function nextPage(): void {
+    if (session.index + 1 === session.pages.length) session.addPage();
+    else void showPage(session.index + 1);
+  }
+
+  function lengthen(): void {
+    const { page } = session;
+    session.setPage('height', Math.min(LONGEST_PAGE, page.height + Math.round((phone ? PHONE_PAGE : SURFACE_PAGE).height / 2)));
+  }
+
+  async function offerPage(): Promise<void> {
+    if (await choose('This is the last page', [{ label: 'New page', value: true, node: Plus }])) act(() => session.addPage())();
+  }
+
+  async function offerPaste(at: { x: number; y: number }): Promise<void> {
+    if (await choose('Paste', [{ label: 'Paste here', value: true }])) paste(at);
+  }
+
+  function paste(at?: { x: number; y: number }): void {
+    const x0 = Math.min(...clip.map((d) => d.bounds.x0)), y0 = Math.min(...clip.map((d) => d.bounds.y0));
+    const { scale, x, y } = view.place;
+    const to = at ?? { x: Math.max(0, -x / scale) + 80, y: Math.max(0, -y / scale) + 80 };
+    select(session.paste(clip, to.x - x0, to.y - y0));
+    refresh();
+  }
+
+  async function recent(): Promise<void> {
+    const notes = (await app.store.items()).filter((i) => i.kind !== 'folder' && !i.trashedAt && i.id !== item)
+      .sort((a, b) => Number(b.favourite) - Number(a.favourite) || b.changedAt - a.changedAt).slice(0, 12);
+    if (notes.length === 0) { say('There are no other notes yet.'); return; }
+    const to = await choose<Id>('Recent notes', notes.map((i) => ({ label: i.favourite ? `${i.title} (favourite)` : i.title, value: i.id })));
+    if (to && !busy) app.go(`item/${to}`);
+  }
+
+  function scrub(): void {
+    if (session.pages.length < 2) { say('This note has one page.'); return; }
+    panel.toggle(anchor(tools.count), 'Go to page', () => {
+      const text = (n: number) => `Page ${n} of ${session.pages.length}`;
+      const where = h('output', {}, text(session.index + 1));
+      const range = h('input', {
+        type: 'range', min: '1', max: String(session.pages.length), value: String(session.index + 1), 'aria-label': 'Page',
+        oninput: () => { where.textContent = text(range.valueAsNumber); if (!busy) void showPage(range.valueAsNumber - 1); },
+      });
+      return [h('div', { class: 'scrubber' }, where, range)];
+    });
+  }
+
+  function openPages(): void {
+    if (pages) return;
+    panel.close();
+    pages = pagesView(app, session, parent, (index) => {
+      pages?.stop();
+      pages?.el.remove();
+      pages = null;
+      bar.el.inert = desk.inert = false;
+      if (index !== session.index) void showPage(index);
+    }, () => void step('undo'));
+    el.append(pages.el);
+    bar.el.inert = desk.inert = true;
+    pages.draw();
+  }
+
+  function openStrip(): void {
+    if (strip) return;
+    writing = true;
+    strip = new Strip(view, ink, brushOf(slots[pen]), () => void step('undo'), () => void step('redo'), moved, closeStrip);
+    stage.append(strip.marker);
+    desk.append(strip.el);
+    const { page } = session;
+    void session.ink(page).then((list) => { if (session.page === page) strip?.show(page, list); refresh(); });
+  }
+  function closeStrip(): void {
+    strip?.stop();
+    strip = null;
+  }
+
+  async function rename(): Promise<void> {
+    const next = await askName('Rename', title, 'Rename');
+    if (next === null || next === title) return;
+    title = next;
+    app.saver.save(itemOps(item, { title }));
+    refresh();
+  }
+
+  async function moveBar(): Promise<void> {
+    const to = await choose<Edge>('Move toolbar to', [
+      { label: 'Left', value: 'left' }, { label: 'Right', value: 'right' }, { label: 'Top', value: 'top' }, { label: 'Bottom', value: 'bottom' },
+    ]);
+    if (!to) return;
+    edge = to;
+    remember('edge', edge);
+    refresh();
+  }
+
+  async function more(): Promise<void> {
+    panel.close();
+    const options: { label: string; value: () => void; node?: IconNode }[] = [
+      ...bar.folded.filter((i) => !(i.el as HTMLButtonElement).disabled).map((i) => ({ label: i.name, value: i.run })),
+      ...(clip.length > 0 ? [{ label: 'Paste ink', value: () => paste() }] : []),
+      { label: 'New page', value: () => session.addPage() },
+      { label: 'Go to page', value: scrub },
+      ...(phone ? [{ label: strip ? 'Close writing strip' : 'Writing strip', value: strip ? closeStrip : openStrip }] : []),
+      { label: 'Make page longer', value: lengthen },
+      { label: 'Recent notes', value: () => void recent() },
+      { label: 'Rename', value: () => void rename() },
+      { label: 'Move toolbar', value: () => void moveBar() },
+      { label: 'Hide toolbar', value: () => { closeStrip(); barOpen = false; if (!phone) remember('bar', false); refresh(); } },
+    ];
+    const run = await choose('More', options);
+    if (run) act(run)();
+  }
+
+  const tools = {
+    close: iconButton(X, 'Close', act(() => app.go(parent ? `folder/${parent}` : ''))),
+    write: iconButton(SquarePen, 'Write', toggleWriting),
+    a: iconButton(TOOL_ICONS.fineliner, 'Pen A', () => tapPen('a')),
+    b: iconButton(TOOL_ICONS.ballpoint, 'Pen B', () => tapPen('b')),
+    eraser: iconButton(Eraser, 'Eraser', tapEraser),
+    lasso: iconButton(Lasso, 'Lasso', () => { if (!busy) { panel.close(); useMode('lasso'); } }),
+    undo: iconButton(Undo2, 'Undo', () => void step('undo')),
+    redo: iconButton(Redo2, 'Redo', () => void step('redo')),
+    back: iconButton(ChevronLeft, 'Previous page', act(() => void showPage(session.index - 1))),
+    count: h('button', { type: 'button', class: 'icon count', onclick: act(openPages) }),
+    forward: iconButton(ChevronRight, 'Next page', act(nextPage)),
+    sheet: iconButton(Layers, 'Layers and paper', () => { if (!busy) panel.toggle(anchor(tools.sheet), 'Layers and paper', () => sheetPanel(session)); }),
+    more: iconButton(Ellipsis, 'More', () => { if (!busy) void more(); }),
+  };
+  const entry = (b: HTMLElement, name: string, fold?: number): ToolItem => ({ el: b, name, run: () => b.click(), ...(fold === undefined ? {} : { fold }) });
+  const bar = new Toolbar([
+    entry(tools.close, 'Close'),
+    ...(phone ? [entry(tools.write, 'Write')] : []),
+    entry(tools.a, 'Pen A'), entry(tools.b, 'Pen B'), entry(tools.eraser, 'Eraser'), entry(tools.lasso, 'Lasso', 9), entry(tools.undo, 'Undo'),
+    entry(tools.redo, 'Redo', 5), entry(tools.back, 'Previous page', 1), entry(tools.count, 'Pages', 4),
+    entry(tools.forward, 'Next page', 2), entry(tools.sheet, 'Layers and paper', 3), entry(tools.more, 'More'),
+  ]);
+  // Closed, the bar leaves this. On the phone it is the pen button, which goes straight to writing.
+  const opener = h('button', { type: 'button', class: 'icon opener', onclick: () => {
+    if (phone && !writing) { toggleWriting(); return; }
+    barOpen = true;
+    if (!phone) remember('bar', true);
+    refresh();
+  } });
+
+  /** A panel opens from its own button, or from whatever stands in for it. */
+  const anchor = (b: HTMLElement) => [b, tools.more].find((x) => x.offsetParent) ?? opener;
+
+  const press = (b: HTMLElement, on: boolean) => b.setAttribute('aria-pressed', String(on));
+  const label = (b: HTMLElement, name: string) => { b.title = name; b.setAttribute('aria-label', name); };
+
+  function refresh(): void {
+    const options: InkOptions = {
+      mode: mode === 'eraser' ? (eraser === 'circle' ? 'lasso' : 'erase') : mode === 'lasso' ? 'lasso' : 'draw',
+      fingerDraws: phone, reading: !writing,
+    };
+    for (const s of [surface, strip]) {
+      s?.setOptions(options);
+      s?.setBrush(brushOf(slots[pen]));
+    }
+    for (const [i, name] of (['a', 'b'] as const).entries()) {
+      const slot = slots[i as 0 | 1], b = tools[name];
+      press(b, writing && mode === name);
+      if (b.dataset['tool'] !== slot.tool) { b.replaceChildren(icon(TOOL_ICONS[slot.tool])); b.dataset['tool'] = slot.tool; }
+      label(b, `Pen ${name.toUpperCase()}: ${slotName(slot)}`);
+    }
+    press(tools.write, writing);
+    label(tools.write, writing ? 'Stop writing' : 'Write');
+    press(tools.eraser, writing && mode === 'eraser');
+    press(tools.lasso, writing && mode === 'lasso');
+    tools.undo.disabled = !session.canUndo;
+    tools.redo.disabled = !session.canRedo;
+    tools.back.disabled = session.index === 0;
+    tools.count.textContent = `${session.index + 1}/${session.pages.length}`;
+    tools.count.setAttribute('aria-label', `Page ${session.index + 1} of ${session.pages.length}. Show all pages`);
+    const atEnd = session.index === session.pages.length - 1;
+    if (tools.forward.title !== (atEnd ? 'New page' : 'Next page')) {
+      tools.forward.replaceChildren(icon(atEnd ? Plus : ChevronRight));
+      label(tools.forward, atEnd ? 'New page' : 'Next page');
+    }
+    label(tools.close, `Close ${title}`);
+    el.dataset['edge'] = edge;
+    bar.el.hidden = !barOpen;
+    opener.hidden = barOpen;
+    opener.replaceChildren(icon(phone && !writing ? SquarePen : Menu));
+    label(opener, phone && !writing ? 'Write' : 'Show toolbar');
+    panel.redraw();
+    if (shown) moved();
+  }
+
+  el.append(bar.el, desk, opener);
+  refresh();
+  observer.observe(stage);
+
+  return {
+    el,
+    async start() { await showPage(session.index); void document.fonts.ready.then(() => { if (shown && !busy) view.redraw(); }); },
+    stop() {
+      selection?.close();
+      closeStrip();
+      pages?.stop();
+      panel.close();
+      observer.disconnect();
+      surface.stop();
+      view.stop();
+      bar.stop();
+      clearTimeout(noteTimer);
+    },
+  };
 }

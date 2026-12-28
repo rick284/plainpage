@@ -1,5 +1,5 @@
-import type { InkOptions } from '../src/ink/InkSurface';
-import { WebInkSurface } from '../src/ink/WebInkSurface';
+import type { InkOptions } from './ink/InkSurface';
+import { WebInkSurface } from './ink/WebInkSurface';
 import { encodePoints } from '../src/model/codec';
 import { ulid } from '../src/model/id';
 import type { InkPoint, InputKind } from '../src/model/types';

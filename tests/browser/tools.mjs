@@ -1,0 +1,414 @@
+// Pens, papers, layers, lasso, pages, zoom and the phone's modes. Simulated input only: it cannot pass a hardware gate.
+// Run after `npm run build`. Needs Playwright available to Node.
+import assert from 'node:assert/strict';
+import { encodePoints } from '../../src/model/codec.ts';
+import { ulid } from '../../src/model/id.ts';
+import {
+  check, context, count, dark, draw, fingers, finish, launch, onDisk, page, pen, PHONE, settled, shot, tap, tapPen, penAway, url, usePen,
+} from './harness.mjs';
+
+/** How many pixels of the page differ from plain paper, inside a box on screen. */
+const inked = (x, y, w, h) => page.evaluate(([x, y, w, h]) => {
+  const c = document.querySelector('.paper'), box = c.getBoundingClientRect(), k = devicePixelRatio;
+  const d = c.getContext('2d').getImageData((x - box.left) * k, (y - box.top) * k, w * k, h * k).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 246) + Math.abs(d[i + 1] - 243) + Math.abs(d[i + 2] - 234) > 12) n++;
+  return n;
+}, [x, y, w, h]);
+async function drag(points, hold = 0) {
+  await pen('mousePressed', ...points[0]);
+  for (let i = 1; i < points.length; i++) {
+    const [x0, y0] = points[i - 1], [x1, y1] = points[i];
+    for (let k = 1; k <= 6; k++) await pen('mouseMoved', x0 + ((x1 - x0) * k) / 6, y0 + ((y1 - y0) * k) / 6);
+  }
+  if (hold) await page.waitForTimeout(hold);
+  await pen('mouseReleased', ...points.at(-1), 0);
+}
+const loop = (x, y, w, h) => drag([[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y + 4]]);
+const more = async (name) => { await tap('More'); await tap(name); };
+const middle = async (selector) => { const b = await page.locator(selector).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+async function newNote(kind = 'Notebook') {
+  await page.goto(url);
+  await tap('New');
+  await tap(kind);
+  if (kind === 'Notebook') await page.getByRole('textbox', { name: 'Name' }).press('Enter');
+  await page.waitForSelector('.document');
+  await settled();
+}
+
+await launch();
+await check('all nine pens draw, and a pen keeps its tool, thickness and colour', async () => {
+  await newNote();
+  await usePen('A');
+  const names = ['Fineliner', 'Ballpoint', 'Marker', 'Pencil', 'Mechanical pencil', 'Brush', 'Calligraphy', 'Highlighter', 'Shader'];
+  for (const [i, name] of names.entries()) {
+    await tapPen('A');
+    await tap(name);
+    if (name === 'Brush') await tap('Blue');
+    if (name === 'Highlighter') await tap('Yellow');
+    const y = 60 + i * 90;
+    assert.equal(await inked(600, y - 25, 420, 60), 0, name);
+    await draw(620, y, 380);
+    assert.equal(await page.locator('.panel').count(), 0);
+    assert.ok(await inked(600, y - 25, 420, 60) > 800, name);
+  }
+  await shot('pens');
+  await tapPen('A');
+  await tap('Thick');
+  await tap('Red');
+  await shot('pen-panel');
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await page.getByRole('button', { name: 'Pen A: Shader, thick, red' }).waitFor();
+  await page.getByRole('button', { name: 'Pen B: Ballpoint, medium, black' }).waitFor();
+  assert.equal((await onDisk()).shown, 9);
+});
+
+await check('highlighter goes under ink, and one stroke crossing itself does not darken', async () => {
+  await newNote();
+  await usePen('B');
+  await drag([[300, 300], [700, 300]]);
+  const before = await dark();
+  await usePen('A');
+  await tapPen('A');
+  await tap('Highlighter');
+  await tap('Yellow');
+  await drag([[300, 300], [700, 300], [700, 340], [500, 340], [500, 260]]);
+  const at = (x, y) => page.evaluate(([x, y]) => {
+    const c = document.querySelector('.paper'), b = c.getBoundingClientRect();
+    return [...c.getContext('2d').getImageData((x - b.left) * devicePixelRatio, (y - b.top) * devicePixelRatio, 1, 1).data].slice(0, 3);
+  }, [x, y]);
+  assert.deepEqual(await at(500, 310), await at(420, 310));
+  assert.ok(await dark() >= before * 0.99);
+});
+
+await check('holding still turns a rough circle into a neat one, and a quick one is left alone', async () => {
+  await newNote();
+  await usePen('B');
+  const rough = Array.from({ length: 14 }, (_, i) => [600 + 130 * Math.cos(i / 2.05) + 6 * Math.sin(i * 2), 300 + 130 * Math.sin(i / 2.05)]);
+  await drag(rough);
+  await tap('Undo');
+  assert.equal(await inked(400, 100, 400, 400), 0);
+  await drag(rough, 650);
+  await settled();
+  // Every inked spot is the same distance from the middle.
+  const spread = await page.evaluate(() => {
+    const c = document.querySelector('.paper'), d = c.getContext('2d').getImageData(0, 0, c.width, 1100).data, on = [];
+    for (let i = 0; i < d.length; i += 4) if (d[i] < 100) on.push([(i / 4) % c.width, Math.floor(i / 4 / c.width)]);
+    const mx = (Math.min(...on.map((p) => p[0])) + Math.max(...on.map((p) => p[0]))) / 2, my = (Math.min(...on.map((p) => p[1])) + Math.max(...on.map((p) => p[1]))) / 2;
+    const r = on.map(([x, y]) => Math.hypot(x - mx, y - my));
+    return Math.max(...r) - Math.min(...r);
+  });
+  assert.ok(spread < 16, String(spread));
+});
+
+await check('papers, layers and a longer page', async () => {
+  await newNote();
+  for (const name of ['Ruled, narrow', 'Ruled, wide', 'Grid', 'Dotted', 'Checklist', 'Day plan', 'Meeting']) {
+    await tap('Layers and paper');
+    await tap(name);
+    assert.ok(await inked(200, 100, 900, 700) > 400, name);
+    await tap('Layers and paper');
+  }
+  await shot('paper-meeting');
+  await tap('Layers and paper');
+  await tap('Plain');
+  await tap('Layers and paper');
+  await usePen('B');
+  await draw(300, 200);
+  await tap('Layers and paper');
+  await tap('Add layer');
+  await tap('Layers and paper');
+  await draw(300, 400);
+  await tap('Layers and paper');
+  await tap('Hide Ink');
+  assert.equal(await inked(280, 150, 200, 100), 0);
+  assert.ok(await inked(280, 350, 200, 100) > 100);
+  assert.ok(await page.getByRole('button', { name: 'Hide Layer 2' }).isDisabled());
+  await shot('layers');
+  await tap('Layers and paper');
+  // Hidden ink cannot be rubbed out.
+  await tap('Eraser');
+  await drag([[340, 150], [340, 450]]);
+  assert.equal((await onDisk()).shown >= 2, true);
+  await tap('Undo');
+  await tap('Layers and paper');
+  await tap('Show Ink');
+  await tap('Delete Layer 2 and its ink');
+  assert.ok(await inked(280, 150, 200, 100) > 100);
+  assert.equal(await inked(280, 350, 200, 100), 0);
+  await tap('Layers and paper');
+  await tap('Undo');
+  assert.ok(await inked(280, 350, 200, 100) > 100);
+  await more('Make page longer');
+  await penAway();
+  await fingers([[700, 800, 700, 100]]);
+  await fingers([[700, 800, 700, 100]]);
+  await fingers([[700, 800, 700, 100]]);
+  await page.getByRole('button', { name: 'Make page longer' }).waitFor();
+  await usePen('B');
+  const before = (await onDisk()).shown;
+  await draw(300, 700);
+  await settled();
+  assert.equal((await onDisk()).shown, before + 1);
+});
+
+await check('lasso: move, resize, turn, colour, duplicate, cut, paste and move to page', async () => {
+  await newNote();
+  await usePen('B');
+  await draw(300, 300);
+  await draw(300, 340);
+  await draw(800, 300);
+  await tap('Lasso');
+  await loop(270, 250, 170, 130);
+  await page.waitForSelector('.selection');
+  await shot('lasso');
+  await drag([await middle('.selection'), [500, 600]]);
+  assert.equal(await inked(270, 270, 170, 100), 0);
+  const small = await inked(400, 540, 200, 120);
+  assert.ok(small > 200);
+  const [x, y] = await middle('.handle.se');
+  await drag([[x, y], [x + 100, y + 50]]);
+  assert.ok(await inked(400, 500, 400, 250) > small * 2);
+  const box = () => page.locator('.selection').boundingBox();
+  const wide = await box();
+  assert.ok(wide.width > wide.height);
+  const [tx, ty] = await middle('.handle.turn');
+  await drag([[tx, ty], [wide.x + wide.width + 60, wide.y], [wide.x + wide.width + 60, wide.y + wide.height / 2]]);
+  const tall = await box();
+  assert.ok(tall.height > tall.width);
+  await tap('Colour');
+  await tap('Red');
+  await settled();
+  const made = (await onDisk()).shown;
+  await tap('Duplicate');
+  await settled();
+  assert.equal((await onDisk()).shown, made + 2);
+  await tap('Cut');
+  assert.equal(await page.locator('.selection').count(), 0);
+  await tap('New page');
+  await more('Paste ink');
+  await page.waitForSelector('.selection');
+  assert.ok(await inked(60, 20, 500, 700) > 200);
+  await tap('Move to page');
+  await tap('Page 1');
+  await settled();
+  assert.equal(await inked(60, 20, 1200, 800), 0);
+  assert.equal((await onDisk()).shown, made + 2);
+  // Back through every step to the first three lines.
+  for (let i = 0; i < 9; i++) await tap('Undo');
+  assert.equal(await count(), '1/1');
+  await settled();
+  assert.equal((await onDisk()).shown - made, 0);
+  assert.ok(await inked(270, 270, 170, 100) > 200);
+  // Copy as image.
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await loop(270, 250, 170, 130);
+  await tap('Copy as image');
+  await page.getByText('Copied as an image.').waitFor();
+  assert.deepEqual(await page.evaluate(async () => (await navigator.clipboard.read())[0].types), ['image/png']);
+  // Rub out by circling.
+  await tap('Eraser');
+  await tap('Eraser');
+  await tap('What I circle');
+  await loop(270, 250, 170, 130);
+  assert.equal(await inked(270, 270, 170, 100), 0);
+  assert.ok(await inked(780, 260, 170, 80) > 100);
+});
+
+await check('pages: reorder by dragging and by button, duplicate, move out, delete with undo', async () => {
+  await newNote();
+  await usePen('B');
+  for (let i = 0; i < 4; i++) {
+    if (i) await tap('New page');
+    for (let k = 0; k <= i; k++) await draw(300 + k * 150, 300);
+  }
+  await page.getByRole('button', { name: /Show all pages/ }).click();
+  const ids = () => page.locator('.thumb').evaluateAll((all) => all.map((t) => t.dataset.id));
+  await page.waitForFunction(() => document.querySelectorAll('.thumb canvas').length === 4);
+  await shot('pages');
+  const [a, b, c, d] = await ids();
+  const at = async (i) => { const box = await page.locator('.thumb').nth(i).boundingBox(); return [box.x + box.width / 2, box.y + 60, box]; };
+  const [x, y] = await at(0), [, , box] = await at(2);
+  await drag([[x, y], [box.x + box.width - 8, y]]);
+  assert.deepEqual(await ids(), [b, c, a, d]);
+  await tap('Select');
+  await tap('Page 4');
+  await tap('Earlier');
+  assert.deepEqual(await ids(), [b, c, d, a]);
+  await tap('Duplicate');
+  await page.waitForFunction(() => document.querySelectorAll('.thumb').length === 5);
+  await tap('Select');
+  await tap('Page 1');
+  await tap('Page 2');
+  await tap('Delete');
+  assert.deepEqual((await ids()).length, 3);
+  await page.locator('.pages').getByRole('button', { name: 'Undo' }).click();
+  assert.deepEqual((await ids()).slice(0, 3), [b, c, d]);
+  await tap('Select');
+  await tap('Page 1');
+  await tap('Move');
+  await page.getByRole('dialog').getByRole('button').first().click();
+  await page.waitForFunction(() => document.querySelectorAll('.thumb').length === 4);
+  await settled();
+  await page.reload();
+  await page.waitForSelector('.document');
+  await page.getByRole('button', { name: /Show all pages/ }).click();
+  assert.deepEqual((await ids()).slice(0, 2), [c, d]);
+  assert.equal((await ids()).at(-1), a);
+});
+
+await check('fingers: pinch, reset, swipe, drawer, and nothing is ever marked', async () => {
+  await newNote();
+  await newNote();
+  await usePen('B');
+  await draw(300, 300);
+  await settled();
+  const before = (await onDisk()).everMade;
+  await penAway();
+  await fingers([[600, 400, 450, 400], [700, 400, 850, 400]]);
+  await page.locator('.zoom').waitFor();
+  const zoom = Number.parseInt(await page.locator('.zoom').textContent(), 10);
+  assert.ok(zoom > 200 && zoom <= 500, String(zoom));
+  await shot('zoomed');
+  await page.locator('.zoom').click();
+  assert.ok(await page.locator('.zoom').isHidden());
+  await fingers([[800, 400, 500, 405]]);
+  await page.getByText('This is the last page').waitFor();
+  await page.getByRole('dialog').getByRole('button', { name: 'New page' }).click();
+  await page.waitForFunction(() => document.querySelector('.count').textContent === '2/2');
+  await fingers([[500, 400, 800, 405]]);
+  await page.waitForFunction(() => document.querySelector('.count').textContent === '1/2');
+  await fingers([[600, 50, 600, 200], [700, 50, 700, 200]]);
+  await page.getByText('Recent notes').waitFor();
+  await page.keyboard.press('Escape');
+  await fingers([[600, 860, 600, 700]]);
+  await page.getByRole('slider', { name: 'Page' }).fill('2');
+  await page.waitForFunction(() => document.querySelector('.count').textContent === '2/2');
+  await page.keyboard.press('Escape');
+  assert.equal((await onDisk()).everMade, before);
+  for (const edge of ['Right', 'Top', 'Bottom', 'Left']) {
+    await more('Move toolbar');
+    await tap(edge);
+    const bar = await page.locator('.tools').boundingBox();
+    assert.ok(bar.x >= 0 && bar.y >= 0 && bar.x + bar.width <= 1368 && bar.y + bar.height <= 912);
+  }
+  await more('Hide toolbar');
+  await page.locator('.tools').waitFor({ state: 'hidden' });
+  await tap('Show toolbar');
+});
+
+await check('a page of 2,000 strokes: pen delay and page turns', async () => {
+  const item = ulid(), blank = ulid(), full = ulid(), layer = { id: ulid(), name: 'Ink', visible: true };
+  const base = { item, width: 1620, height: 2160, paper: 'ruled-wide', layers: [layer] };
+  const tools = [['ballpoint', 4], ['fineliner', 3], ['pencil', 5], ['highlighter', 36]];
+  const ops = [
+    ...Object.entries({ kind: 'notebook', parent: null, title: 'Heavy' }).map(([field, value]) => ({ t: 'item.set', id: item, field, value })),
+    { t: 'page.put', p: { ...base, id: blank, order: 'V' } }, { t: 'page.put', p: { ...base, id: full, order: 'W' } },
+    ...Array.from({ length: 2000 }, (_, i) => {
+      const [tool, size] = tools[i % 20 === 0 ? 3 : i % 3], x = 40 + (i % 25) * 62, y = 60 + Math.floor(i / 25) * 26;
+      const points = Array.from({ length: 24 }, (_, k) => ({ x: x + k * 2.2, y: y + 9 * Math.sin(k / 1.6 + i), pressure: 0.3 + 0.4 * Math.abs(Math.sin(k / 5)), tiltX: 0, tiltY: 0, t: k * 6 }));
+      return { t: 'stroke.add', s: { id: ulid(), page: full, layer: layer.id, tool, color: '#1F1E1C', size, brushVersion: 2, seed: 0, input: 'pen', points: [...encodePoints(points)] } };
+    }),
+  ].map((op) => ({ opId: ulid(), op }));
+  await page.goto(url);
+  await page.waitForSelector('.files');
+  await page.evaluate(async (entries) => {
+    for (const { op } of entries) if (op.s) op.s.points = Uint8Array.from(op.s.points);
+    const db = await new Promise((r) => { const q = indexedDB.open('plainpage'); q.onsuccess = () => r(q.result); });
+    await new Promise((r) => { const tx = db.transaction('journal', 'readwrite'); tx.objectStore('journal').add(entries); tx.oncomplete = r; });
+    db.close();
+  }, ops);
+  await page.goto(`${url}/#/item/${item}`);
+  await page.reload();
+  await page.waitForSelector('.document');
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => {
+    window.took = { move: [], up: [] };
+    // From the event being made to the end of the frame that shows it.
+    for (const [type, key] of [['pointermove', 'move'], ['pointerup', 'up']]) {
+      addEventListener(type, (e) => requestAnimationFrame(() => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => window.took[key].push(performance.now() - e.timeStamp);
+        channel.port2.postMessage(0);
+      }));
+    }
+  });
+  const measure = async () => {
+    await page.evaluate(() => { window.took.move.length = window.took.up.length = 0; });
+    for (let i = 0; i < 30; i++) await draw(150 + (i % 6) * 160, 120 + Math.floor(i / 6) * 120, 110);
+    return page.evaluate(() => Object.fromEntries(Object.entries(window.took).map(([k, v]) => { v.sort((a, b) => a - b); return [k, [v[v.length >> 1], v[Math.floor(v.length * 0.95)]]]; })));
+  };
+  await usePen('B');
+  const light = await measure();
+  const turn = () => page.evaluate(() => new Promise((r) => {
+    const from = document.querySelector('.count').textContent, start = performance.now();
+    document.querySelector('.tools [title="Next page"], .tools [title="Previous page"]:not(:disabled)').click();
+    const look = () => (document.querySelector('.count').textContent === from ? setTimeout(look, 0) : requestAnimationFrame(() => r(performance.now() - start)));
+    look();
+  }));
+  const turns = [await turn()];
+  const heavy = await measure();
+  await shot('heavy');
+  const scroll = await page.evaluate(() => { window.took.move.length = 0; }).then(penAway).then(() => fingers([[600, 800, 600, 100]], 20))
+    .then(() => page.evaluate(() => Math.max(...window.took.move)));
+  for (let i = 0; i < 6; i++) { await page.waitForTimeout(500); turns.push(await turn()); }
+  const show = (n) => n.toFixed(1);
+  console.log(`    ms, middle/95th: moving ${light.move.map(show).join('/')} empty, ${heavy.move.map(show).join('/')} full; lifting ${light.up.map(show).join('/')} empty, ${heavy.up.map(show).join('/')} full`);
+  console.log(`    ms: page turns ${turns.map(show).join(', ')}; slowest scroll step ${show(scroll)}`);
+  assert.ok(heavy.move[1] - light.move[1] <= 10 && heavy.up[1] - light.up[1] <= 10, 'pen delay');
+  assert.ok(Math.max(...turns) < 100, 'page turn');
+});
+await context.close();
+
+await check('phone: opens to read, writes on request, and the writing strip lands small on the page', async () => {
+  await launch(PHONE);
+  await newNote('Quick sheet');
+  assert.ok(await page.getByRole('button', { name: 'Stop writing' }).isVisible());
+  await fingers([[60, 120, 300, 160]]);
+  await settled();
+  const before = (await onDisk()).shown;
+  await page.reload();
+  await tap('Write', { timeout: 100 }).then(() => tap('Stop writing'));
+  await settled();
+  assert.ok(await page.locator('.tools').isHidden());
+  await fingers([[60, 300, 300, 340]], 3);
+  await page.keyboard.press('Escape');
+  await fingers([[60, 300, 70, 200]]);
+  await settled();
+  assert.equal((await onDisk()).shown, before);
+  await fingers([[200, 300, 200, 300]], 0);
+  assert.ok(await page.locator('.tools').isVisible());
+  await shot('phone-read');
+  await tap('Write');
+  await more('Writing strip');
+  await page.waitForSelector('.strip');
+  for (const edge of ['Left', 'Bottom']) {
+    await more('Move toolbar');
+    await tap(edge);
+    await settled();
+    const box = await page.locator('.strip').boundingBox();
+    assert.ok(box.y > 500 && box.width > 350 && box.height === 209, edge);
+  }
+  await page.waitForTimeout(200);
+  const strip = await page.locator('.strip-page').boundingBox(), marker = await page.locator('.marker').boundingBox();
+  assert.ok(Math.abs(strip.width / marker.width - 3) < 0.05);
+  const y = strip.y + strip.height / 2;
+  await fingers([[80, y, 160, y + 20]]);
+  await fingers([[200, y, 370, y - 20]]);
+  await settled();
+  assert.equal((await onDisk()).shown, before + 2);
+  assert.ok(await inked(marker.x, marker.y, marker.width, marker.height) > 50);
+  await shot('phone-strip');
+  await page.waitForTimeout(900);
+  assert.ok((await page.locator('.marker').boundingBox()).x > marker.x + 20, 'the strip moves on');
+  await tap('Next line');
+  assert.ok((await page.locator('.marker').boundingBox()).y > marker.y + 20);
+  await tap('Close writing strip');
+  await usePen('A');
+  await tapPen('A');
+  assert.deepEqual((await page.locator('.panel .choices button').allTextContents()).slice(0, 2), ['Fineliner', 'Highlighter']);
+  await shot('phone-panel');
+  await context.close();
+});
+finish('tool');

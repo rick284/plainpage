@@ -1,4 +1,4 @@
-import { button, h } from './dom';
+import { button, h, swatch } from './dom';
 
 function show<T>(title: string, body: HTMLElement[], actions: (close: (value: T | null) => void) => HTMLElement[]): Promise<T | null> {
   return new Promise((resolve) => {
@@ -25,11 +25,12 @@ export async function askName(title: string, start: string, action: string): Pro
   return answer;
 }
 
-export function choose<T>(title: string, options: { label: string; value: T; node?: Parameters<typeof button>[2] }[]): Promise<T | null> {
+export function choose<T>(title: string, options: { label: string; value: T; node?: Parameters<typeof button>[2]; swatch?: string }[]): Promise<T | null> {
   return show<T>(title, [], (close) => [
     ...options.map((o) => {
       const b = button(o.label, () => close(o.value), o.node);
       b.classList.add('row');
+      if (o.swatch) b.prepend(swatch(o.swatch));
       return b;
     }),
     button('Cancel', () => close(null)),

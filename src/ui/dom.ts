@@ -25,3 +25,10 @@ export function iconButton(node: IconNode, name: string, onclick: () => void): H
 export function button(name: string, onclick: () => void, node?: IconNode): HTMLButtonElement {
   return h('button', { type: 'button', onclick }, node && icon(node), name);
 }
+
+/** A small square of ink colour. */
+export function swatch(color: string): HTMLElement {
+  const el = h('span', { class: 'swatch' });
+  el.style.background = color;
+  return el;
+}
