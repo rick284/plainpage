@@ -29,3 +29,13 @@ Newest last. Only choices that add to or differ from BUILD-SPEC.md.
 
 **Not confirmed**
 - Personal mode. Google's help page could not be opened while building, so the exact button names are unknown. Forum posts describe the mode as the spec does. The day 8 check decides.
+
+## Agreed for the start of Phase 1, 28 December 2026
+
+Approved by the owner. **Do these first in Phase 1**: update BUILD-SPEC section 9.1 (and the clash table in 9.4), then build the model from it.
+
+1. **Add an `asset.put` operation.** Without one, a file's name, type and origin would never reach the other device.
+2. **Add `crop?: Rect` to `Placed`.** Section 10.6 promises cropping, but there was nowhere to store it.
+3. **Save each page setting separately**, as `item.set` does, instead of replacing the whole page with `page.put`. Otherwise rotating a background on one device while adding a layer on the other loses one change, and could leave ink on a layer that no longer exists.
+
+Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) into a notebook in the new database, leave the old database in place, and test that every stroke arrives.
