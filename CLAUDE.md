@@ -20,11 +20,14 @@ Choices that add to or differ from it are in `docs/DECISIONS.md`. Gate results a
 
 - `npm test`: unit tests
 - `npm run build`: type check and build to `dist/`
-- `npm run check:browser`: drives the built ink page with simulated input. Build first. Needs Playwright.
+- `npm run check:browser`: drives the built app and ink test page with simulated input. Build first. Needs Playwright.
 - `npm run dev`: local page, without the service worker or the sign-in functions
 
 ## Where things are
 
-- `spike/`: the Phase 0 test pages. Vite's root. To be replaced by the app in Phase 1.
-- `src/ink`, `src/model`, `src/store`, `src/google`: code meant to be kept
+- `src/main.ts`: starts the app and switches screens. Screens are in `src/ui`.
+- `src/model`: types, point encoding, and `reduce.ts`, which turns operations into records in any order
+- `src/store/idb.ts`: saving. Changes go to the journal first, then are filed into the tables.
+- `src/ink`: pen input, brushes, eraser, page drawing
+- `spike/`, `ink.html`, `google.html`: the Phase 0 test pages, kept until their checks are done
 - `netlify/lib/auth.ts`: all sign-in logic. The files in `netlify/functions` only connect it to Netlify.

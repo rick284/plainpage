@@ -13,6 +13,7 @@ How to read it:
 
 ## 0. Changes
 
+- **28 Dec 2026, C:** data model completed before Phase 1 (section 9.1, 9.4). `asset.put` added so file details reach the other device; `crop` added to `Placed`; page settings saved one at a time with `page.set`; `input` added to `Stroke`; `seen` added to `page.remove`. Reasons are in `DECISIONS.md`.
 - **28 Dec 2026, B:** attachments, photos, web pages, slides and sheets added; draw on all of them (section 10.6). Affects the data model in Phase 1 and the work in Phase 6. Phase 0 is unchanged.
 - **28 Dec 2026, A:** phone is finger-first; the Surface pen decides the stack (section 5).
 
@@ -306,14 +307,15 @@ interface Page { id: Id; item: Id; order: string; width: number; height: number;
 
 interface Placed { id: Id; page: Id; layer: Id; order: string;   // sits on a page, under ink
   kind: 'image' | 'card'; file?: string; url?: string; title: string;
-  x: number; y: number; w: number; h: number; angle: number; }
+  x: number; y: number; w: number; h: number; angle: number; crop?: Rect; }
 
 interface Asset { sha256: string; mime: string; name: string; bytes: number;
   origin: { kind: 'drive'|'device'|'camera'|'web'; ref?: string; fetchedAt: number };
   derivedFrom?: string; }                       // e.g. the PDF made from a .docx
 
 interface Stroke { id: Id; page: Id; layer: Id; tool: Tool; color: string; size: number;
-  brushVersion: number; seed: number; anchor?: { block: Id; dx: number; dy: number };
+  brushVersion: number; seed: number; input: 'pen'|'touch'|'mouse';  // finger width comes from speed
+  anchor?: { block: Id; dx: number; dy: number };
   points: Uint8Array; }                         // raw input, never computed widths
 
 interface Block { id: Id; page: Id; order: string; style: BlockStyle; runs: Run[]; }
@@ -323,7 +325,10 @@ type Op =
   | { t:'stroke.replace'; remove: Id[]; add: Stroke[] }   // erase, move, recolour
   | { t:'block.put'; b: Block }  | { t:'block.remove'; id: Id }
   | { t:'placed.put'; o: Placed }  | { t:'placed.remove'; id: Id }
-  | { t:'page.put'; p: Page }    | { t:'page.remove'; id: Id }
+  | { t:'asset.put'; a: Asset }
+  | { t:'page.put'; p: Page }                             // makes a page; changes use page.set
+  | { t:'page.set'; id: Id; field: string; value: unknown }
+  | { t:'page.remove'; id: Id; seen: Record<Id, number> } // newest clock seen from each device
   | { t:'item.set'; id: Id; field: string; value: unknown };
 
 interface Envelope { v: 1; opId: Id; clock: Clock; op: Op; }
@@ -366,9 +371,10 @@ Plainpage/
 | One deletes a stroke, the other leaves it | Deleted |
 | Both replace the same stroke | Highest clock wins; the other replacement is removed |
 | Both edit the same text block | Highest clock shows; the other is kept beneath as a conflict copy |
-| Page deleted here, written on there | Page is restored with the new ink |
+| Page deleted here, written on there | Page is restored with the new ink. Ink counts as new when its clock is above `seen` for its device |
 | Title, tags, order | Highest clock wins |
 | Both move or resize the same picture or card | Highest clock wins |
+| Each changes a different setting of one page | Keep both |
 
 **[TEST]** Confirm that `changes.list` reports these files under the `drive.file` scope. If not, use `files.list` limited by folder and modified time.
 

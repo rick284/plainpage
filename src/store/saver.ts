@@ -1,5 +1,3 @@
-import type { Store, StrokeChange } from './store';
-
 export interface SaverState {
   /** Changes not yet confirmed on disk. They stay in memory until they are. */
   waiting: number;
@@ -7,21 +5,27 @@ export interface SaverState {
 }
 
 /** Writes changes in order. A failed write is reported at once, kept, and retried until it works. */
-export class Saver {
-  #queue: StrokeChange[] = [];
+export class Saver<T> {
+  #queue: T[] = [];
   #running = false;
   #failed = false;
+  #idle: (() => void)[] = [];
 
   constructor(
-    private readonly store: Store,
+    private readonly write: (change: T) => Promise<void>,
     private readonly onState: (state: SaverState) => void,
     private readonly retryMs = 1000,
   ) {}
 
-  save(change: StrokeChange): void {
+  save(change: T): void {
     this.#queue.push(change);
     this.#report();
     void this.#run();
+  }
+
+  /** Resolves when everything handed over so far, and since, is on disk. */
+  idle(): Promise<void> {
+    return this.#queue.length === 0 ? Promise.resolve() : new Promise((resolve) => this.#idle.push(resolve));
   }
 
   #report(): void {
@@ -33,7 +37,7 @@ export class Saver {
     this.#running = true;
     while (this.#queue.length > 0) {
       try {
-        await this.store.apply(this.#queue[0]!);
+        await this.write(this.#queue[0]!);
         this.#queue.shift();
         this.#failed = false;
         this.#report();
@@ -44,5 +48,6 @@ export class Saver {
       }
     }
     this.#running = false;
+    for (const resolve of this.#idle.splice(0)) resolve();
   }
 }

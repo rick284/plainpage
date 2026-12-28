@@ -2,13 +2,13 @@ import type { InkOptions } from '../src/ink/InkSurface';
 import { WebInkSurface } from '../src/ink/WebInkSurface';
 import { encodePoints } from '../src/model/codec';
 import { ulid } from '../src/model/id';
-import type { InkPoint, InputKind, Stroke } from '../src/model/types';
+import type { InkPoint, InputKind } from '../src/model/types';
 import { prepareOffline } from '../src/offline';
-import { IdbStore } from '../src/store/idb';
 import { Saver, type SaverState } from '../src/store/saver';
 import { Meter } from './meter';
 import { PageView, toItem, type Item } from './pageView';
 import { sampleStrokes } from './sample';
+import { TestStore, type Stroke, type StrokeChange } from './store';
 
 const PAGE = 'phase-0';
 const COLOR = '#1F1E1C';
@@ -41,7 +41,8 @@ let offlineReady: boolean | null = null;
 let device = 'Not reported';
 let eraserAt = { x: 0, y: 0 };
 
-const saver = new Saver(new IdbStore('plainpage-phase-0'), (state) => {
+const store = new TestStore('plainpage-phase-0');
+const saver = new Saver<StrokeChange>((change) => store.apply(change), (state) => {
   saverState = state;
   showWarning();
 });
@@ -75,6 +76,7 @@ const surface = new WebInkSurface(host, {
     save([], hit);
     view.remove(hit);
   },
+  eraseEnd() {},
   undo,
   scroll(dy) {
     view.scrollTo(view.scrollY + dy, host.clientHeight);
@@ -83,7 +85,7 @@ const surface = new WebInkSurface(host, {
   touchIgnored() { meter.touchIgnored++; },
   input(e, samples) { meter.input(e, samples); },
   drawn(ms) { meter.drawn(ms); },
-}, { color: COLOR, size: penSize });
+}, { tool: 'ballpoint', color: COLOR, size: penSize, brushVersion: 1 });
 
 function makeStroke(points: readonly InkPoint[], input: InputKind): Stroke {
   return {
@@ -261,7 +263,7 @@ new ResizeObserver(layout).observe(host);
 layout();
 applyOptions();
 
-new IdbStore('plainpage-phase-0').strokes(PAGE).then((strokes) => {
+store.strokes(PAGE).then((strokes) => {
   loaded = strokes.length;
   const items: Item[] = [];
   for (const stroke of strokes) {

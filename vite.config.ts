@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 
-const root = resolve(import.meta.dirname, 'spike');
+const root = import.meta.dirname;
 
 /** Writes sw.js after the build, listing every built file, so the app shell opens with no network. */
 function appShell(): Plugin {
@@ -40,5 +40,5 @@ export default defineConfig({
     },
   },
   plugins: [appShell()],
-  test: { root: import.meta.dirname, include: ['tests/*.test.ts'] },
+  test: { include: ['tests/*.test.ts'] },
 } as Parameters<typeof defineConfig>[0]);

@@ -1,6 +1,6 @@
 # Plainpage
 
-A paper notebook for one person. Now in Phase 0: testing the pen and Google sign-in.
+A paper notebook for one person. Now in Phase 1: a notebook on one device.
 
 - [What to do by hand](docs/PHASE-0-STEPS.md)
 - [Results](docs/RESULTS.md)

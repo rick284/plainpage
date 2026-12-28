@@ -8,7 +8,7 @@
   <title>Ink test</title>
   <link rel="icon" href="/icon-192.png">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="stylesheet" href="./spike.css">
+  <link rel="stylesheet" href="/spike/spike.css">
 </head>
 <body>
   <main class="ink-page">
@@ -36,13 +36,13 @@
       <dl id="readings"></dl>
       <div class="buttons">
         <button id="copy">Copy readings</button>
-        <a class="button" href="/index.html">All tests</a>
+        <a class="button" href="/">Plainpage</a>
       </div>
       <textarea id="report" hidden readonly rows="12" aria-label="Readings to copy"></textarea>
     </aside>
   </main>
   <button class="show-panel" id="show" hidden>Controls</button>
   <div class="warning" id="warning" role="alert" hidden></div>
-  <script type="module" src="./ink.ts"></script>
+  <script type="module" src="/spike/ink.ts"></script>
 </body>
 </html>

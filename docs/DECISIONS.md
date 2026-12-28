@@ -39,3 +39,31 @@ Approved by the owner. **Do these first in Phase 1**: update BUILD-SPEC section 
 3. **Save each page setting separately**, as `item.set` does, instead of replacing the whole page with `page.put`. Otherwise rotating a background on one device while adding a layer on the other loses one change, and could leave ink on a layer that no longer exists.
 
 Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) into a notebook in the new database, leave the old database in place, and test that every stroke arrives.
+
+## Phase 1, 28 December 2026
+
+**Started early.** The owner chose to begin before the Surface pen and Google checks were done. If the Surface pen fails, the screens may have to be rebuilt. The model, merge rules and stored ink would carry over.
+
+**Dependencies**
+- `lucide`: the icons named in the spec. Only the ones used are bundled.
+- `fast-check`: shuffled-order tests for merging, named in the spec. Test only.
+- Inter and Newsreader are copied into `src/ui/fonts` (Latin and Latin Extended, for macrons), with licences in `public/licences`.
+
+**Saving**
+- **A journal comes first.** Filing a stroke needs several reads, and the browser answers those only after drawing its next frame, about 16 ms. So each change is first written to a journal, which needs no reads, and then moved to the tables and outbox in one transaction. A journal left by a crash is filed at the next open.
+- The eraser saves when it lifts. A crash part way through leaves the ink as it was.
+- Leaving a page waits until its ink is on disk.
+
+**Model**
+- `input` on strokes: a finger's width comes from its speed, so the drawing code must know it was a finger.
+- `seen` on `page.remove`: the only way to tell "written on after the delete" from "already there" whatever order things arrive in.
+- Undoing an erase puts the original stroke back under its own id.
+- The eraser writes one `stroke.replace` for each line it touches, so a clash over one line cannot affect another.
+- Conflict copies of text blocks wait for Phase 3. Nothing makes text blocks yet.
+- Backgrounds and placed objects can be stored and merged, but nothing draws them until Phase 6.
+
+**Screens**
+- A document always opens with a pen, never the eraser.
+- Finger width now depends only on nearby points, so erasing one end of a line does not change the other. Test ink keeps its old look.
+- The app uses the plain canvas until the Surface films show whether another way is faster.
+- Left for their own phases: Trash, tags and favourites; thickness and colour; swipes, zoom and Read mode; the pages view. Sort by size waits until files have a meaningful size.

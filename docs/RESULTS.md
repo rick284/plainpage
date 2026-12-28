@@ -63,10 +63,38 @@ Delay = frames between the pen passing a point and the ink reaching it, × 4.17 
 
 | | Decision | Date |
 |---|---|---|
-| Phase 0, may start Phase 1 | | |
+| Phase 0, may start Phase 1 | Owner: "testing of the pen seemed to be great. I'd consider that a pass for now." Made with only the phone to hand. Surface and Google checks still to do | 28 Dec 2026 |
 | Day 8 check, may pass Phase 3 | | |
 
-## Already tested by machine
+## Phase 1: a notebook on one device
+
+**Gate:** write ten pages over three days. Kill the app mid-page ten times. Nothing is lost.
+
+| Check | Surface | Phone |
+|---|---|---|
+| Day 1: pages written | | |
+| Day 2: pages written | | |
+| Day 3: pages written | | |
+| Killed mid-page, out of 10 | | |
+| Strokes lost | | |
+
+| | Decision | Date |
+|---|---|---|
+| Phase 1, may start Phase 2 | | |
+
+### Tested by machine, 28 December 2026
+
+Simulated input in desktop Chromium. This does not count towards the gate.
+
+- Killed part way through a stroke ten times, with no network: every finished stroke was there.
+- Killed at once after the pen lifted, 40 times: every stroke was there. With strokes only about 2 ms apart, far quicker than a hand, the last few were lost.
+- A full disk is reported at once, and ink written meanwhile is saved when space returns.
+- 60,000 random histories give the same result in a shuffled order. Every clash in section 9.4 except text blocks was tried in every order.
+- Phase 0 test ink copied across, original left alone.
+- 60,000 random eraser passes: only the ink beneath is taken.
+- Erase, undo and redo, folders, rename, move and sort.
+
+## Phase 0, already tested by machine
 
 Simulated input in desktop Chromium, 28 December 2026. This does not count towards any gate.
 

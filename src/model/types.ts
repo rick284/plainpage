@@ -1,5 +1,12 @@
+/** BUILD-SPEC 9.1. */
 export type Id = string;
 export type InputKind = 'pen' | 'touch' | 'mouse';
+export type Tool =
+  | 'fineliner' | 'ballpoint' | 'marker' | 'pencil' | 'mechanical' | 'brush' | 'calligraphy' | 'highlighter' | 'shader';
+
+/** A Lamport number, then the device that made it. */
+export interface Clock { n: number; device: Id }
+export interface Rect { x: number; y: number; w: number; h: number }
 
 /** One raw sample. x and y are in page units; t is milliseconds since the stroke began. */
 export interface InkPoint {
@@ -13,14 +20,94 @@ export interface InkPoint {
   t: number;
 }
 
-/** Phase 0 subset of the Stroke in BUILD-SPEC 9.1. `points` holds raw input, never computed widths. */
+export type ItemKind = 'folder' | 'notebook' | 'quick' | 'pdf';
+
+export interface Item {
+  id: Id;
+  kind: ItemKind;
+  parent: Id | null;
+  title: string;
+  tags: string[];
+  favourite: boolean;
+  trashedAt?: number;
+  source?: { driveFileId: string; mime: string; checksum?: string };
+  recognitionAllowed: boolean;
+}
+
+export interface Layer { id: Id; name: string; visible: boolean }
+
+export interface Page {
+  id: Id;
+  item: Id;
+  order: string;
+  width: number;
+  height: number;
+  paper: string;
+  layers: Layer[];
+  background?: { file: string; page: number; crop?: Rect; rotate: 0 | 90 | 180 | 270 };
+}
+
+/** A picture or card that sits on a page, under the ink. */
+export interface Placed {
+  id: Id;
+  page: Id;
+  layer: Id;
+  order: string;
+  kind: 'image' | 'card';
+  file?: string;
+  url?: string;
+  title: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  angle: number;
+  crop?: Rect;
+}
+
+export interface Asset {
+  sha256: string;
+  mime: string;
+  name: string;
+  bytes: number;
+  origin: { kind: 'drive' | 'device' | 'camera' | 'web'; ref?: string; fetchedAt: number };
+  /** The original this was made from, such as the .docx behind a PDF. */
+  derivedFrom?: string;
+}
+
 export interface Stroke {
   id: Id;
   page: Id;
-  tool: 'ballpoint';
+  layer: Id;
+  tool: Tool;
   color: string;
   size: number;
   brushVersion: number;
+  seed: number;
   input: InputKind;
+  anchor?: { block: Id; dx: number; dy: number };
+  /** Raw input (see codec.ts), never computed widths. */
   points: Uint8Array;
 }
+
+export type BlockStyle = 'title' | 'heading' | 'body' | 'bullet' | 'numbered' | 'checkbox';
+export interface Run { text: string; bold?: boolean; italic?: boolean }
+export interface Block { id: Id; page: Id; order: string; style: BlockStyle; runs: Run[]; checked?: boolean }
+
+/** For each device, the newest clock number seen from it. */
+export type Seen = Record<Id, number>;
+
+export type Op =
+  | { t: 'stroke.add'; s: Stroke }
+  | { t: 'stroke.replace'; remove: Id[]; add: Stroke[] }
+  | { t: 'block.put'; b: Block }
+  | { t: 'block.remove'; id: Id }
+  | { t: 'placed.put'; o: Placed }
+  | { t: 'placed.remove'; id: Id }
+  | { t: 'asset.put'; a: Asset }
+  | { t: 'page.put'; p: Page }
+  | { t: 'page.set'; id: Id; field: string; value: unknown }
+  | { t: 'page.remove'; id: Id; seen: Seen }
+  | { t: 'item.set'; id: Id; field: string; value: unknown };
+
+export interface Envelope { v: 1; opId: Id; clock: Clock; op: Op }

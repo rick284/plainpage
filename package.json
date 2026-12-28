@@ -12,14 +12,16 @@
     "test": "vitest run",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "check:browser": "node tests/browser/ink.mjs"
+    "check:browser": "node tests/browser/app.mjs && node tests/browser/ink.mjs"
   },
   "dependencies": {
     "@netlify/blobs": "^11.1.15",
+    "lucide": "^1.96.0",
     "perfect-freehand": "^1.2.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "fast-check": "^5.0.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

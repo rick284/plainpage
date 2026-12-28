@@ -1,20 +1,56 @@
 import { getStroke } from 'perfect-freehand';
-import type { InkPoint, InputKind } from '../model/types';
+import type { InkPoint, InputKind, Tool } from '../model/types';
 
 export interface Bounds { x0: number; y0: number; x1: number; y1: number }
 
+export interface Brush {
+  tool: Tool;
+  color: string;
+  size: number;
+  brushVersion: number;
+}
+
+/** Saved on each stroke, so tuning a pen later never changes ink already on the page. */
+export const BRUSH_VERSION = 2;
+
+/** How strongly width follows pressure. Constant for a fineliner, about ±20% for a ballpoint. */
+function thinning(brush: Pick<Brush, 'tool' | 'brushVersion'>, input: InputKind): number {
+  if (brush.tool === 'fineliner') return 0;
+  if (brush.brushVersion === 1) return input === 'mouse' ? 0 : 0.6;
+  return 0.4;
+}
+
+/** A finger has no pressure, so its speed stands in: slow is heavy, fast is light. */
+const FAST = 4; // page units a millisecond
+const SPAN = 3; // points looked at on each side
+
+function speedPressure(points: readonly InkPoint[], i: number): number {
+  const from = Math.max(0, i - SPAN), to = Math.min(points.length - 1, i + SPAN);
+  let length = 0;
+  for (let k = from + 1; k <= to; k++) {
+    length += Math.hypot(points[k]!.x - points[k - 1]!.x, points[k]!.y - points[k - 1]!.y);
+  }
+  const time = points[to]!.t - points[from]!.t;
+  return time <= 0 ? 0.5 : 0.8 - 0.6 * Math.min(1, length / time / FAST);
+}
+
 /**
- * The outline of a ballpoint line. The last point is always drawn exactly where it was
- * reported, so smoothing never makes the tip trail behind the pen.
+ * The outline of a line. The last point is always drawn exactly where it was reported, so
+ * smoothing never makes the tip trail behind the pen.
  */
-export function strokePath(points: readonly InkPoint[], size: number, input: InputKind): Path2D {
+export function strokePath(
+  points: readonly InkPoint[], brush: Pick<Brush, 'tool' | 'size' | 'brushVersion'>, input: InputKind,
+): Path2D {
   const path = new Path2D();
-  const outline = getStroke(points.map((p) => [p.x, p.y, p.pressure]), {
-    size,
-    thinning: input === 'mouse' ? 0 : 0.6,
+  const v1 = brush.brushVersion === 1;
+  // Each width depends only on nearby points, so rubbing out one end leaves the other end as it was.
+  const pressure = (p: InkPoint, i: number) => (input === 'touch' && !v1 ? speedPressure(points, i) : p.pressure);
+  const outline = getStroke(points.map((p, i) => [p.x, p.y, pressure(p, i)]), {
+    size: brush.size,
+    thinning: thinning(brush, input),
     smoothing: 0.5,
     streamline: 0.25,
-    simulatePressure: input === 'touch',
+    simulatePressure: v1 && input === 'touch',
     last: true,
   });
   const n = outline.length;

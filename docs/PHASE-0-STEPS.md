@@ -1,11 +1,11 @@
 # Phase 0: what to do by hand
 
-Write every result in [RESULTS.md](RESULTS.md). The ink test needs only step 1.
+The tests are in the app under Menu, Settings, or at `/ink.html` and `/google.html`. Write every result in [RESULTS.md](RESULTS.md). The ink test needs only step 1.
 
 ## 1. Put it online (once)
 
 1. In Netlify: **Add new project**, import from GitHub, choose `plainpage`. The build settings are read from `netlify.toml`. Deploy.
-2. Note the address, such as `https://something.netlify.app`. Change the name now if you want to: Google needs the final one.
+2. Note the address, such as `https://plain-page.netlify.app`. Change the name now if you want to: Google needs the final one.
 
 ## 2. Surface: ink test
 
@@ -33,7 +33,7 @@ Write every result in [RESULTS.md](RESULTS.md). The ink test needs only step 1.
 3. In the Google Auth Platform, choose **Personal** as the audience. The choice is permanent. If it is not offered, stop and tell Claude what you see.
 4. Under Data access, add `openid`, `drive.file`, `calendar.events` and `calendar.calendarlist.readonly`.
 5. Create a client of type **Web application**. Add this authorised redirect address, with your own site name:
-   `https://something.netlify.app/api/auth-callback`
+   `https://plain-page.netlify.app/api/auth-callback`
 6. In Netlify, under environment variables, add these. Never paste them into a chat or a file in this repo.
 
    | Name | Value |

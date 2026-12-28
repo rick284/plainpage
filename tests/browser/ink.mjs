@@ -15,7 +15,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const server = createServer((req, res) => {
   const path = join('dist', new URL(req.url, 'http://x').pathname);
   if (!existsSync(path) || !extname(path)) return res.writeHead(404).end();
-  res.writeHead(200, { 'content-type': types[extname(path)], 'content-security-policy': csp }).end(readFileSync(path));
+  res.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream', 'content-security-policy': csp }).end(readFileSync(path));
 });
 await new Promise((r) => server.listen(0, r));
 const url = `http://localhost:${server.address().port}/ink.html`;

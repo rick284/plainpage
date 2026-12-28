@@ -1,12 +1,17 @@
-import type { Id, Stroke } from '../model/types';
+import type { AssetRecord, StoredItem, StoredPage } from '../model/reduce';
+import type { Block, Id, Op, Placed, Stroke } from '../model/types';
 
-export interface StrokeChange {
-  add: readonly Stroke[];
-  remove: readonly Id[];
-}
+/** An operation as the app makes it. The store adds the id and clock, and `seen` when deleting. */
+export type NewOp = Exclude<Op, { t: 'page.remove' }> | { t: 'page.remove'; id: Id };
+
+export interface PageContent { strokes: Stroke[]; placed: Placed[]; blocks: Block[] }
 
 export interface Store {
-  strokes(page: Id): Promise<Stroke[]>;
-  /** Adds and removes together, or not at all. Resolves once the change is on disk. */
-  apply(change: StrokeChange): Promise<void>;
+  /** Saves every operation, and queues it for syncing, together or not at all. Resolves once on disk. */
+  commit(ops: readonly NewOp[]): Promise<void>;
+  items(): Promise<StoredItem[]>;
+  /** Pages of one item, in order. */
+  pages(item: Id): Promise<StoredPage[]>;
+  content(page: Id): Promise<PageContent>;
+  assets(): Promise<AssetRecord[]>;
 }

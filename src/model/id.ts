@@ -18,3 +18,10 @@ export function ulid(now = Date.now()): string {
   for (let i = 0, n = now; i < 10; i++, n = Math.floor(n / 32)) time = ALPHABET[n % 32] + time;
   return time + lastRandom.map((v) => ALPHABET[v]).join('');
 }
+
+/** The time an id was made, in milliseconds. */
+export function ulidTime(id: string): number {
+  let time = 0;
+  for (const c of id.slice(0, 10)) time = time * 32 + Math.max(0, ALPHABET.indexOf(c));
+  return time;
+}

@@ -1,5 +1,5 @@
 import type { InkPoint, InputKind } from '../model/types';
-import { boundsOf, strokePath, type Bounds } from './brush';
+import { boundsOf, strokePath, type Bounds, type Brush } from './brush';
 import type { InkOptions, InkSurface, InkSurfaceEvents } from './InkSurface';
 
 interface InkPresenter {
@@ -51,7 +51,7 @@ export class WebInkSurface implements InkSurface {
   constructor(
     private readonly host: HTMLElement,
     private readonly events: InkSurfaceEvents,
-    private readonly brush: { color: string; size: number },
+    private brush: Brush,
   ) {
     this.#makeCanvas();
     host.addEventListener('pointerdown', this.#down);
@@ -69,6 +69,10 @@ export class WebInkSurface implements InkSurface {
     this.#options = { ...options };
     if (remake) this.#makeCanvas();
     if (remake || inkApiChanged) void this.#requestPresenter();
+  }
+
+  setBrush(brush: Brush): void {
+    this.brush = brush;
   }
 
   setView(scale: number, scrollY: number): void {
@@ -261,6 +265,7 @@ export class WebInkSurface implements InkSurface {
     this.#release(e);
     if (this.#erasing === e.pointerId) {
       this.#erasing = null;
+      this.events.eraseEnd();
       return;
     }
     const live = this.#live;
@@ -287,7 +292,10 @@ export class WebInkSurface implements InkSurface {
   #cancel = (e: PointerEvent): void => {
     this.#release(e);
     this.#fingers = null;
-    if (this.#erasing === e.pointerId) this.#erasing = null;
+    if (this.#erasing === e.pointerId) {
+      this.#erasing = null;
+      this.events.eraseEnd();
+    }
     if (this.#live?.pointer === e.pointerId) this.#discard('cancelled');
   };
 
@@ -326,7 +334,7 @@ export class WebInkSurface implements InkSurface {
     const k = this.#scale * this.#dpr;
     this.#ctx.setTransform(k, 0, 0, k, 0, -this.#scrollY * this.#dpr);
     this.#ctx.fillStyle = this.brush.color;
-    this.#ctx.fill(strokePath(points, this.brush.size, live.input));
+    this.#ctx.fill(strokePath(points, this.brush, live.input));
     const b = boundsOf(points, this.brush.size + 2);
     const top = this.#scrollY * this.#dpr;
     this.#dirty = { x0: b.x0 * k, y0: b.y0 * k - top, x1: b.x1 * k, y1: b.y1 * k - top };

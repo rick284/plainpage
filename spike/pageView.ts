@@ -1,6 +1,7 @@
 import { boundsOf, overlaps, strokePath, touches, type Bounds } from '../src/ink/brush';
 import { decodePoints } from '../src/model/codec';
-import type { Id, InkPoint, Stroke } from '../src/model/types';
+import type { Id, InkPoint } from '../src/model/types';
+import type { Stroke } from './store';
 
 export interface Item {
   stroke: Stroke;
@@ -15,7 +16,7 @@ export function toItem(stroke: Stroke, sample = false): Item {
   const points = decodePoints(stroke.points);
   return {
     stroke, points, sample,
-    path: strokePath(points, stroke.size, stroke.input),
+    path: strokePath(points, stroke, stroke.input),
     bounds: boundsOf(points, stroke.size),
   };
 }
