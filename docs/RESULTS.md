@@ -118,8 +118,8 @@ Simulated input in desktop Chromium. This does not count towards the gate.
 Simulated input in desktop Chromium, without a graphics card. This does not count towards the gate.
 
 - Event to finished frame while writing, middle: 21.9 ms on an empty page, 21.3 ms with 2,000 strokes. Lifting the pen: 21.6 ms on both. This compares the two pages. It is not the full pen delay.
-- Turning to or from the 2,000-stroke page, once drawn ahead: 16 to 19 ms. Not drawn ahead: about 90 to 155 ms.
-- The slowest single scroll step on that page was 61 ms.
+- Turning to or from the 2,000-stroke page, once drawn ahead: 10 to 29 ms over four runs. Not drawn ahead: about 90 to 155 ms.
+- The slowest single scroll step on that page was 61 to 64 ms.
 - 4,000 random histories of up to 30 changes each were undone and redone, with the screen compared with what was saved after every step.
 - Earlier ink draws exactly as before.
 - All nine pens, papers, layers, lasso, snapping, pages view, gestures, Read and Write modes and the strip.
