@@ -1,0 +1,100 @@
+import { finished, inOrder, type Drawn } from '../ink/drawn';
+import { paintOutlines } from '../ink/brush';
+import { drawText, type TextLayout } from '../text/layout';
+import { printSize } from '../model/make';
+import type { Page } from '../model/types';
+import { spread } from './backdrops';
+import type { PDFDocument as Source } from 'pdf-lib';
+
+/** Pixels across a page. Enough to print sharply at A4. */
+const WIDTH = 1654;
+const TALLEST = 12000;
+
+export interface FlatPage { page: Page; ink: readonly Drawn[]; text: TextLayout | null }
+
+const bytesOf = async (canvas: HTMLCanvasElement, type: string, quality?: number) => {
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+  if (!blob) throw new Error('A page could not be drawn');
+  return new Uint8Array(await blob.arrayBuffer());
+};
+
+/** Ink on its own, see-through, or on white for the kinds that darken what is under them. */
+function layer({ width, height }: Page, white: boolean, paint: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+  const canvas = document.createElement('canvas'), k = Math.min(WIDTH / width, TALLEST / height);
+  canvas.width = Math.round(width * k);
+  canvas.height = Math.round(height * k);
+  const ctx = canvas.getContext('2d')!;
+  if (white) { ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  paint(ctx);
+  return canvas;
+}
+
+/**
+ * One PDF of a whole note, with the ink on the pages. Pages made from a PDF keep their own words and
+ * drawings sharp, with the ink laid on top. `pages` gives one at a time, so a long note does not fill the memory.
+ */
+export async function flatPdf(title: string, pages: AsyncIterable<FlatPage>, read: (sha: string) => Promise<Blob | null>): Promise<Blob> {
+  const { BlendMode, degrees, PDFDocument } = await import('pdf-lib');
+  const out = await PDFDocument.create();
+  out.setTitle(title);
+  out.setProducer('Plainpage');
+  const originals = new Map<string, Promise<Source | null>>();
+  const original = (sha: string) => {
+    let doc = originals.get(sha);
+    if (!doc) {
+      doc = read(sha).then(async (blob) => {
+        if (!blob) throw new Error('A file in this note is not on this device yet');
+        // Some PDFs only PDF.js can read. Those pages are sent as pictures.
+        return blob.type === 'application/pdf' ? PDFDocument.load(new Uint8Array(await blob.arrayBuffer()), { updateMetadata: false }).catch(() => null) : null;
+      });
+      originals.set(sha, doc);
+    }
+    return doc;
+  };
+
+  for await (const { page, ink, text } of pages) {
+    const b = page.background, from = b && (await original(b.file));
+    if (!b || !from) {
+      const width = Math.round(Math.min(WIDTH, (TALLEST * page.width) / page.height));
+      const picture = await out.embedJpg(await bytesOf(await finished(page, ink, width, text), 'image/jpeg', 0.85));
+      const { width: w, height: h } = printSize(page);
+      out.addPage([w, h]).drawImage(picture, { x: 0, y: 0, width: w, height: h });
+      continue;
+    }
+    const [sheet] = await out.copyPages(from, [b.page - 1]);
+    const box = sheet!.getCropBox(), own = ((sheet!.getRotation().angle % 360) + 360) % 360, turn = (own + b.rotate) % 360;
+    const side = turn % 180 !== 0, wide = side ? box.height : box.width, high = side ? box.width : box.height;
+    // From page units to points on the page as it is seen, then to the file's own directions.
+    const at = spread(page, high / wide), k = wide / at.w;
+    const place = (x: number, y: number): [number, number] => {
+      const sx = (x - at.x) * k, sy = (y - at.y) * k;
+      if (turn === 90) return [box.x + sy, box.y + sx];
+      if (turn === 180) return [box.x + box.width - sx, box.y + sy];
+      if (turn === 270) return [box.x + box.width - sy, box.y + box.height - sx];
+      return [box.x + sx, box.y + box.height - sy];
+    };
+    const [x0, y0] = place(0, 0), [x1, y1] = place(page.width, page.height);
+    const edge = [Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)] as const;
+    sheet!.setMediaBox(...edge);
+    sheet!.setCropBox(...edge);
+    sheet!.setRotation(degrees(turn));
+    out.addPage(sheet);
+    const ordered = inOrder(page, ink), darkens = (d: Drawn) => d.stroke.tool === 'highlighter' || d.stroke.tool === 'shader';
+    // Its lower left corner as seen, and turned so that it is upright once the page is.
+    const [x, y] = place(0, page.height), size = { x, y, width: page.width * k, height: page.height * k, rotate: degrees(turn) };
+    const under = ordered.filter(darkens), over = ordered.filter((d) => !darkens(d));
+    if (under.length > 0) {
+      const picture = await out.embedPng(await bytesOf(layer(page, true, (ctx) => { for (const d of under) paintOutlines(ctx, d.outlines, d.stroke); }), 'image/png'));
+      sheet!.drawImage(picture, { ...size, blendMode: BlendMode.Multiply });
+    }
+    if (over.length > 0 || text) {
+      const picture = await out.embedPng(await bytesOf(layer(page, false, (ctx) => {
+        if (text) drawText(ctx, text, { x0: 0, y0: 0, x1: page.width, y1: page.height });
+        for (const d of over) paintOutlines(ctx, d.outlines, d.stroke);
+      }), 'image/png'));
+      sheet!.drawImage(picture, size);
+    }
+  }
+  return new Blob([(await out.save()) as BlobPart], { type: 'application/pdf' });
+}

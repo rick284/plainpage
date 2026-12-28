@@ -8,6 +8,7 @@ import type { NewOp, Store } from '../src/store/store';
 
 vi.stubGlobal('Path2D', class { moveTo() {} quadraticCurveTo() {} closePath() {} });
 const { DocumentSession, lookAt } = await import('../src/ui/session');
+const { pagesFrom } = await import('../src/files/bring');
 const { BRUSH_VERSION } = await import('../src/ink/brush');
 
 /** A store in memory that follows the app's real rules, so what was saved can be read back. */
@@ -89,6 +90,7 @@ const actions: ((s: Session, n: number) => void | Promise<void>)[] = [
   (s, n) => { const b = s.layout()?.boxes[n % s.text().length]; if (b) s.addStroke(line(b.top + 10), 'pen', pen); },
   (s, n) => { const b = s.layout()?.boxes[n % s.text().length]; if (b) s.addStroke(line(b.top + 10), 'pen', pen); },
   (s) => s.addPage(),
+  (s, n) => s.insertPages((after, before) => pagesFrom({ asset: { sha256: 'f'.repeat(64), mime: 'application/pdf', name: 'f.pdf', bytes: 1, origin: { kind: 'device', fetchedAt: 0 } }, sizes: [{ width: 1890, height: 2673 }, { width: 2673, height: 1890 }] }, s.item, n % 3 ? [2, 1] : [1], after, before), n % 2 === 0),
   (s, n) => s.duplicatePages(new Set([s.pages[n % s.pages.length]!.id])),
   (s, n) => s.removePages(new Set([s.pages[n % s.pages.length]!.id])),
   (s, n) => s.movePagesTo('other', new Set([s.pages[n % s.pages.length]!.id])),

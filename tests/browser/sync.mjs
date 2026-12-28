@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PDFDocument } from 'pdf-lib';
 import { FakeDrive } from '../fakeDrive.ts';
 import { check, chromium, PHONE, server, shots, url } from './harness.mjs';
 
@@ -216,6 +217,34 @@ await check('a weekly backup is made by itself, opens elsewhere, and restores in
     await again.setFiles(zip);
     await a.page.getByText('This backup is damaged, or is not a Plainpage backup.').waitFor();
   } finally { rmSync(folder, { recursive: true }); }
+});
+
+await check('a PDF drawn on here opens there with its ink, unchanged, and the phone fetches it only when opened', async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([595, 842]).drawRectangle({ x: 100, y: 642, width: 100, height: 100 });
+  const bytes = Buffer.from(await doc.save());
+  await a.home(); await a.tap('New');
+  const [chooser] = await Promise.all([a.page.waitForEvent('filechooser'), a.tap('PDF from this device')]);
+  await chooser.setFiles({ name: 'Bracket.pdf', mimeType: 'application/pdf', buffer: bytes });
+  await a.page.waitForSelector('.document'); await a.page.waitForTimeout(500);
+  await a.line(700, 500);
+  await a.wake();
+  await until('the file is in Drive', async () => { await a.wake(); return cloud.live('file').length === 2; });
+  const whole = cloud.live('file').find((f) => f.appProperties.role === 'file');
+  assert.ok(bytes.equals(Buffer.from(whole.bytes)));
+  const held = () => b.page.evaluate(() => new Promise((r) => { const q = indexedDB.open('plainpage-files'); q.onsuccess = () => { const s = q.result.transaction('files').objectStore('files').count(); s.onsuccess = () => { q.result.close(); r(s.result); }; }; }));
+  await b.home();
+  await until('on the shelf there', async () => { await b.wake(); return b.page.getByRole('button', { name: /^Bracket/ }).isVisible(); });
+  assert.equal(await held(), 0);
+  await b.open(/^Bracket/);
+  await until('fetched', async () => await held() === 1);
+  await until('shown', async () => await b.ink() > 10000);
+  // Kept now, so it opens with no connection.
+  online = false;
+  await b.home(); await b.page.reload(); await b.open(/^Bracket/);
+  await until('shown offline', async () => await b.ink() > 10000);
+  await b.shot('pdf-offline');
+  online = true;
 });
 
 await check('an expired sign-in is said plainly on the files screen', async () => {

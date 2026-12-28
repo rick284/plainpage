@@ -228,6 +228,28 @@ export class DocumentSession {
     this.#do([], { after: [...this.pages, page], show: page.id, forward: [{ t: 'page.put', p: page }], back: [{ t: 'page.remove', id: page.id }] });
   }
 
+  /** Puts pages in beside the one being shown. `make` is told the places they go between. */
+  insertPages(make: (after: string | null, before: string | null) => Page[], before: boolean): void {
+    const at = this.index + (before ? 0 : 1), low = this.pages[at - 1]?.order ?? null, high = this.pages[at]?.order ?? null;
+    // Two devices can give neighbours the same key. Then there is no room between them, and all are numbered afresh.
+    const room = low === null || high === null || low < high;
+    let pages = make(room ? low : null, room ? high : null), after = this.pages.toSpliced(at, 0, ...pages);
+    if (!room) {
+      let key: string | null = null;
+      after = after.map((p) => ({ ...p, order: (key = orderBetween(key, null)) }));
+      pages = after.slice(at, at + pages.length);
+    }
+    if (pages.length === 0) return;
+    for (const p of pages) this.#blank(p.id);
+    const old = new Map(this.pages.map((p) => [p.id, p.order])), moved = after.filter((p) => old.has(p.id) && old.get(p.id) !== p.order);
+    const orders = (order: (p: Page) => string) => moved.map((p): NewOp => ({ t: 'page.set', id: p.id, field: 'order', value: order(p) }));
+    this.#do([], {
+      after, show: pages[0]!.id,
+      forward: [...pages.map((p): NewOp => ({ t: 'page.put', p })), ...orders((p) => p.order)],
+      back: [...pages.map((p): NewOp => ({ t: 'page.remove', id: p.id })), ...orders((p) => old.get(p.id)!)],
+    });
+  }
+
   async duplicatePages(ids: ReadonlySet<Id>): Promise<void> {
     const after: Page[] = [], forward: NewOp[] = [], back: NewOp[] = [];
     let show = this.page.id;

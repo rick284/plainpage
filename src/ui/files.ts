@@ -1,5 +1,5 @@
 import { PAPERS } from '../model/tools';
-import { CalendarDays, ChevronLeft, FileText, Folder, FolderPlus, LayoutGrid, List, Menu, Notebook, Plus, RefreshCw, Search, Settings, Star, Tag, Trash2 } from 'lucide';
+import { CalendarDays, ChevronLeft, FileInput, FileText, Folder, FolderPlus, LayoutGrid, List, Menu, Notebook, Plus, RefreshCw, Search, Settings, Star, Tag, Trash2 } from 'lucide';
 import { todayStrip } from './calendar';
 import { ulid } from '../model/id';
 import { itemOps } from '../model/make';
@@ -10,6 +10,7 @@ import { askName, askNotebook, choose } from './dialog';
 import { button, h, iconButton } from './dom';
 import { KIND_NAMES, shape } from './shapes';
 import { askTags } from './tags';
+import { newDocument, pickFile, take } from './bring';
 import { copyItem } from '../model/copy';
 import { needsPerson, syncLine, syncText } from './sync';
 import { moveTargets, parentOf, pathTo, sortItems, trashedBy, type Sort, type SortBy } from '../model/library';
@@ -43,6 +44,7 @@ function onHold(el: HTMLElement, held: () => void): void {
 export interface Gathered { route: string; title: string; back: string; empty: string; match(item: StoredItem): boolean }
 export const NOTEBOOKS: Gathered = { route: 'notebooks', title: 'Notebooks', back: '', empty: 'No notebooks yet.', match: (i) => i.kind === 'notebook' };
 export const FAVOURITES: Gathered = { route: 'favourites', title: 'Favourites', back: '', empty: 'No favourites yet. Hold a note, then tap Favourite.', match: (i) => i.favourite === true };
+export const PDFS: Gathered = { route: 'pdfs', title: 'PDFs', back: '', empty: 'No PDFs yet. Tap + New in My files, then PDF from this device.', match: (i) => i.kind === 'pdf' };
 export const tagged = (tag: string): Gathered => ({ route: `tag/${encodeURIComponent(tag)}`, title: tag, back: 'tags', empty: 'Nothing has this tag now.', match: (i) => (i.tags ?? []).includes(tag) });
 
 export async function filesScreen(app: App, folder: Id | null, gathered: Gathered | null = null): Promise<HTMLElement> {
@@ -83,12 +85,17 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
   }
 
   async function add(): Promise<void> {
-    const kind = await choose<'notebook' | 'quick' | 'folder'>('New', [
+    const kind = await choose<'notebook' | 'quick' | 'folder' | 'file'>('New', [
       { label: 'Notebook', value: 'notebook', node: Notebook, note: 'Lined, plain, grid and more' },
       { label: 'Quick sheet', value: 'quick', node: FileText, note: PAPERS.find(([id]) => id === lastPaper())![1] },
       { label: 'Folder', value: 'folder', node: FolderPlus },
+      { label: 'PDF from this device', value: 'file', node: FileInput, note: 'Write on every page' },
     ]);
-    if (kind) await make(kind);
+    if (kind === 'file') {
+      const file = await pickFile(), brought = file && (await take(app, file));
+      if (brought) await newDocument(app, brought, parent);
+      void app.files.run();
+    } else if (kind) await make(kind);
   }
 
   async function changeSort(): Promise<void> {
@@ -157,12 +164,33 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
     draw();
   }
 
+  /** The first page of each PDF, once it has been found. */
+  const pictures = new Map<Id, HTMLElement>();
+  async function findPictures(): Promise<void> {
+    const pdfs = [...items.values()].filter((i) => i.kind === 'pdf');
+    if (pdfs.length === 0) return;
+    const first = new Map<Id, string>(), about = new Map((await app.shelf.abouts()).map((a) => [a.sha, a.thumb]));
+    for (const p of (await app.store.written()).pages.sort((a, b) => (a.order < b.order ? -1 : 1))) if (p.background && !first.has(p.item)) first.set(p.item, p.background.file);
+    for (const { id } of pdfs) {
+      const thumb = about.get(first.get(id) ?? '');
+      if (!thumb) continue;
+      const bitmap = await createImageBitmap(new Blob([thumb as BlobPart], { type: 'image/jpeg' })).catch(() => null);
+      if (!bitmap) continue;
+      const canvas = h('canvas', { class: 'cover', 'aria-hidden': 'true' });
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
+      pictures.set(id, canvas);
+    }
+    if (pictures.size > 0 && chosen === null && screen.isConnected && !document.querySelector('dialog')) draw();
+  }
+
   function tile(item: StoredItem): HTMLElement {
     const open = () => (chosen ? pick(item.id) : app.go(item.kind === 'folder' ? `folder/${item.id}` : `item/${item.id}`));
     const el = h('button', {
       type: 'button', class: 'tile', onclick: open,
       ...(chosen ? { 'aria-pressed': String(chosen.has(item.id)) } : {}),
-    }, shape(item.kind), h('span', { class: 'name', title: item.title }, item.title),
+    }, pictures.get(item.id) ?? shape(item.kind), h('span', { class: 'name', title: item.title }, item.title),
     h('span', { class: 'detail' }, `${KIND_NAMES[item.kind]}, ${changedText(item.changedAt)}${item.favourite ? ', favourite' : ''}`));
     onHold(el, () => pick(item.id));
     return el;
@@ -176,7 +204,7 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
     const menu = async () => {
       const to = await choose<string>('Menu', [
         { label: 'My files', value: '', node: Folder }, { label: 'Calendar', value: 'calendar', node: CalendarDays },
-        { label: 'Notebooks', value: 'notebooks', node: Notebook }, { label: 'Favourites', value: 'favourites', node: Star }, { label: 'Tags', value: 'tags', node: Tag }, { label: 'Trash', value: 'trash', node: Trash2 },
+        { label: 'Notebooks', value: 'notebooks', node: Notebook }, { label: 'PDFs', value: 'pdfs', node: FileText }, { label: 'Favourites', value: 'favourites', node: Star }, { label: 'Tags', value: 'tags', node: Tag }, { label: 'Trash', value: 'trash', node: Trash2 },
         { label: 'Settings', value: 'settings', node: Settings }, { label: syncLine(app.sync.status), value: 'sync', node: RefreshCw },
       ]);
       if (to === 'sync' && app.sync.status.kind === 'ok') void app.sync.now();
@@ -217,5 +245,6 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
     );
   }
   draw();
+  void findPictures();
   return screen;
 }

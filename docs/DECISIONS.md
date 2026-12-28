@@ -200,3 +200,16 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - The list is made fresh each time Search opens, in memory, so there is no index to go out of step.
 - Converted handwriting is searched as it was when read. Converting again replaces it.
 - A copy of a note loses its link to a calendar event, so the event still opens the first one.
+
+**PDFs** (Phase 6)
+- Started on the owner's word with the real-device checks of Phases 3, 4 and 5 still open.
+- `pdfjs-dist`: Mozilla's PDF reader, to draw pages and read their words. Loaded only when a PDF is used.
+- `pdf-lib`: to put ink on a copy of the original pages when sending, so their words and lines stay sharp.
+- PDF.js reads and draws in workers, so a heavy page cannot hold up the pen. Its WebAssembly is off, because the page's security rules do not allow it. Scripts and forms inside a PDF never run.
+- Files are kept in a database of their own, `plainpage-files`, once each under their SHA-256. A large file cannot get in the way of saving ink.
+- Files go to Drive after notes have synced. A small note beside each holds its words and a picture of the first page, so the phone can list and search a PDF it has not fetched.
+- The Surface keeps every file. The phone fetches one when it is opened, then keeps it.
+- A file from Drive is used only if its SHA-256 still matches, so ink is never shown over a changed page.
+- PDFs with East Asian writing and no fonts inside need a connection to show those letters. Their tables are too large to keep with the app.
+- Highlighter lines drawn along printed words become straight and as tall as the words. Follow printed words, in the pen panel, turns that off.
+- Backups hold these pages as pictures, not the original files. The originals are on the device and in Drive.

@@ -1,5 +1,6 @@
 import type { Id, Page } from '../model/types';
 import type { TextLayout } from '../text/layout';
+import { behind } from './behind';
 import { overlaps, paintOutlines, type Bounds } from './brush';
 import { inOrder, layerIndex, paintSheet, PAPER_COLOUR, thumbnail, type Drawn } from './drawn';
 
@@ -42,6 +43,8 @@ export class View {
   /** Device pixels for each page unit in the present tiles. Differs from the view only mid-pinch. */
   #tileScale = 1;
   #overview: HTMLCanvasElement | null = null;
+  /** False until the file behind the page has been drawn at this size. */
+  #backed = true;
   #dpr = 1;
   #width = 0;
   #height = 0;
@@ -61,10 +64,11 @@ export class View {
   /** Shows a page from its top, fitted to the window's width, or whole if the last one was. */
   show(page: Page, ink: ReadonlyMap<Id, Drawn>, text: TextLayout | null): void {
     const old = this.#page, whole = old !== null && this.whole < 0.995 && this.isWhole;
-    if (old && this.#ordered && this.#hidden.size === 0 && this.#tileScale === this.#fitOf(old)) {
+    if (old && this.#backed && this.#ordered && this.#hidden.size === 0 && this.#tileScale === this.#fitOf(old)) {
       this.#keep({ page: old, text: this.#text, scale: this.#tileScale, ordered: this.#ordered, tiles: this.#tiles });
     }
     this.#page = page;
+    this.#backed = !page.background;
     this.#text = text;
     this.#ink = ink;
     this.#hidden = new Set();
@@ -189,9 +193,14 @@ export class View {
   }
 
   /** Draws a page that is likely to be wanted next, a little at a time while nothing else is happening. */
-  prepare(page: Page, ink: ReadonlyMap<Id, Drawn>, text: TextLayout | null): void {
+  prepare(page: Page, ink: ReadonlyMap<Id, Drawn>, text: TextLayout | null, ready = false): void {
     if (this.#width === 0 || page.id === this.#page?.id) return;
     const scale = this.#fitOf(page);
+    if (page.background && !ready) {
+      const area = { x0: 0, y0: 0, x1: page.width, y1: Math.min(page.height, this.canvas.height / scale) };
+      void behind.want(page, scale, area, false).then(() => { if (this.#width > 0) this.prepare(page, ink, text, true); }, () => {});
+      return;
+    }
     const kept = this.#keptFor(page, ink, text) ?? { page, text, scale, ordered: inOrder(page, ink.values()), tiles: new Map() };
     this.#keep(kept);
     const across = Math.ceil((page.width * scale) / TILE);
@@ -323,7 +332,21 @@ export class View {
       if (this.#tiles.size <= MOST_TILES) break;
       this.#tiles.delete(key);
     }
-    if (!pinching) this.#lookAhead();
+    if (pinching) return;
+    this.#lookAhead();
+    if (page.background) this.#back(page, k, { x0: Math.max(0, -x) / k, y0: Math.max(0, -y) / k, x1: Math.min(page.width, (this.canvas.width - x) / k), y1: Math.min(page.height, (this.canvas.height - y) / k) });
+  }
+
+  /** Asks for the file behind the page at this size. What is there already shows until it comes. */
+  #back(page: Page, scale: number, area: Bounds): void {
+    void behind.want(page, scale, area).then((fresh) => {
+      if (this.#page?.id !== page.id || this.#page.background !== page.background || this.#stopped) return;
+      this.#backed = true;
+      if (!fresh || this.#tileScale !== scale) return;
+      this.#overview = null;
+      for (const [key, tile] of this.#tiles) if (overlaps(fresh, this.#areaOf(key))) this.#paintTile(key, tile);
+      this.#copy();
+    }, () => {});
   }
 
   /** Draws the tiles just above and below the window while idle, so scrolling finds them ready. */
@@ -348,7 +371,9 @@ export class View {
     }, IDLE);
   }
 
+  #stopped = false;
   stop(): void {
+    this.#stopped = true;
     cancelIdleCallback(this.#ahead);
     this.#kept.clear();
   }

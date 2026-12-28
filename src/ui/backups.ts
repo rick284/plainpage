@@ -2,7 +2,7 @@ import { makeBackup, readBackup, restoreInto, type Paint, type Restored } from '
 import { picturePdf, type PdfPage } from '../files/pdf';
 import { GoogleError } from '../google/client';
 import type { Drive, DriveFile } from '../google/drive';
-import { thumbnail } from '../ink/drawn';
+import { finished } from '../ink/drawn';
 import { printSize } from '../model/make';
 import type { Id } from '../model/types';
 import type { IdbStore } from '../store/idb';
@@ -88,7 +88,7 @@ export class Backups {
 
   readonly #paint: Paint = async (page, strokes, blocks) => {
     const { ink, text } = lookAt(page, { strokes, blocks });
-    const canvas = thumbnail(page, ink, Math.round(Math.min(WIDTH, (TALLEST * page.width) / page.height)), text);
+    const canvas = await finished(page, ink, Math.round(Math.min(WIDTH, (TALLEST * page.width) / page.height)), text);
     const picture = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
     if (!picture) throw new Error('A page could not be drawn');
     return { jpeg: new Uint8Array(await picture.arrayBuffer()), width: canvas.width, height: canvas.height };

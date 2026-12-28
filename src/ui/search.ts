@@ -4,14 +4,14 @@ import { remember, type App } from './context';
 import { h, iconButton } from './dom';
 import { shape } from './shapes';
 
-const FROM: Record<Found['from'], string> = { title: '', tag: 'Tags', typed: 'Typed', meeting: 'Meeting', handwriting: 'Handwriting' };
+const FROM: Record<Found['from'], string> = { title: '', tag: 'Tags', typed: 'Typed', meeting: 'Meeting', handwriting: 'Handwriting', document: 'In the file' };
 /** Kept until the app closes, so coming back from a note shows the same results. */
 let last = '';
 
 /** Finds notes by their titles, tags, typed words and converted handwriting. All on this device. */
 export async function searchScreen(app: App): Promise<HTMLElement> {
-  const [items, { pages, blocks }] = await Promise.all([app.store.items(), app.store.written()]);
-  const index = new Index(items, pages, blocks);
+  const [items, { pages, blocks }, abouts] = await Promise.all([app.store.items(), app.store.written(), app.shelf.abouts()]);
+  const index = new Index(items, pages, blocks, abouts);
   const input = h('input', { type: 'search', 'aria-label': 'Search', placeholder: 'Search', autocomplete: 'off', enterkeyhint: 'search', oninput: () => { last = input.value; draw(); } });
   input.value = last;
   const count = h('p', { class: 'detail found', role: 'status' });
@@ -32,7 +32,7 @@ export async function searchScreen(app: App): Promise<HTMLElement> {
   function draw(): void {
     const found = index.find(input.value);
     list.replaceChildren(...found.map(row));
-    count.textContent = input.value.trim() === '' ? 'Finds titles, tags, typed words, and handwriting you have converted to text.'
+    count.textContent = input.value.trim() === '' ? 'Finds titles, tags, typed words, words in PDFs, and handwriting you have converted to text.'
       : found.length === 0 ? 'Nothing found. Handwriting is found only after Convert to text.' : `${found.length} found`;
   }
   draw();

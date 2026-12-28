@@ -2,7 +2,7 @@ import { Account, WAIT_MS } from './account';
 import { GoogleError } from './client';
 
 /** What the app asks of Drive. Files are found by the marks the app puts on them, never by name or place. */
-export type Kind = 'folder' | 'changes' | 'backup' | 'readme' | 'export';
+export type Kind = 'folder' | 'changes' | 'backup' | 'readme' | 'export' | 'file';
 export interface DriveFile {
   id: string;
   name: string;

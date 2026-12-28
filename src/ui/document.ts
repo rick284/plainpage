@@ -1,4 +1,6 @@
-import { ArrowDownToLine, ChevronLeft, ChevronRight, Ellipsis, Eraser, Lasso, Layers, Menu, Plus, Redo2, SquarePen, Type, Undo2, X, type IconNode } from 'lucide';
+import { behind } from '../ink/behind';
+import { followWords, type Printed } from '../ink/follow';
+import { ArrowDownToLine, ChevronLeft, ChevronRight, Ellipsis, Eraser, FileText, Lasso, Layers, Menu, Paperclip, Plus, Redo2, Send, SquarePen, Type, Undo2, X, type IconNode } from 'lucide';
 import type { Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
 import type { InkOptions, InkSurfaceEvents } from '../ink/InkSurface';
@@ -9,6 +11,8 @@ import { trashedBy } from '../model/library';
 import { itemOps, sizeOf, type PageSize } from '../model/make';
 import type { Id, Item } from '../model/types';
 import type { Touched } from '../store/idb';
+import { addPages, during, handOver, pickFile, take } from './bring';
+import { flatPdf } from '../files/flat';
 import { deviceSize, lastPaper, recall, remember, type App } from './context';
 import { askName, choose } from './dialog';
 import { button, h, icon, iconButton } from './dom';
@@ -39,6 +43,8 @@ export interface DocumentScreen {
   start(): Promise<void>;
   /** Another device changed something that is already saved here. */
   arrived(touched: Touched): void;
+  /** A file has come that pages here may be drawn on. */
+  fileArrived(sha: string): void;
   stop(): void;
 }
 
@@ -96,11 +102,15 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
 
   // Marks
 
+  let printed: { page: Id | null; words: readonly Printed[] } = { page: null, words: [] };
+
   const ink: InkSurfaceEvents = {
     started() { busy = true; selection?.close(); },
     stroke(points, input) {
       busy = false;
-      session.addStroke(points, input, brushOf(slots[pen]));
+      const brush = brushOf(slots[pen]);
+      const along = brush.tool === 'highlighter' && printed.page === session.page.id && recall('follow-words', true) ? followWords(points, printed.words) : null;
+      session.addStroke(along?.points ?? points, input, along ? { ...brush, size: along.size } : brush);
       refresh();
       void takeIn();
     },
@@ -248,6 +258,14 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     editor?.resized();
   });
 
+  /** Read ahead of time, because a line must be saved the moment the pen lifts. */
+  async function readPrinted(): Promise<void> {
+    const { page } = session;
+    if (!page.background || printed.page === page.id || !slots.some((s) => s.tool === 'highlighter')) return;
+    const words = await behind.words(page);
+    if (page.id === session.page.id) printed = { page: page.id, words };
+  }
+
   let turning = 0;
   async function showPage(index: number): Promise<void> {
     const turn = ++turning;
@@ -270,6 +288,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     remember(`page:${item}`, shown);
     refresh();
     pages?.draw();
+    void readPrinted();
     // Ready before they are asked for, so a turn is instant.
     for (const near of [session.pages[index + 1], session.pages[index - 1]]) {
       if (near) requestIdleCallback(() => { if (turn === turning) void session.ink(near).then((list) => { if (turn === turning) view.prepare(near, list, session.layout(near)); }); }, IDLE);
@@ -318,6 +337,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   function setSlot(part: Partial<Slot>): void {
     slots[pen] = { ...slots[pen], ...part };
     saveSlots(slots);
+    void readPrinted();
     refresh();
     panel.redraw();
   }
@@ -392,6 +412,30 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       });
       return [h('div', { class: 'scrubber' }, where, range)];
     });
+  }
+
+  async function insert(): Promise<void> {
+    if (busy) return;
+    selection?.close();
+    editor?.flush();
+    panel.close();
+    const what = await choose<'pages'>('Insert', [{ label: 'Pages from a PDF', value: 'pages', node: FileText }]);
+    if (!what) return;
+    const file = await pickFile(), brought = file && (await take(app, file));
+    if (brought && !stopped) await addPages(app, session, brought);
+    void app.files.run();
+  }
+
+  /** The whole note as one PDF, with the ink on the pages. */
+  async function send(): Promise<void> {
+    if (busy) return;
+    editor?.flush();
+    async function* each() { for (const page of session.pages) { const { ink, text } = await session.glance(page); yield { page, ink: [...ink], text }; } }
+    try {
+      const pdf = await during('Making the PDF', flatPdf(title, each(), (sha) => app.files.get(sha)));
+      const how = await handOver(new File([pdf], `${title.replace(/[<>:"/\\|?*]/g, '-')}.pdf`, { type: 'application/pdf' }));
+      if (how === 'saved') say('Saved with your downloads.');
+    } catch { say('The PDF could not be made. Nothing was changed. If a page has not arrived from Google Drive yet, try again once it has.'); }
   }
 
   function openPages(): void {
@@ -490,6 +534,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     eraser: iconButton(Eraser, 'Eraser', tapEraser),
     lasso: iconButton(Lasso, 'Lasso', () => { if (!busy) { panel.close(); useMode('lasso'); } }),
     type: iconButton(Type, 'Type', tapType),
+    insert: iconButton(Paperclip, 'Insert', () => void insert()),
+    send: iconButton(Send, 'Send', () => void send()),
     undo: iconButton(Undo2, 'Undo', () => void step('undo')),
     redo: iconButton(Redo2, 'Redo', () => void step('redo')),
     back: iconButton(ChevronLeft, 'Previous page', act(() => void showPage(session.index - 1))),
@@ -502,9 +548,9 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   const bar = new Toolbar([
     entry(tools.close, 'Close'),
     ...(phone ? [entry(tools.write, 'Write', 6)] : []),
-    entry(tools.a, 'Pen A'), entry(tools.b, 'Pen B'), entry(tools.eraser, 'Eraser'), entry(tools.lasso, 'Lasso', 9), entry(tools.type, 'Type'), entry(tools.undo, 'Undo'),
+    entry(tools.a, 'Pen A'), entry(tools.b, 'Pen B'), entry(tools.eraser, 'Eraser'), entry(tools.lasso, 'Lasso', 9), entry(tools.type, 'Type'), entry(tools.insert, 'Insert', 4.5), entry(tools.undo, 'Undo'),
     entry(tools.redo, 'Redo', 5), entry(tools.back, 'Previous page', 1), entry(tools.count, 'Pages', 4),
-    entry(tools.forward, 'Next page', 2), entry(tools.sheet, 'Layers and paper', 3), entry(tools.more, 'More'),
+    entry(tools.forward, 'Next page', 2), entry(tools.sheet, 'Layers and paper', 3), entry(tools.send, 'Send', 0), entry(tools.more, 'More'),
   ]);
   // Closed, the bar leaves this. On the phone it is the pen button, which goes straight to writing.
   const opener = h('button', { type: 'button', class: 'icon opener', onclick: () => {
@@ -573,6 +619,10 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       if (touched.items.has(item)) {
         void app.store.items().then((items) => { title = items.find((i) => i.id === item)?.title ?? title; refresh(); });
       }
+    },
+    fileArrived(sha) {
+      if (session.page.background?.file === sha) { printed = { page: null, words: [] }; void readPrinted(); view.redraw(); strip?.redraw(); }
+      pages?.draw();
     },
     stop() {
       editor?.stop();

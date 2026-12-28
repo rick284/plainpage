@@ -39,7 +39,7 @@ export async function settingsScreen(app: App, signIn: URLSearchParams): Promise
       : kind === 'reconnect' ? [button('Reconnect', doing(() => connect(app)))]
         : [
           button('Sync now', doing(async () => { await app.sync.now(); return null; })),
-          kind === 'gone' && button('Start a new folder', doing(async () => { await app.sync.startAgain(); return null; })),
+          kind === 'gone' && button('Start a new folder', doing(async () => { await app.files.startAgain(); await app.sync.startAgain(); return null; })),
           button('Disconnect', doing(() => disconnectAll(app))),
         ].filter((b) => b !== false)));
     if (kind !== 'off') void showBackup();
@@ -118,7 +118,8 @@ export async function settingsScreen(app: App, signIn: URLSearchParams): Promise
         : 'Not ready. Open the app once with a connection.'),
       line('Phase 0 tests', h('ul', {}, link('/ink.html', 'Ink test'), link('/google.html', 'Google test'))),
       line('Licences', h('ul', {},
-        link('/licences/inter.txt', 'Inter'), link('/licences/newsreader.txt', 'Newsreader'), link('/licences/lucide.txt', 'Lucide icons'))),
+        link('/licences/inter.txt', 'Inter'), link('/licences/newsreader.txt', 'Newsreader'), link('/licences/caveat.txt', 'Caveat'), link('/licences/jetbrains-mono.txt', 'JetBrains Mono'),
+        link('/licences/pdfjs.txt', 'PDF.js'), link('/licences/pdf-lib.txt', 'pdf-lib'), link('/licences/foxit-fonts.txt', 'Foxit fonts'), link('/licences/liberation-fonts.txt', 'Liberation fonts'), link('/licences/lucide.txt', 'Lucide icons'))),
       h('p', { class: 'detail' }, `Built ${__BUILD__}`)));
 }
 

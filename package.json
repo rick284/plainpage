@@ -18,6 +18,8 @@
     "@anthropic-ai/sdk": "^1.25.0",
     "@netlify/blobs": "^11.1.15",
     "lucide": "^1.96.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
     "perfect-freehand": "^1.2.3"
   },
   "devDependencies": {

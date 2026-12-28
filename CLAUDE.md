@@ -38,6 +38,7 @@ Choices that add to or differ from it are in `docs/DECISIONS.md`. Gate results a
 - `src/google/calendar.ts`: every request to Google Calendar. `sendUpdates` is always sent, and is `none` unless the person has just chosen otherwise.
 - `src/calendar`: this device's copy of the calendar, in its own database, edits, and the printed heading on a meeting note. `tests/fakeCalendar.ts` pretends to be Google Calendar.
 - `src/google/drive.ts`: every request to Drive. `tests/fakeDrive.ts` pretends to be Drive for the unit and browser checks.
-- `src/files`: backups, with our own ZIP and PDF writers
+- `src/files`: backups, with our own ZIP and PDF writers. Files brought in: `bring.ts` checks them, `shelf.ts` keeps them, `pdfs.ts` reads them, `backdrops.ts` draws them under ink, `flat.ts` makes the PDF that is sent.
+- `src/sync/files.ts`: copies whole files to and from Drive, after notes and apart from them
 - `spike/`, `ink.html`, `google.html`: the Phase 0 test pages, kept until their checks are done
 - `netlify/lib/auth.ts`: all sign-in logic. The files in `netlify/functions` only connect it to Netlify.

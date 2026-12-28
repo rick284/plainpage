@@ -2,6 +2,7 @@ import { decodePoints, encodePoints } from '../model/codec';
 import { drawText, type TextLayout } from '../text/layout';
 import { ulid } from '../model/id';
 import type { Id, InkPoint, Page, Stroke } from '../model/types';
+import { behind } from './behind';
 import { boundsOf, outlinesOf, overlaps, paintOutlines, reachOf, type Bounds, type Outline } from './brush';
 import { drawPrint } from './papers';
 
@@ -27,7 +28,7 @@ export function standIn(from: Drawn, points: InkPoint[], change: Partial<Stroke>
 
 export const PAPER_COLOUR = '#F6F3EA';
 
-type Sheet = Pick<Page, 'width' | 'height' | 'paper' | 'layers' | 'heading'>;
+type Sheet = Pick<Page, 'width' | 'height' | 'paper' | 'layers' | 'heading' | 'background'>;
 
 /** Which layer a stroke draws on. Ink whose layer has gone shows on the lowest, never vanishes. */
 export function layerIndex(page: Pick<Page, 'layers'>, layer: Id): number {
@@ -46,6 +47,7 @@ export function inOrder(page: Pick<Page, 'layers'>, ink: Iterable<Drawn>, hidden
 export function paintSheet(ctx: CanvasRenderingContext2D, page: Sheet, ordered: readonly Drawn[], area: Bounds, text: TextLayout | null = null): void {
   ctx.fillStyle = PAPER_COLOUR;
   ctx.fillRect(0, 0, page.width, page.height);
+  if (page.background) behind.draw(ctx, page, area);
   drawPrint(ctx, page, area);
   const paint = (d: Drawn) => { if (overlaps(d.bounds, area)) paintOutlines(ctx, d.outlines, d.stroke); };
   // Highlighter goes under the words, and all other ink over them.
@@ -53,6 +55,12 @@ export function paintSheet(ctx: CanvasRenderingContext2D, page: Sheet, ordered: 
   ordered.slice(0, over).forEach(paint);
   if (text) drawText(ctx, text, area);
   ordered.slice(over).forEach(paint);
+}
+
+/** The same as `thumbnail`, once the page's file has been read. */
+export async function finished(page: Sheet, ink: Iterable<Drawn>, width: number, text: TextLayout | null = null): Promise<HTMLCanvasElement> {
+  await behind.want(page, width / page.width, null);
+  return thumbnail(page, ink, width, text);
 }
 
 /** A picture of a whole page, `width` pixels across. */

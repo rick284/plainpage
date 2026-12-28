@@ -194,7 +194,7 @@ With a pretend Google Calendar. This does not count towards the gate: the real o
 
 | | Decision | Date |
 |---|---|---|
-| Phase 5, may start Phase 6 | | |
+| Phase 5, may start Phase 6 | Owner: "Move onto Phase 6". The checks above, and those of Phases 3 and 4, are still open | 28 Dec 2026 |
 
 ### Tested by machine, 28 December 2026
 
@@ -206,6 +206,32 @@ With a pretend reader. This does not count towards the gate: no real handwriting
 - Reading: refused without sign-in, key or cap; the cap held with four requests at once; pages declined, cut short or garbled change nothing.
 - Search over 5,000 made-up pages in under half a second, and in the browser with no connection.
 - As a phone, with the space a keyboard leaves: the line being typed stays in view and one finger scrolls. A real phone keyboard has not been tried.
+
+## Phase 6: bringing in and sending out
+
+Built in the spec's order. **PDF is built.** Photos, Docs and Word, web pages, slides and sheets, cards and capture are not.
+
+**Gate:** the checks below. The rest of the gate is added as each part is built.
+
+| PDF, on the real devices | Result |
+|---|---|
+| Five real PDFs go in, are drawn on, and come back with Send | |
+| Ink drawn on the Surface sits in the same place on the phone (needs Google) | |
+| A 200-page PDF turns pages without holding up the pen | |
+| One opens in flight mode after it has been opened once | |
+| The original is unchanged | |
+| A rotated and a cropped PDF line up | |
+
+### Tested by machine, 28 December 2026
+
+With PDFs made for the test, not real ones, and a pretend Google Drive. This does not count towards the gate.
+
+- Pages turned 90, 180 and 270 degrees, and a cropped one: each part lands within 3 pixels of where it should.
+- Drawn on, sent, and brought back in: ink within 3 pixels of where it was, for a plain, a turned and a cropped page. The eraser leaves the page alone.
+- The original kept here, and the copy in the pretend Drive, are the same byte for byte.
+- 200 pages: about 2 seconds to open, page turns under 60 ms, and nothing held up for longer than 75 ms while pages were drawn.
+- Some or all pages added before or after a page, with undo. Damaged, locked and wrong files are refused with a reason.
+- A second device lists the PDF at once, fetches it only when opened, and then shows it with no connection.
 
 ## Phase 0, already tested by machine
 

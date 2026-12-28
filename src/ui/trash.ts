@@ -1,5 +1,5 @@
 import { ChevronLeft } from 'lucide';
-import { thumbnail } from '../ink/drawn';
+import { finished } from '../ink/drawn';
 import { daysLeft, parentOf, TRASH_DAYS, trashedBy } from '../model/library';
 import { itemOps } from '../model/make';
 import type { DeletedPage, StoredItem } from '../model/reduce';
@@ -22,9 +22,9 @@ export async function trashScreen(app: App): Promise<HTMLElement> {
     if (!from || daysLeft(d.removedAt) <= 0) continue;
     const { strokes, blocks } = await app.store.content(d.page.id);
     // Blank pages, such as one added and undone, are not worth showing.
-    if (strokes.length + blocks.length === 0) continue;
+    if (strokes.length + blocks.length === 0 && !d.page.background) continue;
     const { ink, text } = lookAt(d.page, { strokes, blocks });
-    const picture = h('span', { class: 'picture' }, thumbnail(d.page, ink, Math.round(56 * devicePixelRatio), text));
+    const picture = h('span', { class: 'picture' }, await finished(d.page, ink, Math.round(56 * devicePixelRatio), text));
     pages.push({ ...d, picture, from });
   }
 

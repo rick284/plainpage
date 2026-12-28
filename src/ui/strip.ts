@@ -81,6 +81,7 @@ export class Strip {
     this.#move(this.#at.x, this.#at.y);
   }
 
+  redraw(): void { this.#view.redraw(); }
   change(remove: readonly Drawn[], add: readonly Drawn[]): void { this.#view.change(remove, add); }
 
   stop(): void {

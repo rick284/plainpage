@@ -11,12 +11,17 @@ import { copyPhase0 } from './store/phase0';
 import { Saver } from './store/saver';
 import type { NewOp } from './store/store';
 import { Sync } from './sync/sync';
+import { FileSync } from './sync/files';
+import { Shelf } from './files/shelf';
+import { Backdrops } from './files/backdrops';
+import { describe } from './files/bring';
+import { putBehind } from './ink/behind';
 import { Backups } from './ui/backups';
 import { documentScreen, type DocumentScreen } from './ui/document';
 import { deviceSize, lastSize, type App } from './ui/context';
 import { h } from './ui/dom';
 import { calendarScreen } from './ui/calendar';
-import { FAVOURITES, filesScreen, NOTEBOOKS, tagged } from './ui/files';
+import { FAVOURITES, filesScreen, NOTEBOOKS, PDFS, tagged } from './ui/files';
 import { searchScreen } from './ui/search';
 import { settingsScreen } from './ui/settings';
 import { tagsScreen } from './ui/tags';
@@ -40,7 +45,7 @@ const calendar = new Calendar(new CalendarApi(account), new CalendarStore(), asy
 const sync = new Sync(store, drive, {
   status(status) {
     app.watch?.(status);
-    if (status.kind === 'ok' && !status.working && status.waiting === 0) void backups.weekly();
+    if (status.kind === 'ok' && !status.working && status.waiting === 0) { void files.run(); void backups.weekly(); }
   },
   arrived(touched) {
     if (open) open.arrived(touched);
@@ -59,8 +64,21 @@ const backups = new Backups(store, drive, async () => {
   do await new Promise((resolve) => requestIdleCallback(resolve, { timeout: 200 })); while (open && (await new Promise((resolve) => setTimeout(resolve, 1000)), true));
 });
 
+const shelf = new Shelf();
+const files = new FileSync(store, shelf, drive, {
+  arrived(sha) { backdrops.forget(sha); open?.fileArrived(sha); },
+  describe: (sha) => describe(shelf, sha),
+  // The Surface keeps every file. The phone fetches one when it is opened.
+  async wanted(assets) { return new Set(app.phone ? [] : assets.map((a) => a.sha256)); },
+  async alone(work) {
+    return navigator.locks.request('plainpage-files', { ifAvailable: true }, async (lock) => { if (lock) await work(); return lock !== null; });
+  },
+});
+const backdrops = new Backdrops((sha) => files.get(sha), /Android/i.test(navigator.userAgent) ? 50e6 : 90e6);
+putBehind(backdrops);
+
 const app: App = {
-  store, saver, sync, backups, calendar, fresh: null, watch: null, persisted: null, offlineReady: null,
+  store, saver, sync, backups, calendar, shelf, files, fresh: null, watch: null, persisted: null, offlineReady: null,
   phone: /Android/i.test(navigator.userAgent),
   go(route) {
     if (location.hash === `#/${route}`) void show();
@@ -81,6 +99,7 @@ async function screenFor(route: string): Promise<HTMLElement | DocumentScreen> {
   if (kind === 'calendar') return calendarScreen(app, id);
   if (kind === 'search') return searchScreen(app);
   if (kind === 'notebooks') return filesScreen(app, null, NOTEBOOKS);
+  if (kind === 'pdfs') return filesScreen(app, null, PDFS);
   if (kind === 'favourites') return filesScreen(app, null, FAVOURITES);
   if (kind === 'tags') return tagsScreen(app);
   if (kind === 'tag' && id) return filesScreen(app, null, tagged(decodeURIComponent(id)));

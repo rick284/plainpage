@@ -2,6 +2,8 @@ import type { Id } from '../model/types';
 import type { Calendar } from '../calendar/calendar';
 import { ALL_SIZES, PHONE_PAGE, SURFACE_PAGE, type PageSize } from '../model/make';
 import { PAPERS } from '../model/tools';
+import type { Shelf } from '../files/shelf';
+import type { FileSync } from '../sync/files';
 import type { IdbStore } from '../store/idb';
 import type { Saver } from '../store/saver';
 import type { NewOp } from '../store/store';
@@ -14,6 +16,9 @@ export interface App {
   sync: Sync;
   backups: Backups;
   calendar: Calendar;
+  /** Whole files kept on this device, and the copying of them to and from Drive. */
+  shelf: Shelf;
+  files: FileSync;
   /** A note just made, which opens ready to write on. */
   fresh: Id | null;
   /** Set by the screen being shown, to follow syncing as it happens. */

@@ -1,5 +1,5 @@
 import { ChevronLeft, Notebook, Plus, Undo2 } from 'lucide';
-import { thumbnail } from '../ink/drawn';
+import { finished } from '../ink/drawn';
 import { ulid } from '../model/id';
 import { trashedBy } from '../model/library';
 import { itemOps } from '../model/make';
@@ -28,7 +28,7 @@ export function pagesView(app: App, session: DocumentSession, parent: Id | null,
       if (!isIntersecting) continue;
       observer.unobserve(target);
       const page = session.pages.find((p) => p.id === (target as HTMLElement).dataset['page']);
-      if (page) void session.glance(page).then(({ ink, text }) => target.replaceChildren(thumbnail(page, ink, THUMB * devicePixelRatio, text)));
+      if (page) void session.glance(page).then(({ ink, text }) => finished(page, ink, THUMB * devicePixelRatio, text)).then((picture) => target.replaceChildren(picture));
     }
   });
 

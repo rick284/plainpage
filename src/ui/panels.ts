@@ -1,3 +1,4 @@
+import { recall, remember } from './context';
 import { askColour } from './dialog';
 import { Eye, EyeOff, Trash2, Palette } from 'lucide';
 import { colourName, COLOURS, PAPERS, SIZE_NAMES, TOOLS } from '../model/tools';
@@ -76,9 +77,11 @@ export function penPanel(slot: Slot, phone: boolean, change: (part: Partial<Slot
   const tools = [...first, ...(Object.keys(TOOLS) as Tool[]).filter((t) => !first.includes(t))];
   // One picked from More colours joins the nine while it is in use.
   const near = COLOURS.some(([, c]) => c === slot.color) ? COLOURS : [...COLOURS, [colourName(slot.color), slot.color] as const];
+  const follow = pressed(button('Follow printed words', () => { const on = !recall('follow-words', true); remember('follow-words', on); pressed(follow, on); }), recall('follow-words', true));
   return [
     h('h2', {}, 'Pen'),
     h('div', { class: 'choices' }, ...tools.map((t) => pressed(button(TOOLS[t].name, () => change({ tool: t }), TOOL_ICONS[t]), t === slot.tool))),
+    ...(slot.tool === 'highlighter' ? [h('div', { class: 'rows' }, follow)] : []),
     h('h2', {}, 'Thickness'),
     h('div', { class: 'choices three' }, ...SIZE_NAMES.map((name, i) => pressed(button(name, () => change({ size: i as Slot['size'] })), i === slot.size))),
     h('h2', {}, `Colour: ${colourName(slot.color).toLowerCase()}`),

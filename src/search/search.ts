@@ -3,7 +3,7 @@ import type { StoredBlock, StoredItem, StoredPage } from '../model/reduce';
 import type { Id } from '../model/types';
 import { sortBlocks, textOf } from '../text/blocks';
 
-export interface Found { item: StoredItem; /** Null when it is the note itself that matched. */ page: Id | null; number: number; text: string; from: 'title' | 'tag' | 'typed' | 'meeting' | 'handwriting' }
+export interface Found { item: StoredItem; /** Null when it is the note itself that matched. */ page: Id | null; number: number; text: string; from: 'title' | 'tag' | 'typed' | 'meeting' | 'handwriting' | 'document' }
 interface Entry { item: StoredItem; page: Id | null; number: number; from: Found['from']; text: string; plain: string }
 
 /** Small letters without accents, so "cafe" finds "Café". Keeps one letter for one letter, so places still match. */
@@ -20,7 +20,8 @@ const MOST = 200;
 export class Index {
   readonly #entries: Entry[] = [];
 
-  constructor(items: readonly StoredItem[], pages: readonly StoredPage[], blocks: readonly StoredBlock[]) {
+  constructor(items: readonly StoredItem[], pages: readonly StoredPage[], blocks: readonly StoredBlock[], abouts: readonly { sha: string; text: readonly string[] }[] = []) {
+    const files = new Map(abouts.map((a) => [a.sha, a.text]));
     const all = new Map(items.map((i) => [i.id, i])), of = new Map<Id, StoredPage[]>(), words = new Map<Id, StoredBlock[]>();
     for (const p of pages) { const list = of.get(p.item); if (list) list.push(p); else of.set(p.item, [p]); }
     for (const b of blocks) { const list = words.get(b.page); if (list) list.push(b); else words.set(b.page, [b]); }
@@ -33,6 +34,7 @@ export class Index {
         add(p.id, i + 1, 'typed', sortBlocks(words.get(p.id) ?? []).map(textOf).join('\n'));
         add(p.id, i + 1, 'meeting', (p.heading?.lines ?? []).map((l) => l.text).join(' '));
         add(p.id, i + 1, 'handwriting', p.reading?.text ?? '');
+        if (p.background) add(p.id, i + 1, 'document', files.get(p.background.file)?.[p.background.page - 1] ?? '');
       }
     }
   }
@@ -41,7 +43,7 @@ export class Index {
   find(query: string): Found[] {
     const words = plain(query).split(/\s+/).filter(Boolean);
     if (words.length === 0) return [];
-    const rank = { title: 0, tag: 1, typed: 2, meeting: 2, handwriting: 2 };
+    const rank = { title: 0, tag: 1, typed: 2, meeting: 2, handwriting: 2, document: 2 };
     return this.#entries.filter((e) => words.every((w) => e.plain.includes(w)))
       .sort((a, b) => rank[a.from] - rank[b.from]).slice(0, MOST)
       .map(({ item, page, number, from, text, plain }) => ({ item, page, number, from, text: snippet(text, plain, words) }));
