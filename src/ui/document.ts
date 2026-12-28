@@ -1,12 +1,12 @@
 import { behind } from '../ink/behind';
 import { followWords, type Printed } from '../ink/follow';
-import { ArrowDownToLine, Camera, ChevronLeft, ChevronRight, Ellipsis, Eraser, FileText, Image, Lasso, Layers, Menu, MousePointer2, Paperclip, Plus, Redo2, Send, SquarePen, Type, Undo2, X, type IconNode } from 'lucide';
+import { ArrowDownToLine, BoxSelect, Camera, ChevronLeft, ChevronRight, ClipboardPaste, CopyPlus, Ellipsis, Eraser, FileText, Image, Lasso, Layers, Menu, MousePointer2, Paperclip, Plus, Redo2, Send, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
 import { isInk, type Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
-import type { InkOptions, InkSurfaceEvents } from '../ink/InkSurface';
+import type { InkOptions, InkSurfaceEvents, PointedAt } from '../ink/InkSurface';
 import { boxOnPage, toPage } from '../ink/place';
 import { touches } from '../ink/pictures';
-import { circled } from '../ink/select';
+import { circled, lineAt, wordAround } from '../ink/select';
 import { IDLE, View } from '../ink/View';
 import { WebInkSurface } from '../ink/WebInkSurface';
 import { trashedBy } from '../model/library';
@@ -20,6 +20,7 @@ import { deviceSize, lastPaper, recall, remember, type App } from './context';
 import { askName, choose } from './dialog';
 import { button, h, icon, iconButton } from './dom';
 import { eventDetails } from './event';
+import { closeMenu, openMenu, type MenuEntry } from './menu';
 import { pagesView, type PagesView } from './pages';
 import { eraserPanel, Panel, penPanel, sheetPanel, type EraserKind } from './panels';
 import { Selection } from './selection';
@@ -122,6 +123,19 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     erase(x, y, first, reach) { session.erase(x, y, first, eraser === 'line' ? 'line' : 'part', reach); },
     eraseEnd() { busy = false; session.eraseEnd(); refresh(); void takeIn(); },
     eraseDropped() { busy = false; session.eraseDrop(); void takeIn(); },
+    boxing(add) {
+      kept = add ? [...(selection?.items ?? [])] : [];
+      busy = true;
+      closeMenu();
+      selection?.close();
+    },
+    boxed(corners) {
+      busy = false;
+      const caught = new Set([...kept, ...circled(session.visible(), corners)]);
+      if (caught.size > 0) select([...caught]); else void takeIn();
+    },
+    pointed: (at, add) => tapped(at, add),
+    menu: (at) => pageMenu(at),
     lasso(loop) {
       busy = false;
       const caught = loop.length > 2 ? circled(session.visible(), loop) : [];
@@ -136,7 +150,88 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   };
   /** The topmost picture at a spot on the page. */
   const pictureAt = (at: { x: number; y: number }) => session.visible().filter((d) => touches(d, at)).sort((a, b) => (a.picture!.order < b.picture!.order ? 1 : -1))[0];
+  /** What was chosen before a box that adds to it. */
+  let kept: Drawn[] = [];
+  /** What the pointer is on: ink first, because it lies on top of pictures. */
+  const thingAt = (at: PointedAt) => lineAt(session.visible(), at, at.reach) ?? pictureAt(at) ?? null;
   let lastTap = { x: 0, y: 0, time: 0 };
+  /** Two taps close together, wherever they were noticed. */
+  function second({ x, y }: { x: number; y: number }): boolean {
+    const now = performance.now(), twice = now - lastTap.time < DOUBLE_MS && Math.hypot(x - lastTap.x, y - lastTap.y) < DOUBLE_NEAR;
+    lastTap = { x, y, time: now };
+    return twice;
+  }
+
+  /** A tap with the pointer, a finger, or on what is already chosen. */
+  function tapped(at: PointedAt, add = false): void {
+    if (editor?.touched) return;
+    const { scale } = view.place, twice = second(at.client), had = selection?.items ?? [], held = selection?.covers(at.client) === true;
+    const box = session.layout()?.boxes.find((b) => at.y >= b.top && at.y < b.top + b.height);
+    const tick = box?.block.style === 'checkbox' && !busy ? tickBox(box) : null, near = 16 / scale;
+    const ticked = tick !== null && at.x > tick.x - near && at.x < box!.x && at.y > tick.y - near;
+    const found = mode === 'point' && writing && !busy && !ticked ? thingAt(at) : null;
+    if (found) {
+      const on = had.some((d) => d.stroke.id === found.stroke.id);
+      if (add) {
+        const next = on ? had.filter((d) => d.stroke.id !== found.stroke.id) : [...had, found];
+        if (next.length > 0) select(next); else selection?.close();
+      } else if (twice && isInk(found)) select(wordAround(session.visible(), found));
+      else if (!on || had.length > 1) select([found]);
+      return;
+    }
+    if (selection) { if (!held && !add) selection.close(); return; }
+    const spot = () => { const b = stage.getBoundingClientRect(); return { x: at.client.x - b.left, y: at.client.y - b.top }; };
+    if (mode === 'type' && writing) { openEditor(spot()); return; }
+    if (ticked) { lastTap.time = 0; session.toggleTick(box!.id); return; }
+    // The first tap may have shown or hidden the bar. Typing shows it either way.
+    if (twice && box && !busy) { useMode('type'); openEditor(spot()); return; }
+    if (phone && !writing) { barOpen = !barOpen; refresh(); }
+  }
+
+  /** The menu of a right click, or of holding still with the pointer. */
+  function pageMenu(at: PointedAt): void {
+    if (busy || !writing || !shown) return;
+    panel.close();
+    if (!selection?.covers(at.client)) {
+      const found = thingAt(at);
+      if (found) select([found]); else selection?.close();
+    }
+    const pasting: MenuEntry = { label: 'Paste', run: act(() => paste(at)), node: ClipboardPaste, keys: 'Ctrl+V', off: clip.length === 0 };
+    const chosen = selection;
+    if (chosen) {
+      const [only] = chosen.items, one = chosen.items.length === 1 && isInk(only!) ? only! : null;
+      const word = one && wordAround(session.visible(), one);
+      chosen.quiet = true;
+      openMenu(at.client, 'Selected', chosen.entries([pasting], word && word.length > 1 ? () => select(word) : null), () => { if (selection === chosen) chosen.quiet = false; });
+      return;
+    }
+    openMenu(at.client, 'Page', [
+      pasting,
+      { label: 'Select all', run: selectAll, node: BoxSelect, keys: 'Ctrl+A', off: session.visible().length === 0 },
+      { label: 'Insert photo or PDF', run: () => void insert(), node: Paperclip },
+      'line',
+      { label: 'Undo', run: () => void step('undo'), node: Undo2, off: !session.canUndo },
+      { label: 'Redo', run: () => void step('redo'), node: Redo2, off: !session.canRedo },
+      'line',
+      { label: 'New page', run: act(() => session.addPage()), node: Plus },
+      { label: 'Duplicate page', run: act(() => void session.duplicatePages(new Set([session.page.id]))), node: CopyPlus },
+      { label: 'Delete page', run: act(deletePage), node: Trash2, off: session.pages.length < 2 },
+    ]);
+  }
+
+  function selectAll(): void {
+    const all = session.visible();
+    if (busy || all.length === 0) return;
+    useMode('point');
+    select(all);
+  }
+
+  function deletePage(): void {
+    if (session.pages.length < 2) { say('A note keeps at least one page. To delete the note, use its menu in My files.'); return; }
+    session.removePages(new Set([session.page.id]));
+    say('Page deleted. Undo brings it back.');
+  }
+
   const gestures = new Gestures({
     move(dx, dy) { view.moveBy(dx, dy); moved(); },
     zoom(factor, x, y) { view.zoomBy(factor, x, y); moved(); },
@@ -144,24 +239,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     turn(angle, x, y) { if (editor) return; view.turnBy(angle, x, y); moved(); },
     loosen: () => view.loosen(),
     end() { view.settle(); moved(); },
-    tap(x, y) {
-      if (editor?.touched) return;
-      const { scale } = view.place, at = toPage(view.place, { x, y });
-      const box = session.layout()?.boxes.find((b) => at.y >= b.top && at.y < b.top + b.height), now = performance.now();
-      const twice = box && now - lastTap.time < DOUBLE_MS && Math.hypot(x - lastTap.x, y - lastTap.y) < DOUBLE_NEAR;
-      lastTap = { x, y, time: now };
-      const picture = mode === 'point' && writing && !busy ? pictureAt(at) : null;
-      if (picture) { select([picture]); return; }
-      if (selection) { selection.close(); return; }
-      if (mode === 'type' && writing) { openEditor({ x, y }); return; }
-      if (box?.block.style === 'checkbox' && !busy) {
-        const tick = tickBox(box), near = 16 / scale;
-        if (at.x > tick.x - near && at.x < box.x && at.y > tick.y - near) { lastTap.time = 0; session.toggleTick(box.id); return; }
-      }
-      // The first tap may have shown or hidden the bar. Typing shows it either way.
-      if (twice && !busy) { useMode('type'); openEditor({ x, y }); return; }
-      if (phone && !writing) { barOpen = !barOpen; refresh(); }
-    },
+    tap(x, y) { const b = stage.getBoundingClientRect(); tapped(spotAt({ x: x + b.left, y: y + b.top }, true)); },
     undo: () => void step('undo'),
     redo: () => void step('redo'),
     swipe(direction) {
@@ -178,11 +256,18 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   }, () => ({ width: stage.clientWidth, height: stage.clientHeight }));
   const surface = new WebInkSurface(host, ink, gestures, brushOf(slots[pen]));
 
+  const spotAt = (client: { x: number; y: number }, finger = false): PointedAt => {
+    const box = stage.getBoundingClientRect();
+    return { ...toPage(view.place, { x: client.x - box.left, y: client.y - box.top }), reach: (finger ? 18 : 10) / view.place.scale, client };
+  };
+
   function select(caught: Drawn[]): void {
     selection?.close();
     selection = new Selection({
       stage, view, session, moved, say,
       copy: (list) => { clip = [...list]; },
+      tapped: (at, add, finger) => { if (mode === 'point') tapped(spotAt(at, finger), add); },
+      menu: (at) => pageMenu(spotAt(at)),
       convert: (list) => void toText(list),
       closed: () => { selection = null; refresh(); void takeIn(); },
     }, caught);
@@ -572,7 +657,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     const options: { label: string; value: () => void; node?: IconNode }[] = [
       ...bar.folded.filter((i) => !(i.el as HTMLButtonElement).disabled).map((i) => ({ label: i.el === tools.write ? tools.write.title : i.name, value: i.run })),
       ...(clip.length > 0 ? [{ label: 'Paste', value: () => paste() }] : []),
-      { label: 'New page', value: () => session.addPage() },
+      { label: 'New page', value: () => session.addPage(), node: Plus },
+      ...(session.pages.length > 1 ? [{ label: 'Delete page', value: deletePage, node: Trash2 }] : []),
       { label: 'Go to page', value: scrub },
       ...(phone ? [{ label: strip ? 'Close writing strip' : 'Writing strip', value: strip ? closeStrip : openStrip }] : []),
       ...(view.isWhole ? [] : [{ label: 'Full page', value: () => { view.showWhole(); moved(); } }]),
@@ -636,7 +722,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   function refresh(): void {
     const options: InkOptions = {
       mode: mode === 'eraser' ? (eraser === 'circle' ? 'lasso' : 'erase') : mode === 'lasso' ? 'lasso' : 'draw',
-      fingerDraws: phone, reading: !writing || mode === 'type' || mode === 'point', pointing: mode === 'point',
+      fingerDraws: phone, reading: !writing || mode === 'type' || mode === 'point', pointing: writing && mode === 'point',
     };
     for (const s of [surface, strip]) {
       s?.setOptions(options);
@@ -674,6 +760,20 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     if (shown) moved();
   }
 
+  /** Keys for what is chosen, unless words are being typed or a box is open. */
+  function key(e: KeyboardEvent): void {
+    const at = e.target as HTMLElement;
+    if (editor || busy || pages || !writing || at.closest('input, textarea, select, dialog, [contenteditable]') || document.querySelector('dialog')) return;
+    const name = e.key.toLowerCase();
+    const work = e.ctrlKey || e.metaKey
+      ? e.shiftKey || e.altKey ? null : { a: selectAll, v: clip.length > 0 ? act(() => paste()) : null, ...(selection && { x: () => selection?.cut(), c: () => selection?.copy(), d: () => selection?.duplicate() }) }[name]
+      : selection && { delete: () => selection?.remove(), backspace: () => selection?.remove(), escape: () => selection?.close() }[name];
+    if (!work) return;
+    e.preventDefault();
+    work();
+  }
+  document.addEventListener('keydown', key);
+
   el.append(bar.el, desk, opener);
   refresh();
   observer.observe(stage);
@@ -698,6 +798,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       editor?.stop();
       editor = null;
       stopped = true;
+      closeMenu();
+      document.removeEventListener('keydown', key);
       selection?.close();
       closeStrip();
       pages?.stop();

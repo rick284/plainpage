@@ -82,6 +82,9 @@ export class Gestures {
     this.#middle = this.#measure();
   }
 
+  /** It moves the page and is not a tap. */
+  notATap(): void { this.#isTap = false; }
+
   move(id: number, x: number, y: number, time = this.#startedAt): void {
     const finger = this.#fingers.get(id);
     if (!finger) return;

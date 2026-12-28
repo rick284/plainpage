@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 import type { Drawn } from '../src/ink/drawn';
 import { eraseFrom } from '../src/ink/erase';
 import { Gestures } from '../src/ink/gestures';
-import { circled, moved } from '../src/ink/select';
+import { circled, lineAt, moved, wordAround } from '../src/ink/select';
 import { boxOnPage, boxOnScreen, squared, toPage, toScreen } from '../src/ink/place';
 import { cropped, lies, movedPicture, pictured, touches } from '../src/ink/pictures';
 import { recognise } from '../src/ink/shapes';
@@ -256,4 +256,27 @@ test('a placed picture turns, resizes and crops about the right spots, and can b
   const before = spot(now as typeof o, 0.4, 0.3), after = spot(less as typeof o, 0.4, 0.3, crop);
   expect(Math.hypot(before.x - after.x, before.y - after.y)).toBeLessThan(1e-6);
   expect([back.crop, Math.round(back.w), Math.round(back.h), Math.round(back.x), Math.round(back.y)]).toEqual([undefined, 800, 400, Math.round(now.x), Math.round(now.y)]);
+});
+
+describe('choosing handwriting by tapping it', () => {
+  const line = (id: string, ...spots: [number, number][]): Drawn => {
+    const points = spots.map(([x, y]) => ({ x, y, pressure: 0.5, tiltX: 0, tiltY: 0, t: 0 })), xs = spots.map((s) => s[0]), ys = spots.map((s) => s[1]);
+    return {
+      points, outlines: [], bounds: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) },
+      stroke: { id, page: 'p', layer: 'l', tool: 'ballpoint', color: '#000000', size: 2, brushVersion: 1, seed: 0, input: 'pen', points: new Uint8Array() },
+    };
+  };
+  const a = line('a', [0, 0], [20, 60]), b = line('b', [28, 0], [28, 60]), c = line('c', [38, 10], [60, 60]);
+  const far = line('far', [130, 0], [150, 60]), arrow = line('arrow', [62, 60], [900, 300]), beyond = line('beyond', [905, 300], [930, 340]);
+  const all = [a, b, c, far, arrow, beyond], ids = (list: Drawn[]) => list.map((d) => d.stroke.id).sort();
+
+  test('the nearest line within reach', () => {
+    expect(lineAt(all, { x: 31, y: 30 }, 10)).toBe(b);
+    expect(lineAt(all, { x: 480, y: 185 }, 10)).toBe(arrow);
+    expect(lineAt(all, { x: 95, y: 20 }, 10)).toBeNull();
+  });
+  test('the word around it stops at a gap, and at a long line', () => {
+    expect(ids(wordAround(all, a))).toEqual(['a', 'b', 'c']);
+    expect(ids(wordAround(all, far))).toEqual(['far']);
+  });
 });

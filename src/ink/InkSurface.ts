@@ -10,9 +10,12 @@ export interface InkOptions {
   fingerDraws: boolean;
   /** Read mode: nothing can be marked, whatever touches the page. */
   reading: boolean;
-  /** The pen and the mouse move the page and tap things, as a finger does. */
+  /** Taps choose things. The pen and mouse also drag a box around them, and a finger does after holding still. */
   pointing: boolean;
 }
+
+/** A spot in page units, how near counts as touching it, and where it is in the window. */
+export interface PointedAt { x: number; y: number; reach: number; client: { x: number; y: number } }
 
 export interface InkSurfaceEvents {
   started(): void;
@@ -28,6 +31,13 @@ export interface InkSurfaceEvents {
   eraseDropped(): void;
   /** A loop was drawn, in page units. */
   lasso(loop: { x: number; y: number }[]): void;
+  /** While pointing: the pen or mouse tapped. `add` is set when Shift or Ctrl was held. */
+  pointed(at: PointedAt, add: boolean): void;
+  /** While pointing: a box is being dragged out, and then its corners, in page units. */
+  boxing(add: boolean): void;
+  boxed(corners: { x: number; y: number }[]): void;
+  /** A right click, or a finger or pen held still while pointing. */
+  menu(at: PointedAt): void;
 }
 
 /** Where the page sits in the window, and how big it is in page units. */

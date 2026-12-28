@@ -1,7 +1,7 @@
 import type { InkPoint, InputKind } from '../model/types';
 import { boundsOf, outlinesOf, paintOutlines, reachOf, type Bounds, type Brush } from './brush';
 import type { Gestures } from './gestures';
-import type { InkOptions, InkSurface, InkSurfaceEvents, Placing } from './InkSurface';
+import type { InkOptions, InkSurface, InkSurfaceEvents, Placing, PointedAt } from './InkSurface';
 import { boxOnScreen, toPage } from './place';
 import { recognise } from './shapes';
 
@@ -25,11 +25,20 @@ const ERASER_FINGER = 14;
 const LEAST_DOT = 5;
 const HOLD_MS = 500;
 const HOLD_MOVE = 4;
+/** Pointing: moving further than this is a drag, and holding still this long opens the menu. */
+const DRAG = 6;
+const DRAG_FINGER = 12;
+/** Once the menu is open, it takes a clearer pull to turn it into a box. */
+const DRAG_HELD = 20;
+const MENU_MS = 500;
+/** How near a tap must be to a line to choose it, on screen. */
+const NEAR = 10;
+const NEAR_FINGER = 18;
 
 interface Live {
   pointer: number;
   input: InputKind;
-  kind: 'draw' | 'lasso';
+  kind: 'draw' | 'lasso' | 'box';
   startedAt: number;
   points: InkPoint[];
   /** Set once the line has become a neat shape. Later movement no longer changes it. */
@@ -37,6 +46,8 @@ interface Live {
   /** Where the pointer came to rest, on screen. */
   rest: { x: number; y: number };
 }
+
+const adds = (e: MouseEvent) => e.shiftKey || e.ctrlKey || e.metaKey;
 
 export class WebInkSurface implements InkSurface {
   readonly #canvas = document.createElement('canvas');
@@ -78,7 +89,7 @@ export class WebInkSurface implements InkSurface {
     host.addEventListener('pointerup', this.#up);
     host.addEventListener('pointercancel', this.#cancel);
     host.addEventListener('pointerleave', this.#leave);
-    host.addEventListener('contextmenu', (e) => e.preventDefault());
+    host.addEventListener('contextmenu', this.#rightClick);
     this.#observer.observe(host);
     this.setBrush(brush);
   }
@@ -121,6 +132,7 @@ export class WebInkSurface implements InkSurface {
   stop(): void {
     clearTimeout(this.#clearTimer);
     clearTimeout(this.#holdTimer);
+    clearTimeout(this.#menuTimer);
     this.#observer.disconnect();
   }
 
@@ -176,12 +188,23 @@ export class WebInkSurface implements InkSurface {
       // The pen wins over a finger mark already under way.
       if (this.#live?.input === 'touch') this.#discard();
     }
-    if (this.#options.pointing) {
-      if (this.gestures.active) return;
+    // The right button opens the menu, and never marks. The wheel's button moves the page.
+    if (input === 'mouse' && e.button === 2) return;
+    if (input === 'mouse' && e.button === 1) {
+      if (this.gestures.active || this.#live || this.#erasing !== null) return;
       this.host.setPointerCapture(e.pointerId);
       this.#pointer = e.pointerId;
       const at = this.#onHost(e);
       this.gestures.down(e.pointerId, at.x, at.y, e.timeStamp);
+      // Its button alone is not a tap.
+      this.gestures.notATap();
+      return;
+    }
+    if (this.#options.pointing) {
+      if (this.gestures.active || this.#point || this.#live) return;
+      this.host.setPointerCapture(e.pointerId);
+      this.#point = { pointer: e.pointerId, x: e.clientX, y: e.clientY, side: input === 'pen' && (e.buttons & BARREL_BUTTON) !== 0, held: false };
+      if (input === 'pen') this.#holdForMenu(e);
       return;
     }
     if (this.#live || this.#erasing !== null || this.#options.reading || !this.#onPage(e)) return;
@@ -189,8 +212,53 @@ export class WebInkSurface implements InkSurface {
     this.#mark(e, input);
     this.#showTip();
   };
-  /** The pen or mouse that is pointing: moving the page or tapping. */
+  /** The mouse whose wheel button is moving the page. */
   #pointer: number | null = null;
+  /** Whatever is pointing: a tap, unless it moves far enough to be a box. */
+  #point: { pointer: number; x: number; y: number; side: boolean; held: boolean } | null = null;
+  #menuTimer = 0;
+
+  #pointedAt(e: MouseEvent, finger = false): PointedAt {
+    const box = this.host.getBoundingClientRect(), { scale } = this.#place;
+    return { ...toPage(this.#place, { x: e.clientX - box.left, y: e.clientY - box.top }), reach: (finger ? NEAR_FINGER : NEAR) / scale, client: { x: e.clientX, y: e.clientY } };
+  }
+
+  #rightClick = (e: MouseEvent): void => {
+    e.preventDefault();
+    // Pens and fingers have ways of their own, and would open it twice.
+    const { pointerType } = e as PointerEvent;
+    if (pointerType === 'pen' || pointerType === 'touch' || this.#live || this.#erasing !== null) return;
+    this.events.menu(this.#pointedAt(e));
+  };
+
+  #holdForMenu(e: PointerEvent): void {
+    clearTimeout(this.#menuTimer);
+    this.#menuTimer = window.setTimeout(() => {
+      const finger = e.pointerType === 'touch';
+      if (finger) {
+        if (!this.gestures.active) return;
+        this.gestures.cancel();
+        this.#point = { pointer: e.pointerId, x: e.clientX, y: e.clientY, side: false, held: true };
+      } else if (this.#point?.pointer === e.pointerId) this.#point.held = true;
+      this.events.menu(this.#pointedAt(e, finger));
+    }, MENU_MS);
+  }
+
+  /** Follows a pointer that is pointing. Past a short way, it drags out a box. */
+  #stretch(e: PointerEvent): void {
+    const from = this.#point!;
+    if (this.#live?.kind !== 'box') {
+      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) <= (from.held ? DRAG_HELD : e.pointerType === 'touch' ? DRAG_FINGER : DRAG)) return;
+      clearTimeout(this.#menuTimer);
+      this.events.boxing(adds(e));
+      this.#clear();
+      this.#live = { pointer: e.pointerId, input: e.pointerType as InputKind, kind: 'box', startedAt: 0, points: [], snapped: false, rest: from };
+    }
+    const box = this.host.getBoundingClientRect(), x0 = from.x - box.left, y0 = from.y - box.top, { x, y } = this.#onHost(e);
+    // Square to the screen, however the page is turned.
+    this.#live.points = [[x0, y0], [x, y0], [x, y], [x0, y]].map(([a, b]) => ({ ...toPage(this.#place, { x: a!, y: b! }), pressure: 0.5, tiltX: 0, tiltY: 0, t: 0 }));
+    this.#draw();
+  }
 
   /** Starts whatever this pointer does: draw, rub out or circle. */
   #mark(e: PointerEvent, input: InputKind): void {
@@ -238,9 +306,14 @@ export class WebInkSurface implements InkSurface {
       // A late second finger is a stray touch: finish the line rather than lose it.
       return;
     }
+    // Another finger while one is dragging out a box is a stray.
+    if (this.#point) return;
     const at = this.#onHost(e);
+    if (this.#options.pointing && !this.gestures.active) this.#holdForMenu(e); else clearTimeout(this.#menuTimer);
+    this.#touchedAt = { x: e.clientX, y: e.clientY };
     this.gestures.down(e.pointerId, at.x, at.y, e.timeStamp);
   }
+  #touchedAt = { x: 0, y: 0 };
 
   #move = (e: PointerEvent): void => {
     this.#over = e.pointerType === 'touch' ? null : this.#onHost(e);
@@ -255,6 +328,11 @@ export class WebInkSurface implements InkSurface {
       this.gestures.move(e.pointerId, at.x, at.y, e.timeStamp);
       return;
     }
+    if (this.#point?.pointer === e.pointerId) {
+      this.#stretch(e);
+      return;
+    }
+    if (e.pointerType === 'touch' && Math.hypot(e.clientX - this.#touchedAt.x, e.clientY - this.#touchedAt.y) > DRAG_FINGER) clearTimeout(this.#menuTimer);
     const live = this.#live;
     if (this.#erasing !== e.pointerId && live?.pointer !== e.pointerId) {
       if (e.pointerType === 'touch' && !this.#penGuard(e.timeStamp)) {
@@ -300,6 +378,19 @@ export class WebInkSurface implements InkSurface {
       this.gestures.up(e.pointerId, e.timeStamp);
       return;
     }
+    clearTimeout(this.#menuTimer);
+    const point = this.#point;
+    if (point?.pointer === e.pointerId) {
+      this.#point = null;
+      const box = this.#live;
+      if (box?.kind === 'box') {
+        this.#live = null;
+        this.#clear();
+        this.events.boxed(box.points);
+      } else if (point.side) this.events.menu(this.#pointedAt(e));
+      else if (!point.held) this.events.pointed(this.#pointedAt(e), adds(e));
+      return;
+    }
     if (this.#erasing === e.pointerId) {
       this.#erasing = null;
       this.#clear();
@@ -329,6 +420,8 @@ export class WebInkSurface implements InkSurface {
   #cancel = (e: PointerEvent): void => {
     this.#release(e);
     if (this.#pointer === e.pointerId) this.#pointer = null;
+    if (this.#point?.pointer === e.pointerId) this.#point = null;
+    clearTimeout(this.#menuTimer);
     this.gestures.cancel();
     if (this.#erasing === e.pointerId) {
       this.#erasing = null;
@@ -394,9 +487,10 @@ export class WebInkSurface implements InkSurface {
     ctx.rect(0, 0, width, height);
     ctx.clip();
     let pad = 4 / scale;
-    if (live.kind === 'lasso') {
+    if (live.kind !== 'draw') {
       ctx.beginPath();
       for (const p of live.points) ctx.lineTo(p.x, p.y);
+      if (live.kind === 'box') ctx.closePath();
       ctx.strokeStyle = '#1F1E1C';
       ctx.lineWidth = 1.5 / scale;
       ctx.setLineDash([6 / scale, 5 / scale]);

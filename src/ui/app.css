@@ -229,6 +229,13 @@ input[type='range']::-webkit-slider-thumb { appearance: none; width: 24px; heigh
 .crop-box .handle.sw { left: -14px; bottom: -14px; }
 .selection-menu { position: absolute; display: flex; flex-wrap: wrap; max-width: 100%; background: var(--paper); border: 1px solid var(--ink); }
 .selection-menu button { padding: 0 12px; }
+.menu { position: fixed; z-index: 2; width: max-content; min-width: 240px; max-width: 100vw; max-height: 100dvh; overflow-y: auto; background: var(--paper); border: 1px solid var(--ink); outline: none; user-select: none; -webkit-user-select: none; }
+.menu button { display: flex; width: 100%; justify-content: flex-start; gap: calc(1.5 * var(--u)); padding: 0 calc(2 * var(--u)) 0 calc(1.5 * var(--u)); text-align: left; }
+.menu .no-icon { flex: none; width: 24px; }
+.menu .label { flex: 1; }
+.menu .line { height: 1px; background: var(--rule); }
+.menu button:enabled:hover, .menu button:focus { background: var(--ink); color: var(--paper); outline: none; }
+.menu button:enabled:hover .detail, .menu button:focus .detail { color: var(--paper); }
 
 .marker { position: absolute; transform-origin: 0 0; border: 1px solid var(--ink); pointer-events: none; }
 .strip { flex: none; display: flex; flex-direction: column; height: 209px; border-top: 1px solid var(--ink); background: var(--paper); }

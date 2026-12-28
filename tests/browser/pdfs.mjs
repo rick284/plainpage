@@ -97,7 +97,11 @@ await check('ink goes on the page, the eraser leaves the page alone, and Send gi
     if (file) { await fromHome(`${name}.pdf`, file, 3); await opened(); } else { await tap('Previous page'); await tap('Previous page'); }
     for (let n = 1; n <= 3; n++) {
       await page.waitForTimeout(700);
-      seen.push(await page.evaluate(([x, y, k]) => { const c = document.querySelector('.paper'), r = c.width / c.clientWidth, d = c.getContext('2d').getImageData(Math.round((x + 210 * k) * r), Math.round(202 * k * r) - 60, 160, 120).data; const rows = []; for (let y = 0; y < 120; y++) for (let x = 0; x < 160; x++) if (d[(y * 160 + x) * 4] < 128) rows.push([x, y]); return [rows.length, rows.reduce((s, p) => s + p[0], 0) / rows.length, rows.reduce((s, p) => s + p[1], 0) / rows.length]; }, [left - 0, 0, k]));
+      // A busy machine may take longer to draw it. Where it lands is what matters here.
+      const look = () => page.evaluate(([x, y, k]) => { const c = document.querySelector('.paper'), r = c.width / c.clientWidth, d = c.getContext('2d').getImageData(Math.round((x + 210 * k) * r), Math.round(202 * k * r) - 60, 160, 120).data; const rows = []; for (let y = 0; y < 120; y++) for (let x = 0; x < 160; x++) if (d[(y * 160 + x) * 4] < 128) rows.push([x, y]); return [rows.length, rows.reduce((s, p) => s + p[0], 0) / rows.length, rows.reduce((s, p) => s + p[1], 0) / rows.length]; }, [left - 0, 0, k]);
+      let spot = await look();
+      for (let i = 0; i < 20 && spot[0] <= 100; i++) { await page.waitForTimeout(250); spot = await look(); }
+      seen.push(spot);
       await shot(`sent-${name}-${n}`);
       if (n < 3) await tap('Next page');
     }

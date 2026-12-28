@@ -245,5 +245,11 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - Thickness is a slider, from half the old Thin to twice the old Thick for each pen, with a sample line at the size it has on the page just now. Each step is the same change to the eye. Pens set before keep the thickness they had.
 - Changing to another kind of pen keeps the place on the slider, not the width. A marker as thin as a fineliner would not be a marker.
 - The Pointer puts every other tool down and never marks. With finger, pen or mouse, a tap chooses a picture or lets go of it, and a drag moves the page. Placing a picture ends with the Pointer, not the lasso.
+- With the Pointer, a tap on ink chooses that line, and a second tap the whole word. Shift or Ctrl adds to what is chosen. Ink comes before a picture it lies on.
+- Dragging the pen or mouse with the Pointer draws a box and chooses what is mostly inside it, replacing the page move it did at first. The page moves with a finger, the mouse wheel, or a drag with the wheel pressed. A finger drags a box after holding still.
+- A word is found by how close its lines are, measured against the usual size of the writing nearby. Arrows and underlines do not join words.
 - One finger may now take 0.7 seconds over a tap, not 0.3, because pointing is slower than writing.
+- A right click opens a menu on ink, pictures, the page, a page in the overview, and a note or folder. With the Pointer, holding a pen or finger still does the same on a page, and so does the pen's side button. In My files a held finger still chooses, as before.
+- The right button never marks, whatever tool is in use. While typing, the browser's own menu stays, because it holds spelling and paste.
+- The menu's own keys work too: Ctrl with X, C, V, D and A, and Delete.
 - On the phone the lasso moved into More to make room. Nine buttons do not fit at 48 pixels, the smallest tap target.

@@ -7,10 +7,15 @@ import type { Layer } from '../model/types';
 import { askCrop } from './crop';
 import { askColour, choose } from './dialog';
 import { button, h } from './dom';
+import type { MenuEntry } from './menu';
+import { BoxSelect, ClipboardCopy, Copy, CopyPlus, Crop, FileOutput, Palette, Scissors, Trash2, Type } from 'lucide';
 import type { DocumentSession } from './session';
 
 const EDGE = 40;
 const LARGEST = 4096;
+/** On screen. Anything smaller could not be held between its own corners. */
+const LEAST = 64;
+const TAP = 6;
 const STILL: Change = { cx: 0, cy: 0, scale: 1, angle: 0, dx: 0, dy: 0 };
 
 /** Draws some ink on its own, `scale` pixels to a page unit. */
@@ -37,17 +42,23 @@ export interface SelectionHost {
   /** Reads the ink as handwriting. */
   convert(ink: Drawn[]): void;
   say(text: string): void;
+  /** Tapped without being moved. */
+  tapped(at: { x: number; y: number }, add: boolean, finger: boolean): void;
+  /** Right clicked, or held still. */
+  menu(at: { x: number; y: number }): void;
   closed(): void;
 }
 
 /** Ink or pictures that have been chosen: a box to drag, resize and turn it, and a small menu. */
 export class Selection {
-  readonly #box = h('div', { class: 'selection', role: 'group', 'aria-label': 'Circled ink' });
+  readonly #box = h('div', { class: 'selection', role: 'group', 'aria-label': 'Selected' });
   readonly #menu: HTMLElement;
   #change: Change = STILL;
   #area: Bounds;
   #drag: { pointer: number; kind: 'move' | 'size' | 'turn'; x: number; y: number; at: { x: number; y: number } } | null = null;
   #scroller = 0;
+  #holdTimer = 0;
+  #quiet = false;
 
   constructor(private readonly to: SelectionHost, private ink: Drawn[]) {
     this.#area = this.#measure();
@@ -55,11 +66,11 @@ export class Selection {
     const { session } = to;
     const move = button('Move to page', () => void this.#toPage());
     move.disabled = session.pages.length < 2;
-    this.#menu = h('div', { class: 'selection-menu', role: 'toolbar', 'aria-label': 'Circled ink' },
-      button('Cut', () => { to.copy(this.ink); this.#remove(); }),
-      button('Copy', () => { to.copy(this.ink); to.say('Copied. Paste is in More, or tap the page with the lasso.'); }),
-      button('Duplicate', () => this.#hold(session.paste(this.ink, 40, 40))),
-      button('Delete', () => this.#remove()),
+    this.#menu = h('div', { class: 'selection-menu', role: 'toolbar', 'aria-label': 'Selected' },
+      button('Cut', () => this.cut()),
+      button('Copy', () => this.copy()),
+      button('Duplicate', () => this.duplicate()),
+      button('Delete', () => this.remove(), Trash2),
       ...(ink.length === 1 && ink[0]!.picture ? [button('Crop', () => void this.#crop())] : []),
       ...(ink.some(isInk) ? [button('Colour', () => void this.#colour()), button('Convert to text', () => to.convert(this.ink.filter(isInk)))] : []),
       button('Copy as image', () => void this.#image()),
@@ -68,12 +79,50 @@ export class Selection {
     this.#box.addEventListener('pointermove', this.#move);
     this.#box.addEventListener('pointerup', this.#up);
     this.#box.addEventListener('pointercancel', this.#cancel);
+    this.#box.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if ((e as PointerEvent).pointerType !== 'touch' && (e as PointerEvent).pointerType !== 'pen') to.menu({ x: e.clientX, y: e.clientY });
+    });
     to.stage.append(this.#box, this.#menu);
     this.place();
   }
 
+  get items(): readonly Drawn[] { return this.ink; }
+  /** Puts its own row of buttons away while another menu is open. */
+  set quiet(on: boolean) { this.#quiet = on; this.place(); }
+
+  cut(): void { this.to.copy(this.ink); this.remove(); }
+  copy(): void { this.to.copy(this.ink); this.to.say('Copied. Paste is in More, and in the menu on the page.'); }
+  duplicate(): void { this.#hold(this.to.session.paste(this.ink, 40, 40)); }
+
+  /** Whether a spot in the window is on it. */
+  covers(at: { x: number; y: number }): boolean {
+    const p = this.#spot(at), a = this.#area;
+    return p.x >= a.x0 && p.x <= a.x1 && p.y >= a.y0 && p.y <= a.y1;
+  }
+
+  /** What can be done with it, for a right click. `word` chooses the whole word, where there is one line. */
+  entries(paste: MenuEntry[], word: (() => void) | null): MenuEntry[] {
+    const { session, convert } = this.to, some = this.ink.some(isInk);
+    return [
+      { label: 'Cut', run: () => this.cut(), node: Scissors, keys: 'Ctrl+X' },
+      { label: 'Copy', run: () => this.copy(), node: Copy, keys: 'Ctrl+C' },
+      ...paste,
+      { label: 'Duplicate', run: () => this.duplicate(), node: CopyPlus, keys: 'Ctrl+D' },
+      'line',
+      ...(word ? [{ label: 'Select whole word', run: word, node: BoxSelect }] : []),
+      ...(some ? [{ label: 'Colour', run: () => void this.#colour(), node: Palette }, { label: 'Convert to text', run: () => convert(this.ink.filter(isInk)), node: Type }] : []),
+      ...(this.ink.length === 1 && this.ink[0]!.picture ? [{ label: 'Crop', run: () => void this.#crop(), node: Crop }] : []),
+      { label: 'Copy as image', run: () => void this.#image(), node: ClipboardCopy },
+      { label: 'Move to page', run: () => void this.#toPage(), node: FileOutput, off: session.pages.length < 2 },
+      'line',
+      { label: 'Delete', run: () => this.remove(), node: Trash2, keys: 'Del' },
+    ];
+  }
+
   close(): void {
     clearInterval(this.#scroller);
+    clearTimeout(this.#holdTimer);
     if (this.#drag) this.to.view.hide(new Set());
     this.#drag = null;
     this.#box.remove();
@@ -90,8 +139,8 @@ export class Selection {
     s.height = `${(a.y1 - a.y0) * scale}px`;
     s.transformOrigin = '0 0';
     s.transform = `translate(${from.x}px, ${from.y}px) rotate(${place.angle}rad) translate(${c.dx * scale + ox}px, ${c.dy * scale + oy}px) rotate(${c.angle}rad) scale(${c.scale}) translate(${-ox}px, ${-oy}px)`;
-    this.#menu.hidden = this.#drag !== null;
-    if (this.#drag) return;
+    this.#menu.hidden = this.#drag !== null || this.#quiet;
+    if (this.#menu.hidden) return;
     const room = this.to.stage, gap = 56;
     const { x0: left, y0: top, y1: bottom } = boxOnScreen(place, a), high = this.#menu.offsetHeight;
     // Clear of the ink and its handles: above, or else below, or else at the top.
@@ -102,7 +151,9 @@ export class Selection {
 
   #measure(): Bounds {
     const area = union(this.ink.map((d) => d.bounds));
-    return { x0: area.x0 - 6, y0: area.y0 - 6, x1: area.x1 + 6, y1: area.y1 + 6 };
+    const least = LEAST / this.to.view.place.scale, pad = (size: number) => Math.max(6, (least - size) / 2);
+    const x = pad(area.x1 - area.x0), y = pad(area.y1 - area.y0);
+    return { x0: area.x0 - x, y0: area.y0 - y, x1: area.x1 + x, y1: area.y1 + y };
   }
 
   #hold(ink: Drawn[]): void {
@@ -112,7 +163,7 @@ export class Selection {
     this.place();
   }
 
-  #remove(): void {
+  remove(): void {
     const { ink } = this;
     this.close();
     this.to.session.remove(ink);
@@ -158,7 +209,15 @@ export class Selection {
 
   #down = (e: PointerEvent): void => {
     e.preventDefault();
-    if (this.#drag) return;
+    if (this.#drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const side = e.pointerType === 'pen' && (e.buttons & 2) !== 0;
+    if (side || e.pointerType !== 'mouse') this.#holdTimer = window.setTimeout(() => {
+      if (!this.#drag || this.#wandered) return;
+      this.#drop(STILL);
+      this.to.menu({ x: e.clientX, y: e.clientY });
+    }, side ? 0 : 500);
+    this.#wandered = false;
+    this.#began = { x: e.clientX, y: e.clientY };
     const handle = (e.target as HTMLElement).dataset['handle'];
     const at = { x: e.clientX, y: e.clientY }, a = this.#area;
     this.#box.setPointerCapture(e.pointerId);
@@ -182,7 +241,9 @@ export class Selection {
   #move = (e: PointerEvent): void => {
     if (this.#drag?.pointer !== e.pointerId) return;
     this.#drag.at = { x: e.clientX, y: e.clientY };
-    this.#follow();
+    // A hand is never quite still. A tap must not nudge it.
+    this.#wandered ||= Math.hypot(e.clientX - this.#began.x, e.clientY - this.#began.y) > TAP;
+    if (this.#wandered) this.#follow();
   };
 
   #follow(): void {
@@ -209,10 +270,17 @@ export class Selection {
     this.#follow();
   };
 
-  #up = (e: PointerEvent): void => { if (this.#drag?.pointer === e.pointerId) this.#drop(this.#change); };
+  #began = { x: 0, y: 0 };
+  #wandered = false;
+  #up = (e: PointerEvent): void => {
+    if (this.#drag?.pointer !== e.pointerId) return;
+    this.#drop(this.#wandered ? this.#change : STILL);
+    if (!this.#wandered) this.to.tapped({ x: e.clientX, y: e.clientY }, e.shiftKey || e.ctrlKey || e.metaKey, e.pointerType === 'touch');
+  };
   #cancel = (e: PointerEvent): void => { if (this.#drag?.pointer === e.pointerId) this.#drop(STILL); };
 
   #drop(c: Change): void {
+    clearTimeout(this.#holdTimer);
     clearInterval(this.#scroller);
     this.#drag = null;
     this.#change = STILL;

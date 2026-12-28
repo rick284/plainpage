@@ -2,7 +2,7 @@ import type { InkPoint } from '../model/types';
 
 interface Spot { x: number; y: number }
 
-function distance(x: number, y: number, a: Spot, b: Spot): number {
+export function distance(x: number, y: number, a: Spot, b: Spot): number {
   const dx = b.x - a.x, dy = b.y - a.y;
   const length2 = dx * dx + dy * dy;
   const k = length2 === 0 ? 0 : Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / length2));

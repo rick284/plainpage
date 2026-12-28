@@ -1,4 +1,4 @@
-import { ChevronLeft, Notebook, Plus, Undo2 } from 'lucide';
+import { ArrowLeft, ArrowRight, ChevronLeft, CopyPlus, FileOutput, Maximize2, Notebook, Plus, Trash2, Undo2 } from 'lucide';
 import { finished } from '../ink/drawn';
 import { ulid } from '../model/id';
 import { trashedBy } from '../model/library';
@@ -7,6 +7,7 @@ import type { Id, Page } from '../model/types';
 import type { App } from './context';
 import { choose } from './dialog';
 import { button, h, iconButton } from './dom';
+import { onRightClick, openMenu } from './menu';
 import type { DocumentSession } from './session';
 
 const HOLD_MS = 400;
@@ -54,6 +55,22 @@ export function pagesView(app: App, session: DocumentSession, parent: Id | null,
       },
     }, pictureOf(page), h('span', { class: 'detail' }, String(i + 1)));
     dragging(el, page.id);
+    onRightClick(el, (at) => {
+      // Among several chosen, it is for all of them.
+      const ids = chosen?.has(page.id) && chosen.size > 1 ? new Set(chosen) : new Set([page.id]), one = ids.size === 1, last = session.pages.length - 1;
+      const all = ids.size === session.pages.length;
+      openMenu(at, one ? `Page ${i + 1}` : `${ids.size} pages`, [
+        ...(one ? [{ label: 'Open', run: () => open(i), node: Maximize2 }, 'line' as const] : []),
+        { label: 'Duplicate', run: () => { chosen = null; void session.duplicatePages(ids); }, node: CopyPlus },
+        ...(one ? [
+          { label: 'Move earlier', run: () => shift(-1, page.id), node: ArrowLeft, off: i === 0 },
+          { label: 'Move later', run: () => shift(1, page.id), node: ArrowRight, off: i === last },
+        ] : []),
+        { label: 'Move to another note', run: () => void moveOut(ids), node: FileOutput, off: all },
+        'line',
+        { label: one ? 'Delete page' : `Delete ${ids.size} pages`, run: () => { chosen = null; session.removePages(ids); }, node: Trash2, off: all },
+      ]);
+    });
     return el;
   }
 
@@ -77,7 +94,7 @@ export function pagesView(app: App, session: DocumentSession, parent: Id | null,
     };
     el.addEventListener('pointerdown', (e) => {
       moved = false;
-      if (chosen) return;
+      if (chosen || e.button !== 0) return;
       from = { x: e.clientX, y: e.clientY };
       if (e.pointerType === 'touch') timer = window.setTimeout(() => begin(e.pointerId), HOLD_MS);
     });
@@ -100,7 +117,6 @@ export function pagesView(app: App, session: DocumentSession, parent: Id | null,
     });
     el.addEventListener('pointerup', () => end(true));
     el.addEventListener('pointercancel', () => end(false));
-    el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('click', (e) => { if (moved) { e.stopImmediatePropagation(); moved = false; } }, { capture: true });
   }
 
@@ -111,8 +127,7 @@ export function pagesView(app: App, session: DocumentSession, parent: Id | null,
   // Once a page is picked up, the finger moves it and no longer scrolls.
   el.addEventListener('touchmove', (e) => { if (drag) e.preventDefault(); }, { passive: false });
 
-  async function moveOut(): Promise<void> {
-    const ids = chosen!;
+  async function moveOut(ids: ReadonlySet<Id>): Promise<void> {
     const items = await app.store.items(), all = new Map(items.map((i) => [i.id, i]));
     const targets = items.filter((i) => i.id !== session.item && !trashedBy(i, all) && (i.kind === 'notebook' || i.kind === 'quick'));
     const to = await choose<Id>('Move to', [
@@ -125,8 +140,8 @@ export function pagesView(app: App, session: DocumentSession, parent: Id | null,
     await session.movePagesTo(id, ids);
   }
 
-  function shift(by: -1 | 1): void {
-    const id = [...chosen!][0]!, i = session.indexOf(id);
+  function shift(by: -1 | 1, id = [...chosen!][0]!): void {
+    const i = session.indexOf(id);
     session.reorder(id, by < 0 ? session.pages[i - 1]!.id : session.pages[i + 2]?.id ?? null);
   }
 
@@ -151,8 +166,8 @@ export function pagesView(app: App, session: DocumentSession, parent: Id | null,
         limit(button('Earlier', () => shift(-1)), at < 1),
         limit(button('Later', () => shift(1)), at < 0 || at === ids.size - 1),
         limit(button('Duplicate', () => { const c = chosen!; chosen = null; void session.duplicatePages(c); }), !some),
-        limit(button('Move', () => void moveOut()), !some || all),
-        limit(button('Delete', () => { const c = chosen!; chosen = null; session.removePages(c); }), !some || all),
+        limit(button('Move', () => void moveOut(chosen!)), !some || all),
+        limit(button('Delete', () => { const c = chosen!; chosen = null; session.removePages(c); }, Trash2), !some || all),
       ] : [h('span', { class: 'title' }), button('New page', () => session.addPage(), Plus)])));
     if (scrolled === null) grid.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'center' });
     else grid.scrollTop = scrolled;

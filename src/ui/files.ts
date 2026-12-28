@@ -1,5 +1,5 @@
 import { PAPERS } from '../model/tools';
-import { CalendarDays, ChevronLeft, FileInput, FileText, Folder, FolderPlus, LayoutGrid, List, Menu, Notebook, Plus, RefreshCw, Search, Settings, Star, Tag, Trash2 } from 'lucide';
+import { ArrowDownUp, CalendarDays, ChevronLeft, CopyPlus, FileInput, FileText, Folder, FolderInput, FolderPlus, LayoutGrid, List, Maximize2, Menu, Notebook, PencilLine, Plus, RefreshCw, Search, Settings, Star, Tag, Trash2 } from 'lucide';
 import { todayStrip } from './calendar';
 import { ulid } from '../model/id';
 import { itemOps } from '../model/make';
@@ -8,6 +8,7 @@ import type { Id } from '../model/types';
 import { lastPaper, lastSize, recall, remember, type App } from './context';
 import { askName, askNotebook, choose } from './dialog';
 import { button, h, iconButton } from './dom';
+import { onRightClick, openMenu } from './menu';
 import { KIND_NAMES, shape } from './shapes';
 import { askTags } from './tags';
 import { newDocument, PDF, PHOTO, pickFile, take } from './bring';
@@ -31,11 +32,13 @@ function onHold(el: HTMLElement, held: () => void): void {
   let timer = 0, x = 0, y = 0, fired = false;
   el.addEventListener('pointerdown', (e) => {
     fired = false;
+    if (e.button !== 0) return;
     [x, y] = [e.clientX, e.clientY];
     timer = window.setTimeout(() => { fired = true; held(); }, HOLD_MS);
   });
   el.addEventListener('pointermove', (e) => { if (Math.hypot(e.clientX - x, e.clientY - y) > HOLD_MOVE) clearTimeout(timer); });
   for (const type of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(type, () => clearTimeout(timer));
+  // Android asks for a menu after a hold, which is already spoken for.
   el.addEventListener('contextmenu', (e) => e.preventDefault());
   el.addEventListener('click', (e) => { if (fired) { e.stopImmediatePropagation(); e.preventDefault(); fired = false; } }, { capture: true });
 }
@@ -164,6 +167,39 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
     draw();
   }
 
+  /** The menu of a right click on a note or folder. Among several chosen, it is for all of them. */
+  function itemMenu(item: StoredItem, at: { x: number; y: number }): void {
+    const many = chosen !== null && chosen.size > 1 && chosen.has(item.id), list = many ? picked() : [item], favourites = list.every((i) => i.favourite);
+    const on = (work: () => Promise<void>) => () => {
+      const before = chosen;
+      if (!many) chosen = new Set([item.id]);
+      // Given up on, whatever was chosen before is chosen still.
+      void work().finally(() => { chosen = before; });
+    };
+    openMenu(at, many ? `${list.length} chosen` : item.title, [
+      ...(many ? [] : [
+        { label: 'Open', run: () => app.go(item.kind === 'folder' ? `folder/${item.id}` : `item/${item.id}`), node: Maximize2 },
+        { label: 'Rename', run: on(rename), node: PencilLine }, 'line' as const,
+      ]),
+      { label: 'Move', run: on(move), node: FolderInput },
+      { label: 'Tag', run: on(tag), node: Tag },
+      { label: favourites ? 'Not favourite' : 'Favourite', run: on(() => favourite(!favourites)), node: Star },
+      ...(list.every((i) => i.kind !== 'folder') ? [{ label: 'Duplicate', run: on(duplicate), node: CopyPlus }] : []),
+      'line',
+      { label: 'Move to Trash', run: on(trash), node: Trash2 },
+    ]);
+  }
+  onRightClick(screen, (at) => {
+    if (chosen) return;
+    openMenu(at, 'My files', [
+      ...(gathered ? [] : [
+        { label: 'New notebook', run: () => void make('notebook'), node: Notebook }, { label: 'New quick sheet', run: () => void make('quick'), node: FileText },
+        { label: 'New folder', run: () => void make('folder'), node: FolderPlus }, 'line' as const,
+      ]),
+      { label: 'Sort', run: () => void changeSort(), node: ArrowDownUp },
+    ]);
+  });
+
   /** The first page of each PDF, once it has been found. */
   const pictures = new Map<Id, HTMLElement>();
   async function findPictures(): Promise<void> {
@@ -193,6 +229,7 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
     }, pictures.get(item.id) ?? shape(item.kind), h('span', { class: 'name', title: item.title }, item.title),
     h('span', { class: 'detail' }, `${KIND_NAMES[item.kind]}, ${changedText(item.changedAt)}${item.favourite ? ', favourite' : ''}`));
     onHold(el, () => pick(item.id));
+    onRightClick(el, (at) => itemMenu(item, at));
     return el;
   }
 
@@ -239,7 +276,7 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
           button('Tag', () => void tag()),
           button(allFavourite ? 'Not favourite' : 'Favourite', () => void favourite(!allFavourite)),
           picked().every((i) => i.kind !== 'folder') && button('Duplicate', () => void duplicate()),
-          button('Trash', () => void trash()),
+          button('Trash', () => void trash(), Trash2),
         ].filter((b) => b !== false) : []))
         : h('footer', { class: 'bar' }, button('Search', () => app.go('search'), Search), h('span', { class: 'title' }), !gathered && newButton),
     );
