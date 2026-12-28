@@ -1,0 +1,27 @@
+{
+  "name": "plainpage",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "check:browser": "node tests/browser/ink.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.15",
+    "perfect-freehand": "^1.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

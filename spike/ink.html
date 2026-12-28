@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F6F3EA">
+  <meta name="robots" content="noindex">
+  <title>Ink test</title>
+  <link rel="icon" href="/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="./spike.css">
+</head>
+<body>
+  <main class="ink-page">
+    <div class="page" id="page" aria-label="Page to write on"><canvas class="paper" id="paper"></canvas></div>
+    <aside class="panel" id="panel" aria-label="Test controls and readings">
+      <h2>Ways of drawing</h2>
+      <div class="buttons">
+        <button id="plain" aria-pressed="false">Plain canvas</button>
+        <button id="desynchronized" aria-pressed="false">Desynchronized</button>
+        <button id="prediction" aria-pressed="false">Prediction</button>
+        <button id="inkApi" aria-pressed="false">Ink API</button>
+      </div>
+      <h2>Page</h2>
+      <div class="buttons">
+        <button id="undo">Undo</button>
+        <button id="eraser" aria-pressed="false">Eraser</button>
+        <button id="fingerDraws" aria-pressed="false">Finger draws</button>
+        <button id="sample" aria-pressed="false">Load 2,000 strokes</button>
+        <button id="clear">Clear page</button>
+        <button id="hide">Hide controls</button>
+        <button id="fullscreen">Full screen</button>
+        <button id="reset">Reset counts</button>
+      </div>
+      <h2>Readings</h2>
+      <dl id="readings"></dl>
+      <div class="buttons">
+        <button id="copy">Copy readings</button>
+        <a class="button" href="/index.html">All tests</a>
+      </div>
+      <textarea id="report" hidden readonly rows="12" aria-label="Readings to copy"></textarea>
+    </aside>
+  </main>
+  <button class="show-panel" id="show" hidden>Controls</button>
+  <div class="warning" id="warning" role="alert" hidden></div>
+  <script type="module" src="./ink.ts"></script>
+</body>
+</html>
