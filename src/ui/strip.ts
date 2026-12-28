@@ -7,6 +7,7 @@ import { LINE_STEPS } from '../ink/papers';
 import { View } from '../ink/View';
 import { WebInkSurface } from '../ink/WebInkSurface';
 import type { Id, Page } from '../model/types';
+import type { TextLayout } from '../text/layout';
 import { h, iconButton } from './dom';
 
 const ZOOM = 3;
@@ -67,16 +68,16 @@ export class Strip {
   setBrush(brush: Brush): void { this.#surface.setBrush(brush); }
   setOptions(options: InkOptions): void { this.#surface.setOptions(options); }
 
-  show(page: Page, ink: ReadonlyMap<Id, Drawn>): void {
+  show(page: Page, ink: ReadonlyMap<Id, Drawn>, text: TextLayout | null): void {
     this.#page = page;
     this.#at = { x: 0, y: Math.max(0, -this.main.place.y / this.main.place.scale) + this.#line };
-    this.#view.show(page, ink);
+    this.#view.show(page, ink, text);
     this.#layout();
   }
 
-  update(page: Page): void {
+  update(page: Page, text: TextLayout | null): void {
     this.#page = page;
-    this.#view.update(page);
+    this.#view.update(page, text);
     this.#move(this.#at.x, this.#at.y);
   }
 

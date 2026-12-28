@@ -169,7 +169,7 @@ With a pretend Google Drive. This does not count towards the gate: the real Driv
 
 | | Decision | Date |
 |---|---|---|
-| Phase 4, may start Phase 5 | | |
+| Phase 4, may start Phase 5 | Owner: "Move onto Phase 5". The checks above, and Phase 3's, are still open | 28 Dec 2026 |
 
 ### Tested by machine, 28 December 2026
 
@@ -179,6 +179,33 @@ With a pretend Google Calendar. This does not count towards the gate: the real o
 - Edits that clash with one made in Google, edits whose answer was lost, one date and all dates of a repeating event.
 - The pretend Google counts every email it would send. There were none except where emailing was chosen, and then one each, even after a retry.
 - In the browser, as a Surface and a phone: day, week, agenda, details, new, edit, guests, Make note, a repeating notebook, Attach note, offline, disconnect.
+
+## Phase 5: typing, reading and search
+
+**Gate:** the 20-page handwriting test, and finding any known note within ten seconds.
+
+| Check, on the real devices | Result |
+|---|---|
+| Type on the phone, with its own keyboard and with voice | |
+| Type on the Surface | |
+| Ink written beside a paragraph moves when a line is added above | |
+| Convert 20 of your own pages, correcting the words. Score, from Settings | |
+| Find a known note within ten seconds, on each device | |
+
+| | Decision | Date |
+|---|---|---|
+| Phase 5, may start Phase 6 | | |
+
+### Tested by machine, 28 December 2026
+
+With a pretend reader. This does not count towards the gate: no real handwriting has been read, and the real Claude API has not been called.
+
+- Titles, headings, lists, tick boxes, bold: saved, still there after the app is killed, and in the same place on the page as in the editor.
+- Random mixes of typing, ink beside words, undo and the other device's changes: screen and disk matched after every step.
+- Both devices changing one paragraph while apart: both versions kept, the same on each.
+- Reading: refused without sign-in, key or cap; the cap held with four requests at once; pages declined, cut short or garbled change nothing.
+- Search over 5,000 made-up pages in under half a second, and in the browser with no connection.
+- As a phone, with the space a keyboard leaves: the line being typed stays in view and one finger scrolls. A real phone keyboard has not been tried.
 
 ## Phase 0, already tested by machine
 

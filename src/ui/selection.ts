@@ -33,6 +33,8 @@ export interface SelectionHost {
   /** The page moved under the selection. */
   moved(): void;
   copy(ink: readonly Drawn[]): void;
+  /** Reads the ink as handwriting. */
+  convert(ink: Drawn[]): void;
   say(text: string): void;
   closed(): void;
 }
@@ -58,6 +60,7 @@ export class Selection {
       button('Duplicate', () => this.#hold(session.paste(this.ink, 40, 40))),
       button('Delete', () => this.#remove()),
       button('Colour', () => void this.#colour()),
+      button('Convert to text', () => to.convert(this.ink)),
       button('Copy as image', () => void this.#image()),
       move);
     this.#box.addEventListener('pointerdown', this.#down);

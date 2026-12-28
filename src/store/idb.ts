@@ -2,7 +2,7 @@ import { ulid } from '../model/id';
 import { toEnvelopes } from '../model/play';
 import {
   readBlocks, readDeleted, readItem, readPage, readPlaceable, readStrokes, reduce, targets, TABLES,
-  type AssetRecord, type DeletedPage, type Records, type StoredItem, type StoredPage, type Table,
+  type AssetRecord, type DeletedPage, type Records, type StoredBlock, type StoredItem, type StoredPage, type Table,
 } from '../model/reduce';
 import type { Envelope, Id, Op, Seen } from '../model/types';
 import type { NewOp, PageContent, Store } from './store';
@@ -149,8 +149,9 @@ export class IdbStore implements Store {
     // The clock is read and moved on inside the transaction, so two open windows never share a number.
     const [clock, loaded] = await Promise.all([this.#clock(tx), this.#load(tx, entries.map((e) => e.op as Op))]);
     for (const { opId, op: newOp } of entries) {
-      const knows = newOp.t === 'page.remove' || newOp.t === 'block.put' || newOp.t === 'block.remove';
-      const op = (knows ? { ...newOp, seen: { ...clock.seen } } : newOp) as Op;
+      const own = { [clock.device]: clock.seen[clock.device] ?? 0 };
+      const op = (newOp.t === 'page.remove' ? { ...newOp, seen: { ...clock.seen } }
+        : newOp.t === 'block.put' || newOp.t === 'block.remove' ? { ...newOp, seen: { ...newOp.seen, ...own } } : newOp) as Op;
       const n = Math.max(0, ...Object.values(clock.seen)) + 1;
       clock.seen[clock.device] = n;
       const envelope: Envelope = { v: 1, opId, clock: { n, device: clock.device }, op };
@@ -191,10 +192,18 @@ export class IdbStore implements Store {
   }
 
   async content(page: Id): Promise<PageContent> {
+    // Read first. Claiming to have seen too little keeps an extra copy; too much would lose one.
+    const clock = (await this.getMeta('clock')) as ClockState | undefined;
     const [strokes, placed, blocks] = await Promise.all([
       this.#all('strokes', page), this.#all('placed', page), this.#all('blocks', page),
     ]);
-    return { strokes: readStrokes(strokes), placed: readPlaceable(placed), blocks: readBlocks(blocks) };
+    return { strokes: readStrokes(strokes), placed: readPlaceable(placed), blocks: readBlocks(blocks), seen: clock?.seen ?? {} };
+  }
+
+  /** Every page and all typed text, for searching. */
+  async written(): Promise<{ pages: StoredPage[]; blocks: StoredBlock[] }> {
+    const [pages, blocks] = await Promise.all([this.#all('pages'), this.#all('blocks')]);
+    return { pages: pages.map(readPage).filter((p) => p !== null), blocks: readBlocks(blocks) };
   }
 
   assets(): Promise<AssetRecord[]> {

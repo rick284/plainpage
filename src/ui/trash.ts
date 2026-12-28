@@ -1,5 +1,5 @@
 import { ChevronLeft } from 'lucide';
-import { thumbnail, toDrawn } from '../ink/drawn';
+import { thumbnail } from '../ink/drawn';
 import { daysLeft, parentOf, TRASH_DAYS, trashedBy } from '../model/library';
 import { itemOps } from '../model/make';
 import type { DeletedPage, StoredItem } from '../model/reduce';
@@ -7,6 +7,7 @@ import type { NewOp } from '../store/store';
 import type { App } from './context';
 import { choose } from './dialog';
 import { h, iconButton } from './dom';
+import { lookAt } from './session';
 import { KIND_NAMES, shape } from './shapes';
 
 const left = (since: number) => { const n = daysLeft(since); return `${n} ${n === 1 ? 'day' : 'days'} left`; };
@@ -22,7 +23,8 @@ export async function trashScreen(app: App): Promise<HTMLElement> {
     const { strokes, blocks } = await app.store.content(d.page.id);
     // Blank pages, such as one added and undone, are not worth showing.
     if (strokes.length + blocks.length === 0) continue;
-    const picture = h('span', { class: 'picture' }, thumbnail(d.page, strokes.map((s) => toDrawn(s)), Math.round(56 * devicePixelRatio)));
+    const { ink, text } = lookAt(d.page, { strokes, blocks });
+    const picture = h('span', { class: 'picture' }, thumbnail(d.page, ink, Math.round(56 * devicePixelRatio), text));
     pages.push({ ...d, picture, from });
   }
 

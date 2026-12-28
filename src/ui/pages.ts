@@ -28,7 +28,7 @@ export function pagesView(app: App, session: DocumentSession, parent: Id | null,
       if (!isIntersecting) continue;
       observer.unobserve(target);
       const page = session.pages.find((p) => p.id === (target as HTMLElement).dataset['page']);
-      if (page) void session.glance(page).then((ink) => target.replaceChildren(thumbnail(page, ink.values(), THUMB * devicePixelRatio)));
+      if (page) void session.glance(page).then(({ ink, text }) => target.replaceChildren(thumbnail(page, ink, THUMB * devicePixelRatio, text)));
     }
   });
 

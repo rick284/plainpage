@@ -1,0 +1,60 @@
+import { ulid } from '../model/id';
+import { orderBetween } from '../model/order';
+import type { StoredBlock } from '../model/reduce';
+import type { Block, BlockStyle, Id, Run } from '../model/types';
+
+/** In reading order. The other version of a clash comes straight after the first. */
+export function sortBlocks<T extends Block>(blocks: readonly T[]): T[] {
+  return [...blocks].sort((a, b) => (a.order === b.order ? (a.id < b.id ? -1 : 1) : a.order < b.order ? -1 : 1));
+}
+
+export const textOf = (block: { runs: readonly Run[] }) => block.runs.map((r) => r.text).join('');
+
+export function sameBlock(a: Block, b: Block): boolean {
+  return a.order === b.order && a.style === b.style && !a.checked === !b.checked && JSON.stringify(tidyRuns(a.runs)) === JSON.stringify(tidyRuns(b.runs));
+}
+
+/** Joins runs that look alike and drops empty ones, always with fields in one order. */
+export function tidyRuns(runs: readonly Run[]): Run[] {
+  const out: Run[] = [];
+  for (const { text, bold, italic, color } of runs) {
+    if (!text) continue;
+    const last = out.at(-1);
+    if (last && !last.bold === !bold && !last.italic === !italic && last.color === color) last.text += text;
+    else out.push({ text, ...(bold ? { bold } : {}), ...(italic ? { italic } : {}), ...(color ? { color } : {}) });
+  }
+  return out;
+}
+
+export interface Draft { id: Id; style: BlockStyle; runs: Run[]; checked?: boolean }
+
+/** Gives paragraphs, in the order they stand, keys that sort that way. Keys already right are kept. */
+export function numbered(page: Id, drafts: readonly Draft[], was: readonly Block[]): Block[] {
+  const old = new Map(was.map((b) => [b.id, b.order]));
+  let last: string | null = null;
+  return drafts.map(({ id, style, runs, checked }, i) => {
+    let order = old.get(id);
+    if (order === undefined || (last !== null && order <= last)) {
+      const next = drafts.slice(i + 1).map((d) => old.get(d.id)).find((o) => o !== undefined && (last === null || o > last));
+      order = orderBetween(last, next ?? null);
+    }
+    last = order;
+    return { id, page, order, style, runs: tidyRuns(runs), ...(checked ? { checked } : {}) };
+  });
+}
+
+/** Both versions of a paragraph changed on two devices, made into ordinary paragraphs. */
+export function settled(page: Id, blocks: readonly StoredBlock[]): Block[] {
+  return numbered(page, blocks.map((b) => ({ ...b, id: b.conflictWith ? ulid() : b.id })), blocks);
+}
+
+/** Reads the marks people make at the start of a line. Used for converted handwriting and pasted text. */
+export function draftsFrom(text: string): Draft[] {
+  return text.replace(/\r\n?/g, '\n').split('\n').map((line): Draft => {
+    const list = /^\s*(?:(\[[ xX]?\]|[☐☑])|([-*•])|(\d{1,3})[.)])\s+(?=\S)/.exec(line);
+    if (!list) return { id: ulid(), style: 'body', runs: line.trim() ? [{ text: line.trimEnd() }] : [] };
+    const runs = [{ text: line.slice(list[0].length).trimEnd() }];
+    if (list[1]) return { id: ulid(), style: 'checkbox', runs, ...(/[xX☑]/.test(list[1]) ? { checked: true } : {}) };
+    return { id: ulid(), style: list[2] ? 'bullet' : 'numbered', runs };
+  });
+}

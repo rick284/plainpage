@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ChevronLeft, ChevronRight, Ellipsis, Eraser, Lasso, Layers, Menu, Plus, Redo2, SquarePen, Undo2, X, type IconNode } from 'lucide';
+import { ArrowDownToLine, ChevronLeft, ChevronRight, Ellipsis, Eraser, Lasso, Layers, Menu, Plus, Redo2, SquarePen, Type, Undo2, X, type IconNode } from 'lucide';
 import type { Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
 import type { InkOptions, InkSurfaceEvents } from '../ink/InkSurface';
@@ -7,7 +7,7 @@ import { IDLE, View } from '../ink/View';
 import { WebInkSurface } from '../ink/WebInkSurface';
 import { trashedBy } from '../model/library';
 import { itemOps, sizeOf, type PageSize } from '../model/make';
-import type { Id } from '../model/types';
+import type { Id, Item } from '../model/types';
 import type { Touched } from '../store/idb';
 import { deviceSize, lastPaper, recall, remember, type App } from './context';
 import { askName, choose } from './dialog';
@@ -17,11 +17,17 @@ import { pagesView, type PagesView } from './pages';
 import { eraserPanel, Panel, penPanel, sheetPanel, type EraserKind } from './panels';
 import { Selection } from './selection';
 import { DocumentSession } from './session';
+import { convert } from './convert';
+import { Editor } from './editor';
+import { askTags } from './tags';
+import { tickBox } from '../text/layout';
 import { brushOf, readSlots, saveSlots, slotName, TOOL_ICONS, type Slot } from './slots';
 import { Strip } from './strip';
 import { Toolbar, type Edge, type ToolItem } from './toolbar';
 
-type Mode = 'a' | 'b' | 'eraser' | 'lasso';
+type Mode = 'a' | 'b' | 'eraser' | 'lasso' | 'type';
+const CLASH = 'This paragraph changed on both devices. Both versions are kept.';
+const DOUBLE_MS = 350, DOUBLE_NEAR = 24;
 const LONGEST_PAGE = 20000;
 
 /** Ink last cut or copied. Lasts until the app closes, so it can be pasted into another notebook. */
@@ -64,6 +70,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   // While a pen or eraser is down, nothing may change page: the mark would land on the wrong one.
   let busy = false;
   let selection: Selection | null = null;
+  let editor: Editor | null = null;
   let strip: Strip | null = null;
   let pages: PagesView | null = null;
   let stopped = false;
@@ -72,7 +79,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   let incoming = new Set<Id>();
   let merging = false;
   async function takeIn(): Promise<void> {
-    const free = () => !busy && !selection && !stopped;
+    const free = () => !busy && !selection && !editor?.busy && !stopped;
     if (merging || incoming.size === 0 || !free()) return;
     merging = true;
     const touched = incoming;
@@ -85,7 +92,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   }
 
   /** For anything that changes the page or its ink from a button. */
-  const act = (work: () => void) => () => { if (!busy) { selection?.close(); work(); } };
+  const act = (work: () => void) => () => { if (!busy) { selection?.close(); editor?.flush(); work(); } };
 
   // Marks
 
@@ -111,13 +118,26 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       if (clip.length > 0 && loop.every((p) => Math.hypot(p.x - first.x, p.y - first.y) * view.place.scale < 12)) void offerPaste(first);
     },
   };
+  let lastTap = { x: 0, y: 0, time: 0 };
   const gestures = new Gestures({
     move(dx, dy) { view.moveBy(dx, dy); moved(); },
     zoom(factor, x, y) { view.zoomBy(factor, x, y); moved(); },
     end() { view.settle(); moved(); },
-    tap() {
-      if (selection) selection.close();
-      else if (phone && !writing) { barOpen = !barOpen; refresh(); }
+    tap(x, y) {
+      if (editor?.touched) return;
+      const { scale, x: left, y: top } = view.place, at = { x: (x - left) / scale, y: (y - top) / scale };
+      const box = session.layout()?.boxes.find((b) => at.y >= b.top && at.y < b.top + b.height), now = performance.now();
+      const twice = box && now - lastTap.time < DOUBLE_MS && Math.hypot(x - lastTap.x, y - lastTap.y) < DOUBLE_NEAR;
+      lastTap = { x, y, time: now };
+      if (selection) { selection.close(); return; }
+      if (mode === 'type' && writing) { openEditor({ x, y }); return; }
+      if (box?.block.style === 'checkbox' && !busy) {
+        const tick = tickBox(box), near = 16 / scale;
+        if (at.x > tick.x - near && at.x < box.x && at.y > tick.y - near) { lastTap.time = 0; session.toggleTick(box.id); return; }
+      }
+      // The first tap may have shown or hidden the bar. Typing shows it either way.
+      if (twice && !busy) { useMode('type'); openEditor({ x, y }); return; }
+      if (phone && !writing) { barOpen = !barOpen; refresh(); }
     },
     undo: () => void step('undo'),
     redo: () => void step('redo'),
@@ -138,8 +158,53 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     selection = new Selection({
       stage, view, session, moved, say,
       copy: (list) => { clip = [...list]; },
+      convert: (list) => void toText(list),
       closed: () => { selection = null; refresh(); void takeIn(); },
     }, caught);
+  }
+
+  // Typing
+
+  /** While they are being typed, the words are drawn by the editor and not by the page. */
+  const words = () => (editor ? null : session.layout());
+
+  function openEditor(at?: { x: number; y: number }): void {
+    if (busy || !shown || session.page.id !== shown) return;
+    selection?.close();
+    const box = stage.getBoundingClientRect(), spot = at && { x: at.x + box.left, y: at.y + box.top };
+    if (!editor) {
+      closeStrip();
+      editor = new Editor({
+        stage, desk, view, session, gestures, moved, close: () => { closeEditor(); useMode(pen === 0 ? 'a' : 'b'); }, saved: () => { refresh(); void takeIn(); },
+        undo: () => void step('undo'), redo: () => void step('redo'),
+      });
+      view.update(session.page, null);
+    }
+    editor.focus(spot);
+  }
+
+  function closeEditor(): void {
+    if (!editor) return;
+    editor.stop();
+    editor = null;
+    if (session.page.id === shown) view.update(session.page, session.layout());
+    void takeIn();
+  }
+
+  function tapType(): void {
+    if (busy) return;
+    panel.close();
+    if (mode === 'type' && writing && editor) { closeEditor(); refresh(); return; }
+    useMode('type');
+    openEditor();
+  }
+
+  /** Reads handwriting: some that was circled, or the whole page. */
+  async function toText(caught?: Drawn[]): Promise<void> {
+    const page = session.page;
+    selection?.close();
+    await convert({ app, session, page, ink: caught ?? session.visible(), whole: !caught, say });
+    refresh();
   }
 
   // What is on screen
@@ -165,6 +230,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     const { page } = session, { place } = view;
     surface.setView({ ...place, width: page.width, height: page.height });
     selection?.place();
+    editor?.place();
     strip?.place();
     const foot = place.y + page.height * place.scale;
     longer.hidden = !writing || page.height >= LONGEST_PAGE || foot > stage.clientHeight - 20;
@@ -179,12 +245,14 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     if (!shown || stage.clientWidth === 0) return;
     view.resize(stage.clientWidth, stage.clientHeight);
     moved();
+    editor?.resized();
   });
 
   let turning = 0;
   async function showPage(index: number): Promise<void> {
     const turn = ++turning;
     selection?.close();
+    closeEditor();
     // No pen marks while a page loads: they would land on the wrong one.
     host.inert = true;
     if (strip) strip.el.inert = true;
@@ -193,8 +261,9 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     session.index = index;
     shown = session.page.id;
     view.resize(stage.clientWidth, stage.clientHeight);
-    view.show(session.page, list);
-    strip?.show(session.page, list);
+    view.show(session.page, list, session.layout());
+    strip?.show(session.page, list, session.layout());
+    if (session.text().some((b) => b.conflictWith)) say(CLASH);
     moved();
     host.inert = false;
     if (strip) strip.el.inert = false;
@@ -203,7 +272,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     pages?.draw();
     // Ready before they are asked for, so a turn is instant.
     for (const near of [session.pages[index + 1], session.pages[index - 1]]) {
-      if (near) requestIdleCallback(() => { if (turn === turning) void session.ink(near).then((list) => { if (turn === turning) view.prepare(near, list); }); }, IDLE);
+      if (near) requestIdleCallback(() => { if (turn === turning) void session.ink(near).then((list) => { if (turn === turning) view.prepare(near, list, session.layout(near)); }); }, IDLE);
     }
   }
 
@@ -211,8 +280,9 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     ink(remove, add) { view.change(remove, add); strip?.change(remove, add); },
     pages() {
       if (session.page.id !== shown) { void showPage(session.index); return; }
-      view.update(session.page);
-      strip?.update(session.page);
+      editor?.refresh();
+      view.update(session.page, words());
+      strip?.update(session.page, session.layout());
       moved();
       refresh();
       pages?.draw();
@@ -222,6 +292,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   async function step(direction: 'undo' | 'redo'): Promise<void> {
     if (busy) return;
     selection?.close();
+    editor?.flush();
     const page = session.stepPage(direction);
     if (page >= 0 && page !== session.index) await showPage(page);
     session[direction]();
@@ -234,6 +305,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
 
   function useMode(next: Mode): void {
     selection?.close();
+    if (next !== 'type') closeEditor();
     mode = next;
     if (next === 'a' || next === 'b') {
       pen = next === 'a' ? 0 : 1;
@@ -267,6 +339,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   function toggleWriting(): void {
     if (busy) return;
     selection?.close();
+    closeEditor();
     panel.close();
     writing = !writing;
     barOpen = writing;
@@ -338,12 +411,14 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
 
   function openStrip(): void {
     if (strip) return;
+    closeEditor();
+    if (mode === 'type') mode = pen === 0 ? 'a' : 'b';
     writing = true;
     strip = new Strip(view, ink, brushOf(slots[pen]), () => void step('undo'), () => void step('redo'), moved, closeStrip);
     stage.append(strip.marker);
     desk.append(strip.el);
     const { page } = session;
-    void session.ink(page).then((list) => { if (session.page === page) strip?.show(page, list); refresh(); });
+    void session.ink(page).then((list) => { if (session.page === page) strip?.show(page, list, session.layout()); refresh(); });
   }
   function closeStrip(): void {
     strip?.stop();
@@ -356,6 +431,13 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     title = next;
     app.saver.save(itemOps(item, { title }));
     refresh();
+  }
+
+  async function details(): Promise<Item | undefined> { return (await app.store.items()).find((i) => i.id === item); }
+  async function tag(): Promise<void> {
+    await app.saver.idle();
+    const all = await app.store.items(), tags = await askTags(all.filter((i) => i.id === item), all);
+    if (tags) app.saver.save(itemOps(item, { tags: tags(all.find((i) => i.id === item)?.tags ?? []) }));
   }
 
   async function moveBar(): Promise<void> {
@@ -376,8 +458,11 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
 
   async function more(): Promise<void> {
     panel.close();
+    editor?.flush();
+    await app.saver.idle();
+    const favourite = (await details())?.favourite === true;
     const options: { label: string; value: () => void; node?: IconNode }[] = [
-      ...bar.folded.filter((i) => !(i.el as HTMLButtonElement).disabled).map((i) => ({ label: i.name, value: i.run })),
+      ...bar.folded.filter((i) => !(i.el as HTMLButtonElement).disabled).map((i) => ({ label: i.el === tools.write ? tools.write.title : i.name, value: i.run })),
       ...(clip.length > 0 ? [{ label: 'Paste ink', value: () => paste() }] : []),
       { label: 'New page', value: () => session.addPage() },
       { label: 'Go to page', value: scrub },
@@ -386,7 +471,10 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       { label: 'Make page longer', value: lengthen },
       { label: 'Recent notes', value: () => void recent() },
       ...(session.page.event ? [{ label: 'Event', value: () => void linkedEvent() }] : []),
+      { label: 'Convert to text', value: () => void toText() },
       { label: 'Rename', value: () => void rename() },
+      { label: 'Tags', value: () => void tag() },
+      { label: favourite ? 'Remove from favourites' : 'Add to favourites', value: () => app.saver.save(itemOps(item, { favourite: !favourite })) },
       { label: 'Move toolbar', value: () => void moveBar() },
       { label: 'Hide toolbar', value: () => { closeStrip(); barOpen = false; if (!phone) remember('bar', false); refresh(); } },
     ];
@@ -401,6 +489,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     b: iconButton(TOOL_ICONS.ballpoint, 'Pen B', () => tapPen('b')),
     eraser: iconButton(Eraser, 'Eraser', tapEraser),
     lasso: iconButton(Lasso, 'Lasso', () => { if (!busy) { panel.close(); useMode('lasso'); } }),
+    type: iconButton(Type, 'Type', tapType),
     undo: iconButton(Undo2, 'Undo', () => void step('undo')),
     redo: iconButton(Redo2, 'Redo', () => void step('redo')),
     back: iconButton(ChevronLeft, 'Previous page', act(() => void showPage(session.index - 1))),
@@ -412,8 +501,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   const entry = (b: HTMLElement, name: string, fold?: number): ToolItem => ({ el: b, name, run: () => b.click(), ...(fold === undefined ? {} : { fold }) });
   const bar = new Toolbar([
     entry(tools.close, 'Close'),
-    ...(phone ? [entry(tools.write, 'Write')] : []),
-    entry(tools.a, 'Pen A'), entry(tools.b, 'Pen B'), entry(tools.eraser, 'Eraser'), entry(tools.lasso, 'Lasso', 9), entry(tools.undo, 'Undo'),
+    ...(phone ? [entry(tools.write, 'Write', 6)] : []),
+    entry(tools.a, 'Pen A'), entry(tools.b, 'Pen B'), entry(tools.eraser, 'Eraser'), entry(tools.lasso, 'Lasso', 9), entry(tools.type, 'Type'), entry(tools.undo, 'Undo'),
     entry(tools.redo, 'Redo', 5), entry(tools.back, 'Previous page', 1), entry(tools.count, 'Pages', 4),
     entry(tools.forward, 'Next page', 2), entry(tools.sheet, 'Layers and paper', 3), entry(tools.more, 'More'),
   ]);
@@ -434,7 +523,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   function refresh(): void {
     const options: InkOptions = {
       mode: mode === 'eraser' ? (eraser === 'circle' ? 'lasso' : 'erase') : mode === 'lasso' ? 'lasso' : 'draw',
-      fingerDraws: phone, reading: !writing,
+      fingerDraws: phone, reading: !writing || mode === 'type',
     };
     for (const s of [surface, strip]) {
       s?.setOptions(options);
@@ -450,6 +539,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     label(tools.write, writing ? 'Stop writing' : 'Write');
     press(tools.eraser, writing && mode === 'eraser');
     press(tools.lasso, writing && mode === 'lasso');
+    press(tools.type, writing && mode === 'type');
     tools.undo.disabled = !session.canUndo;
     tools.redo.disabled = !session.canRedo;
     tools.back.disabled = session.index === 0;
@@ -485,6 +575,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       }
     },
     stop() {
+      editor?.stop();
+      editor = null;
       stopped = true;
       selection?.close();
       closeStrip();

@@ -12,9 +12,10 @@
     "test": "vitest run",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "check:browser": "node tests/browser/app.mjs && node tests/browser/tools.mjs && node tests/browser/ink.mjs && node tests/browser/sync.mjs && node tests/browser/calendar.mjs"
+    "check:browser": "node tests/browser/app.mjs && node tests/browser/tools.mjs && node tests/browser/ink.mjs && node tests/browser/sync.mjs && node tests/browser/calendar.mjs && node tests/browser/typing.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@netlify/blobs": "^11.1.15",
     "lucide": "^1.96.0",
     "perfect-freehand": "^1.2.3"

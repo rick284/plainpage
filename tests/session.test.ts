@@ -1,32 +1,40 @@
 import * as fc from 'fast-check';
 import { expect, test, vi } from 'vitest';
-import { readPage, readStrokes, reduce, targets, type PageRecord, type StrokeRecord } from '../src/model/reduce';
-import type { Envelope, Id, Op } from '../src/model/types';
+import { readBlocks, readPage, readStrokes, reduce, targets, type BlockRecord, type PageRecord, type StrokeRecord } from '../src/model/reduce';
+import type { Block, BlockStyle, Envelope, Id, Op } from '../src/model/types';
+import { ulid } from '../src/model/id';
+import { numbered, sortBlocks, textOf, type Draft } from '../src/text/blocks';
 import type { NewOp, Store } from '../src/store/store';
 
 vi.stubGlobal('Path2D', class { moveTo() {} quadraticCurveTo() {} closePath() {} });
-const { DocumentSession } = await import('../src/ui/session');
+const { DocumentSession, lookAt } = await import('../src/ui/session');
 const { BRUSH_VERSION } = await import('../src/ink/brush');
 
 /** A store in memory that follows the app's real rules, so what was saved can be read back. */
 function memory() {
-  const pages = new Map<Id, PageRecord>(), strokes = new Map<Id, StrokeRecord>();
+  const pages = new Map<Id, PageRecord>(), strokes = new Map<Id, StrokeRecord>(), blocks = new Map<Id, BlockRecord>();
   let n = 0;
   const heard: Record<string, number> = {};
   const save = (ops: NewOp[], device = 'me') => {
     for (const op of ops) {
-      const full = (op.t === 'page.remove' ? { ...op, seen: { ...heard } } : op) as Op;
+      const own = { [device]: heard[device] ?? 0 };
+      const full = (op.t === 'page.remove' ? { ...op, seen: { ...heard } }
+        : op.t === 'block.put' || op.t === 'block.remove' ? { ...op, seen: { ...op.seen, ...own } } : op) as Op;
       const e: Envelope = { v: 1, opId: '0'.repeat(26), clock: { n: ++n, device }, op: structuredClone(full) };
       heard[device] = n;
       for (const [table, id] of targets(full)) {
         if (table === 'pages') pages.set(id, reduce('pages', id, pages.get(id), e));
+        if (table === 'blocks') blocks.set(id, reduce('blocks', id, blocks.get(id), e));
         if (table === 'strokes') strokes.set(id, reduce('strokes', id, strokes.get(id), e));
       }
     }
   };
   const store = {
     pages: async (item: Id) => [...pages.values()].map(readPage).filter((p) => p?.item === item).map((p) => p!).sort((a, b) => (a.order < b.order ? -1 : 1)),
-    content: async (page: Id) => ({ strokes: readStrokes([...strokes.values()].filter((s) => s.page === page)), placed: [], blocks: [] }),
+    content: async (page: Id) => ({
+      strokes: readStrokes([...strokes.values()].filter((s) => s.page === page)), placed: [], seen: { ...heard },
+      blocks: readBlocks([...blocks.values()]).filter((b) => b.page === page),
+    }),
   } as unknown as Store;
   return { store, save, other: (ops: NewOp[]) => save(ops, 'other') };
 }
@@ -36,13 +44,32 @@ const line = (y: number) => Array.from({ length: 12 }, (_, i) => ({ x: i * 20, y
 type Session = Awaited<ReturnType<typeof DocumentSession.open>>;
 
 /** Everything about a document that must survive, as the disk has it and as the screen has it. */
-const shape = (pages: { id: Id; order: string }[], ink: Map<Id, Id[]>) =>
+const shape = (pages: { id: Id; order: string }[], ink: Map<Id, unknown[]>) =>
   JSON.stringify(pages.map((p) => [{ ...p, changedAt: undefined }, ink.get(p.id)]), (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v));
 async function both(s: Session, store: Store) {
-  const saved = await store.pages(s.item), onDisk = new Map<Id, Id[]>(), onScreen = new Map<Id, Id[]>();
-  for (const p of saved) onDisk.set(p.id, (await store.content(p.id)).strokes.map((x) => x.id));
-  for (const p of s.pages) onScreen.set(p.id, [...(await s.ink(p)).keys()].sort());
+  const saved = await store.pages(s.item), onDisk = new Map<Id, unknown[]>(), onScreen = new Map<Id, unknown[]>();
+  const words = (list: readonly Block[]) => list.map(({ id, order, style, runs, checked }) => [id, order, style, runs, !!checked]);
+  for (const p of saved) {
+    const content = await store.content(p.id);
+    onDisk.set(p.id, [content.strokes.map((x) => x.id), words(sortBlocks(content.blocks))]);
+    // Ink also has to be in the same place, however the words around it have moved.
+    const seen = await s.ink(p);
+    for (const d of lookAt(p, content).ink) {
+      const shown = seen.get(d.stroke.id)?.points[0], first = d.points[0]!;
+      if (shown) expect(Math.hypot(shown.x - first.x, shown.y - first.y)).toBeLessThan(1.5);
+    }
+  }
+  for (const p of s.pages) onScreen.set(p.id, [[...(await s.ink(p)).keys()].sort(), words(s.text(p))]);
   return [shape(saved, onDisk), shape(s.pages, onScreen)] as const;
+}
+
+const STYLES: BlockStyle[] = ['title', 'heading', 'body', 'bullet', 'numbered', 'checkbox'];
+/** Types as the editor does: from the words on screen, to a new list of paragraphs. */
+function type(s: Session, change: (list: Draft[]) => void): void {
+  s.settleClashes();
+  const was = s.text(), list: Draft[] = was.map(({ id, style, runs, checked }) => ({ id, style, runs, ...(checked ? { checked } : {}) }));
+  change(list);
+  s.setText(numbered(s.page.id, list, was));
 }
 
 const actions: ((s: Session, n: number) => void | Promise<void>)[] = [
@@ -53,6 +80,14 @@ const actions: ((s: Session, n: number) => void | Promise<void>)[] = [
   (s) => { const ink = s.visible().slice(-2); if (ink.length) s.recolour(ink, '#3F5F9E'); },
   (s) => { const ink = s.visible().slice(0, 2); if (ink.length) s.paste(ink, 20, 20); },
   (s) => s.remove(s.visible().slice(0, 1)),
+  (s, n) => type(s, (list) => { list.splice(n % (list.length + 1), 0, { id: ulid(), style: STYLES[n % 6]!, runs: [{ text: `words ${n} `.repeat(n) }] }); }),
+  (s, n) => type(s, (list) => { list.splice(n % (list.length + 1), 0, { id: ulid(), style: 'body', runs: [{ text: `line ${n}` }] }); }),
+  (s, n) => type(s, (list) => { const b = list[n % (list.length || 1)]; if (b) b.runs = [{ text: 'changed ' }, { text: String(n), bold: true }]; }),
+  (s, n) => type(s, (list) => { list.splice(n % (list.length || 1), 1); }),
+  (s, n) => type(s, (list) => { const b = list[n % (list.length || 1)]; if (b) b.style = STYLES[n % 6]!; }),
+  (s, n) => { const b = s.text()[n % (s.text().length || 1)]; if (b && !b.conflictWith) s.toggleTick(b.id); },
+  (s, n) => { const b = s.layout()?.boxes[n % s.text().length]; if (b) s.addStroke(line(b.top + 10), 'pen', pen); },
+  (s, n) => { const b = s.layout()?.boxes[n % s.text().length]; if (b) s.addStroke(line(b.top + 10), 'pen', pen); },
   (s) => s.addPage(),
   (s, n) => s.duplicatePages(new Set([s.pages[n % s.pages.length]!.id])),
   (s, n) => s.removePages(new Set([s.pages[n % s.pages.length]!.id])),
@@ -69,7 +104,7 @@ const actions: ((s: Session, n: number) => void | Promise<void>)[] = [
 ];
 
 test('any mix of changes undoes and redoes exactly, on screen and on disk', async () => {
-  await fc.assert(fc.asyncProperty(fc.array(fc.tuple(fc.nat(actions.length - 1), fc.nat(50)), { maxLength: 30 }), async (list) => {
+  await fc.assert(fc.asyncProperty(fc.array(fc.tuple(fc.nat(actions.length - 1), fc.nat(50)), { maxLength: 30, size: 'max' }), async (list) => {
     const { store, save } = memory();
     const s = await DocumentSession.open(store, save, 'me', { width: 1620, height: 2160 });
     await s.ink();
@@ -96,7 +131,7 @@ test('any mix of changes undoes and redoes exactly, on screen and on disk', asyn
 
 test('changes arriving from another device, mixed with writing and undo, keep screen and disk the same', async () => {
   const everything = new Set(['*']);
-  await fc.assert(fc.asyncProperty(fc.array(fc.tuple(fc.nat(actions.length + 11), fc.nat(50)), { maxLength: 30 }), async (list) => {
+  await fc.assert(fc.asyncProperty(fc.array(fc.tuple(fc.nat(actions.length + 11), fc.nat(50)), { maxLength: 30, size: 'max' }), async (list) => {
     const { store, save, other } = memory();
     const s = await DocumentSession.open(store, save, 'me', { width: 1620, height: 2160 });
     await s.ink();
@@ -135,4 +170,62 @@ test('ink made while a merge is reading is not lost from the screen, and a busy 
   expect(s.page.paper).toBe('grid');
   expect((await s.ink()).size).toBe(2);
   expect(reads).toBe(2);
+});
+
+test('ink stays beside its paragraph when words above change, and stays put when its paragraph goes', async () => {
+  const { store, save } = memory();
+  const s = await DocumentSession.open(store, save, 'me', { width: 1620, height: 2160 });
+  await s.ink();
+  type(s, (list) => { list.push(...['one', 'two', 'three'].map((text): Draft => ({ id: ulid(), style: 'body', runs: [{ text }] }))); });
+  const [, two] = s.layout()!.boxes;
+  s.addStroke(line(two!.top + 10), 'pen', pen);
+  s.addStroke(line(1900), 'pen', pen);
+  const tops = async () => [...(await s.ink()).values()].map((d) => Math.round(d.points[0]!.y));
+  const before = await tops();
+  type(s, (list) => { list.unshift({ id: ulid(), style: 'body', runs: [{ text: 'new first line' }] }); });
+  const step = s.layout()!.boxes[1]!.top - s.layout()!.boxes[0]!.top;
+  expect(await tops()).toEqual([before[0]! + step, before[1]]);
+  type(s, (list) => { list.splice(2, 1); });
+  expect((await tops()).sort()).toEqual([before[1]!, before[0]! + step].sort());
+  expect(lookAt(s.page, await store.content(s.page.id)).ink.map((d) => Math.round(d.points[0]!.y)).sort()).toEqual([before[1]!, before[0]! + step].sort());
+  s.undo(); s.undo();
+  expect((await tops()).sort()).toEqual([...before].sort());
+});
+
+test('a paragraph changed on both devices keeps both versions, and typing afterwards loses neither', async () => {
+  const { store, save, other } = memory(), all = new Set(['*']);
+  const mine = await DocumentSession.open(store, save, 'me', { width: 1620, height: 2160 });
+  await mine.ink();
+  type(mine, (list) => { list.push({ id: ulid(), style: 'body', runs: [{ text: 'start' }] }); });
+  const theirs = await DocumentSession.open(store, other, 'me', { width: 1620, height: 2160 });
+  await theirs.ink();
+  type(mine, (list) => { list[0]!.runs = [{ text: 'mine' }]; });
+  type(theirs, (list) => { list[0]!.runs = [{ text: 'theirs' }]; });
+  await mine.merge(all, async () => {}, () => true);
+  expect(mine.text().map(textOf).sort()).toEqual(['mine', 'theirs']);
+  expect(mine.text().filter((b) => b.conflictWith)).toHaveLength(1);
+  type(mine, (list) => { list[0]!.runs = [{ text: 'mine again' }]; });
+  await mine.merge(all, async () => {}, () => true);
+  expect(mine.text()).toHaveLength(2);
+  expect(mine.text().some((b) => b.conflictWith)).toBe(false);
+  // Deleted here while the other edits it: the edit is kept.
+  await theirs.merge(all, async () => {}, () => true);
+  const last = theirs.text().at(-1)!.id;
+  type(mine, (list) => { list.pop(); });
+  type(theirs, (list) => { list.at(-1)!.runs = [{ text: 'still wanted' }]; });
+  await mine.merge(all, async () => {}, () => true);
+  expect(mine.text().find((b) => b.id === last || b.conflictWith === last)?.runs).toEqual([{ text: 'still wanted' }]);
+});
+
+test('a page grows to hold what is typed, and undo gives its height back', async () => {
+  const { store, save } = memory();
+  const s = await DocumentSession.open(store, save, 'me', { width: 954, height: 1696 });
+  await s.ink();
+  s.addStroke(line(400), 'pen', pen);
+  type(s, (list) => { for (let i = 0; i < 60; i++) list.push({ id: ulid(), style: 'body', runs: [{ text: `line ${i}` }] }); });
+  expect(s.layout()!.boxes[0]!.top).toBeGreaterThan(400);
+  expect(s.page.height).toBeGreaterThan(s.layout()!.bottom);
+  s.undo();
+  expect(s.page.height).toBe(1696);
+  expect(s.page.textTop).toBeUndefined();
 });

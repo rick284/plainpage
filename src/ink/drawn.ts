@@ -1,11 +1,16 @@
 import { decodePoints, encodePoints } from '../model/codec';
+import { drawText, type TextLayout } from '../text/layout';
 import { ulid } from '../model/id';
 import type { Id, InkPoint, Page, Stroke } from '../model/types';
 import { boundsOf, outlinesOf, overlaps, paintOutlines, reachOf, type Bounds, type Outline } from './brush';
 import { drawPrint } from './papers';
 
 /** A stroke ready to draw. */
-export interface Drawn { stroke: Stroke; points: InkPoint[]; outlines: Outline[]; bounds: Bounds }
+export interface Drawn {
+  stroke: Stroke; points: InkPoint[]; outlines: Outline[]; bounds: Bounds;
+  /** How far it is shown from where it was written, to stay beside its paragraph. */
+  shift?: { x: number; y: number };
+}
 
 export function toDrawn(stroke: Stroke, points = decodePoints(stroke.points)): Drawn {
   return { stroke, points, outlines: outlinesOf(points, stroke, stroke.input), bounds: boundsOf(points, reachOf(stroke)) };
@@ -38,15 +43,20 @@ export function inOrder(page: Pick<Page, 'layers'>, ink: Iterable<Drawn>, hidden
 }
 
 /** Paints part of a page, from ink already put in order. The context must already be scaled to page units. */
-export function paintSheet(ctx: CanvasRenderingContext2D, page: Sheet, ordered: readonly Drawn[], area: Bounds): void {
+export function paintSheet(ctx: CanvasRenderingContext2D, page: Sheet, ordered: readonly Drawn[], area: Bounds, text: TextLayout | null = null): void {
   ctx.fillStyle = PAPER_COLOUR;
   ctx.fillRect(0, 0, page.width, page.height);
   drawPrint(ctx, page, area);
-  for (const d of ordered) if (overlaps(d.bounds, area)) paintOutlines(ctx, d.outlines, d.stroke);
+  const paint = (d: Drawn) => { if (overlaps(d.bounds, area)) paintOutlines(ctx, d.outlines, d.stroke); };
+  // Highlighter goes under the words, and all other ink over them.
+  const first = text ? ordered.findIndex((d) => d.stroke.tool !== 'highlighter') : 0, over = first < 0 ? ordered.length : first;
+  ordered.slice(0, over).forEach(paint);
+  if (text) drawText(ctx, text, area);
+  ordered.slice(over).forEach(paint);
 }
 
 /** A picture of a whole page, `width` pixels across. */
-export function thumbnail(page: Sheet, ink: Iterable<Drawn>, width: number): HTMLCanvasElement {
+export function thumbnail(page: Sheet, ink: Iterable<Drawn>, width: number, text: TextLayout | null = null): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   const k = width / page.width;
   canvas.width = width;
@@ -56,7 +66,7 @@ export function thumbnail(page: Sheet, ink: Iterable<Drawn>, width: number): HTM
   ctx.fillStyle = PAPER_COLOUR;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(k, 0, 0, k, 0, 0);
-  paintSheet(ctx, page, inOrder(page, ink), { x0: 0, y0: 0, x1: page.width, y1: page.height });
+  paintSheet(ctx, page, inOrder(page, ink), { x0: 0, y0: 0, x1: page.width, y1: page.height }, text);
   return canvas;
 }
 

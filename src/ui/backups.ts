@@ -2,10 +2,11 @@ import { makeBackup, readBackup, restoreInto, type Paint, type Restored } from '
 import { picturePdf, type PdfPage } from '../files/pdf';
 import { GoogleError } from '../google/client';
 import type { Drive, DriveFile } from '../google/drive';
-import { thumbnail, toDrawn } from '../ink/drawn';
+import { thumbnail } from '../ink/drawn';
 import { printSize } from '../model/make';
 import type { Id } from '../model/types';
 import type { IdbStore } from '../store/idb';
+import { lookAt } from './session';
 
 const WEEK = 7 * 24 * 3600 * 1000;
 const KEEP = 8;
@@ -62,9 +63,9 @@ export class Backups {
 
   async make(): Promise<Blob> {
     await this.quiet();
-    return makeBackup(await this.store.everything(), async (page, strokes) => {
+    return makeBackup(await this.store.everything(), async (page, strokes, blocks) => {
       await this.quiet();
-      return this.#paint(page, strokes);
+      return this.#paint(page, strokes, blocks);
     });
   }
 
@@ -72,7 +73,8 @@ export class Backups {
   async sendPdf(item: Id, title: string): Promise<{ id: string; name: string; mime: string }> {
     const pictures: PdfPage[] = [];
     for (const page of await this.store.pages(item)) {
-      const { jpeg, width, height } = await this.#paint(page, (await this.store.content(page.id)).strokes);
+      const { strokes, blocks } = await this.store.content(page.id);
+      const { jpeg, width, height } = await this.#paint(page, strokes, blocks);
       pictures.push({ jpeg, pixels: { width, height }, ...printSize(page) });
     }
     const { folders } = await this.store.syncState();
@@ -84,8 +86,9 @@ export class Backups {
 
   removeFile(id: string): Promise<void> { return this.drive.bin(id); }
 
-  readonly #paint: Paint = async (page, strokes) => {
-    const canvas = thumbnail(page, strokes.map((s) => toDrawn(s)), Math.round(Math.min(WIDTH, (TALLEST * page.width) / page.height)));
+  readonly #paint: Paint = async (page, strokes, blocks) => {
+    const { ink, text } = lookAt(page, { strokes, blocks });
+    const canvas = thumbnail(page, ink, Math.round(Math.min(WIDTH, (TALLEST * page.width) / page.height)), text);
     const picture = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
     if (!picture) throw new Error('A page could not be drawn');
     return { jpeg: new Uint8Array(await picture.arrayBuffer()), width: canvas.width, height: canvas.height };

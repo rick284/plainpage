@@ -16,9 +16,12 @@ import { documentScreen, type DocumentScreen } from './ui/document';
 import { deviceSize, lastSize, type App } from './ui/context';
 import { h } from './ui/dom';
 import { calendarScreen } from './ui/calendar';
-import { filesScreen } from './ui/files';
+import { FAVOURITES, filesScreen, NOTEBOOKS, tagged } from './ui/files';
+import { searchScreen } from './ui/search';
 import { settingsScreen } from './ui/settings';
+import { tagsScreen } from './ui/tags';
 import { trashScreen } from './ui/trash';
+import { forgetWidths, loadTextFonts } from './text/layout';
 
 const root = document.querySelector<HTMLElement>('#app')!;
 const warning = h('div', { class: 'warning', role: 'alert', hidden: true });
@@ -42,7 +45,7 @@ const sync = new Sync(store, drive, {
   arrived(touched) {
     if (open) open.arrived(touched);
     // Not while something is being chosen: the list would change under the finger.
-    else if (!/^#\/(settings|calendar)/.test(location.hash) && !document.querySelector('dialog, [data-choosing]')) void show(true);
+    else if (!/^#\/(settings|calendar|search)/.test(location.hash) && !document.querySelector('dialog, [data-choosing]')) void show(true);
   },
   async alone(work) {
     return navigator.locks.request('plainpage-sync', { ifAvailable: true }, async (lock) => {
@@ -76,6 +79,11 @@ async function screenFor(route: string): Promise<HTMLElement | DocumentScreen> {
   if (kind === 'settings') return settings(new URLSearchParams(query));
   if (kind === 'trash') return trashScreen(app);
   if (kind === 'calendar') return calendarScreen(app, id);
+  if (kind === 'search') return searchScreen(app);
+  if (kind === 'notebooks') return filesScreen(app, null, NOTEBOOKS);
+  if (kind === 'favourites') return filesScreen(app, null, FAVOURITES);
+  if (kind === 'tags') return tagsScreen(app);
+  if (kind === 'tag' && id) return filesScreen(app, null, tagged(decodeURIComponent(id)));
   if (kind === 'folder' && id) return filesScreen(app, id);
   if (kind === 'item' && id) {
     const item = (await store.items()).find((i) => i.id === id);
@@ -141,5 +149,5 @@ void prepareOffline().then((ready) => { app.offlineReady = ready; });
 void (navigator.storage?.persist?.() ?? Promise.resolve(false)).then((ok) => { app.persisted = ok; }, () => { app.persisted = false; });
 // Test ink that cannot be read stays where it is, and is tried again next time.
 void copyPhase0(store, app.phone).catch(() => 0).then(() => calendar.start())
-  // Printed headings need the app's own fonts. Not waited for long.
-  .then(() => Promise.race([measurer(), new Promise((resolve) => setTimeout(resolve, 1500))])).then(() => show()).then(() => { void calendar.refresh(); return sync.start(); });
+  // Printed headings and typed words need the app's own fonts. Not waited for long.
+  .then(() => Promise.race([Promise.all([measurer(), loadTextFonts().then(forgetWidths)]), new Promise((resolve) => setTimeout(resolve, 1500))])).then(() => show()).then(() => { void calendar.refresh(); return sync.start(); });

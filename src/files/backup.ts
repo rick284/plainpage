@@ -2,7 +2,7 @@ import { daysLeft, parentOf, pathTo, trashedBy } from '../model/library';
 import { itemOps } from '../model/make';
 import { play, readAll } from '../model/play';
 import { ulid } from '../model/id';
-import type { StoredItem } from '../model/reduce';
+import type { StoredBlock, StoredItem } from '../model/reduce';
 import type { Envelope, Id, Item, Page, Stroke } from '../model/types';
 import type { NewOp } from '../store/store';
 import { decodeChanges, encodeChanges } from '../sync/format';
@@ -24,7 +24,7 @@ interface Manifest {
 
 export interface Picture { jpeg: Uint8Array; width: number; height: number }
 /** Turns a page into a picture. Passed in, because it needs a screen. */
-export type Paint = (page: Page, strokes: readonly Stroke[]) => Promise<Picture>;
+export type Paint = (page: Page, strokes: readonly Stroke[], blocks: readonly StoredBlock[]) => Promise<Picture>;
 
 async function sha256(bytes: Uint8Array): Promise<string> {
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as BufferSource));
@@ -46,13 +46,16 @@ export async function makeBackup(everything: readonly Envelope[], paint: Paint, 
   const ink = new Map<Id, Stroke[]>();
   for (const s of all.strokes) ink.set(s.page, [...(ink.get(s.page) ?? []), s]);
 
+  const words = new Map<Id, StoredBlock[]>();
+  for (const b of all.blocks) words.set(b.page, [...(words.get(b.page) ?? []), b]);
+
   const notebooks: Manifest['notebooks'] = [], names = new Set<string>();
   for (const item of all.items) {
     const pages = inOrder(all.pages, item.id);
     if (item.kind === 'folder' || pages.length === 0 || trashedBy(item, items)) continue;
     const pictures: PdfPage[] = [];
     for (const page of pages) {
-      const { jpeg, width, height } = await paint(page, ink.get(page.id) ?? []);
+      const { jpeg, width, height } = await paint(page, ink.get(page.id) ?? [], words.get(page.id) ?? []);
       pictures.push({ jpeg, pixels: { width, height }, ...printSize(page) });
     }
     const path = ['pdf', ...pathTo(item.id, items).map((i) => safe(i.title))].join('/');

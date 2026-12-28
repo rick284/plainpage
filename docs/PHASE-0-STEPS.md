@@ -50,3 +50,12 @@ The tests are in the app under Menu, Settings, or at `/ink.html` and `/google.ht
 7. Deploy again. Open **Google test** and sign in. It shows your Google account ID. Add that in Netlify as `OWNER_GOOGLE_SUB` and deploy once more.
 8. Sign in on the Surface, then on the phone. On each, tap **Run the test**.
 9. Eight days later, tap **Run the test** on each device **without signing in again**. Do not tap Disconnect before then.
+
+## Handwriting to text (Phase 5, once, on a computer)
+
+Do the Google steps above first. Reading works only when you are signed in.
+
+1. In the Claude Console, platform.claude.com, set a monthly spending limit, then create an API key.
+2. In Netlify, add `ANTHROPIC_API_KEY` as a secret, and `MONTHLY_CAP_USD` with a number such as `5`. Never paste the key into a chat.
+3. Deploy again.
+4. In a note, tap More, then Convert to text. Correct the words and keep them. After 20 pages, copy the score from Settings into [the results](RESULTS.md).

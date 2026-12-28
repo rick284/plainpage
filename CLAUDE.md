@@ -32,6 +32,8 @@ Choices that add to or differ from it are in `docs/DECISIONS.md`. Gate results a
 - `src/ui/session.ts`: one open document and its undo. Every change to pages or ink goes through it.
 - `tests/session.test.ts`: random changes, undone and redone, comparing screen with disk. Add new document actions to its list.
 - `src/sync/sync.ts`: sends and takes in files of changes. Read its comments on file order and fixed file IDs before changing it: lost or doubled ink would start there.
+- `src/text`: typed words. `layout.ts` decides where every line goes, `anchor.ts` ties ink to a paragraph. The editor is `src/ui/editor.ts`.
+- `src/search`, `src/recognise`: search on the device, and pictures of ink sent to be read. The server side is `netlify/lib/recognise.ts`, with the monthly cap in `purse.ts`.
 - `src/google/account.ts`: the sign-in shared by Drive and Calendar
 - `src/google/calendar.ts`: every request to Google Calendar. `sendUpdates` is always sent, and is `none` unless the person has just chosen otherwise.
 - `src/calendar`: this device's copy of the calendar, in its own database, edits, and the printed heading on a meeting note. `tests/fakeCalendar.ts` pretends to be Google Calendar.

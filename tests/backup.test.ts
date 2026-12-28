@@ -33,7 +33,8 @@ async function library() {
 test('a backup restores into a new folder, and changes nothing already there', async () => {
   const store = await library();
   const old = await store.items();
-  const before = [old, await store.pages('n'), await store.content('p1')];
+  const page = async () => { const { seen: _, ...rest } = await store.content('p1'); return rest; };
+  const before = [old, await store.pages('n'), await page()];
   const zip = new Uint8Array(await (await makeBackup(await store.everything(), paint)).arrayBuffer());
   const { changes, made } = await readBackup(zip);
   const done = restoreInto('Restored', changes, made);
@@ -41,7 +42,7 @@ test('a backup restores into a new folder, and changes nothing already there', a
   await store.commit(done.ops);
 
   const items = await store.items(), named = (t: string) => items.filter((i) => i.title === t);
-  expect([items.filter((i) => old.some((b) => b.id === i.id)), await store.pages('n'), await store.content('p1')]).toEqual(before);
+  expect([items.filter((i) => old.some((b) => b.id === i.id)), await store.pages('n'), await page()]).toEqual(before);
   const [restored] = named('Restored');
   const folder = named('Mahi ā-wiki').find((i) => i.id !== 'f')!, copy = named('Site: visit?').find((i) => i.id !== 'n')!;
   expect([restored!.parent, folder.parent, copy.parent]).toEqual([null, restored!.id, folder.id]);

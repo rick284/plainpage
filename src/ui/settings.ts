@@ -1,3 +1,4 @@
+import { PAGES_TO_TEST, type Mark } from '../recognise/read';
 import { ChevronLeft } from 'lucide';
 import { BadBackup } from '../files/backup';
 import { GoogleError } from '../google/client';
@@ -97,6 +98,7 @@ export async function settingsScreen(app: App, signIn: URLSearchParams): Promise
     } catch (error) { failed(error); }
   }
 
+  const marks = ((await app.store.getMeta('reading-test')) as Mark[] | undefined) ?? [];
   await showBackup();
   app.watch = follow;
   follow(app.sync.status);
@@ -107,6 +109,7 @@ export async function settingsScreen(app: App, signIn: URLSearchParams): Promise
     h('div', { class: 'sheet' },
       line('Syncing', state, problem, actions),
       line('Backup', backup, h('div', { class: 'actions' }, button('Back up now', () => void backUp()), button('Restore from backup', () => void restore()))),
+      line('Handwriting to text', h('p', {}, 'In a note, tap More, then Convert to text. A picture of the ink goes to Anthropic only then. Nothing is read by itself.'), h('p', { class: 'detail' }, readingTest(marks))),
       line('Saved notes', app.persisted
         ? 'Protected. This browser will not clear your notes to make room.'
         : 'This browser may clear saved notes if space runs low. Install the app and stay synced.'),
@@ -117,4 +120,10 @@ export async function settingsScreen(app: App, signIn: URLSearchParams): Promise
       line('Licences', h('ul', {},
         link('/licences/inter.txt', 'Inter'), link('/licences/newsreader.txt', 'Newsreader'), link('/licences/lucide.txt', 'Lucide icons'))),
       h('p', { class: 'detail' }, `Built ${__BUILD__}`)));
+}
+
+function readingTest(marks: readonly Mark[]): string {
+  const words = marks.reduce((n, m) => n + m.words, 0), wrong = marks.reduce((n, m) => n + m.wrong, 0);
+  if (marks.length === 0) return `Test: none of ${PAGES_TO_TEST} pages checked on this device yet. Convert whole pages, correct the words, and the score shows here.`;
+  return `Test: ${marks.length} of ${PAGES_TO_TEST} pages checked on this device. ${Math.floor((100 * (words - wrong)) / words)}% of ${words} words were right.`;
 }

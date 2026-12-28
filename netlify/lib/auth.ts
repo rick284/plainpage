@@ -39,7 +39,7 @@ export interface Deps {
 
 interface Config { clientId: string; clientSecret: string; owner: string; tokenKey: Buffer; sessionKey: Buffer }
 
-function readConfig(env: Deps['env']): Config | { missing: string[] } {
+export function readConfig(env: Deps['env']): Config | { missing: string[] } {
   const missing: string[] = [];
   const text = (name: string) => {
     const value = env[name]?.trim() ?? '';
@@ -61,7 +61,7 @@ function readConfig(env: Deps['env']): Config | { missing: string[] } {
   return missing.length > 0 ? { missing } : config;
 }
 
-const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+export const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers },
@@ -90,7 +90,7 @@ function readCookie(req: Request, name: string): string | null {
 }
 
 /** Returns the session ID only when the cookie is ours, unexpired, and for the present owner. */
-function readSession(req: Request, config: Config, now: number): string | null {
+export function readSession(req: Request, config: Config, now: number): string | null {
   const text = unsign(config.sessionKey, readCookie(req, SESSION_COOKIE) ?? '');
   if (!text) return null;
   const { sid, sub, exp } = JSON.parse(text) as { sid: string; sub: string; exp: number };
@@ -98,7 +98,7 @@ function readSession(req: Request, config: Config, now: number): string | null {
 }
 
 const callbackUrl = (req: Request) => `${new URL(req.url).origin}/api/auth-callback`;
-const sameOrigin = (req: Request) => req.headers.get('origin') === new URL(req.url).origin;
+export const sameOrigin = (req: Request) => req.headers.get('origin') === new URL(req.url).origin;
 const tokenContext = (sid: string) => `refresh:${sid}`;
 
 async function revoke(deps: Deps, token: string): Promise<boolean> {

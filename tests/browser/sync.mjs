@@ -117,6 +117,25 @@ await check('both write on one page offline; when back, both show everything', a
   }
 });
 
+await check('both change one paragraph offline: both versions are kept, shown, and the same on both', async () => {
+  const words = (d) => d.page.evaluate(() => new Promise((r) => { const q = indexedDB.open('plainpage'); q.onsuccess = () => { const s = q.result.transaction('blocks').objectStore('blocks').getAll(); s.onsuccess = () => { q.result.close(); r(s.result.flatMap((b) => b.versions.filter((v) => v.value).map((v) => v.value.runs.map((x) => x.text).join(''))).sort()); }; }; }));
+  const both = async () => { for (let i = 0; i < 2; i++) for (const d of [a, b]) { await d.wake(); await d.page.waitForTimeout(500); } };
+  await a.tap('Type'); await a.page.keyboard.type('Meet at ten'); await a.page.waitForTimeout(700); await a.page.keyboard.press('Escape');
+  await until('typed words arrive', async () => { await both(); return (await words(b)).join() === 'Meet at ten'; });
+  online = false;
+  for (const [d, more] of [[a, ' by the gate'], [b, ' in the hall']]) {
+    // The phone opens a note to read, with its tools away until the page is tapped.
+    if (!await d.page.getByRole('button', { name: 'Type', exact: true }).isVisible()) await d.page.touchscreen.tap(200, 500);
+    await d.tap('Type'); await d.page.keyboard.press('End'); await d.page.keyboard.type(more); await d.page.waitForTimeout(700);
+    await d.tap('Type');
+  }
+  online = true;
+  const want = ['Meet at ten by the gate', 'Meet at ten in the hall'];
+  await until('both kept', async () => { await both(); return JSON.stringify(await words(a)) === JSON.stringify(want) && JSON.stringify(await words(b)) === JSON.stringify(want); });
+  await a.page.reload();
+  await a.page.getByText('This paragraph changed on both devices. Both versions are kept.').waitFor();
+});
+
 await check('Trash on one device empties the shelf on both, and Restore brings it back', async () => {
   await a.home();
   await a.tap('Select');

@@ -48,7 +48,14 @@ export interface Page {
   /** The meeting this page is for. `series` is shared by every date of a repeating one. */
   event?: { calendar: string; id: string; series?: string };
   heading?: Heading;
+  /** Where typed text begins, when it is not at the usual place: below ink that was there first. */
+  textTop?: number;
+  /** Handwriting on this page, turned into text and checked. The ink stays the master. */
+  reading?: Reading;
 }
+
+/** `version` says which ink was read, so a page written on since can be told apart. */
+export interface Reading { text: string; model: string; version: string; at: number }
 
 /** Words printed at the top of a page when it was made, already laid out, so nothing can later move them under the ink. */
 export interface Heading { height: number; lines: { text: string; y: number; style: 'title' | 'detail' | 'body' }[] }
@@ -97,7 +104,7 @@ export interface Stroke {
 }
 
 export type BlockStyle = 'title' | 'heading' | 'body' | 'bullet' | 'numbered' | 'checkbox';
-export interface Run { text: string; bold?: boolean; italic?: boolean }
+export interface Run { text: string; bold?: boolean; italic?: boolean; color?: string }
 export interface Block { id: Id; page: Id; order: string; style: BlockStyle; runs: Run[]; checked?: boolean }
 
 /** For each device, the newest clock number seen from it. */

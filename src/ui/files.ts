@@ -1,5 +1,5 @@
 import { PAPERS } from '../model/tools';
-import { CalendarDays, ChevronLeft, FileText, Folder, FolderPlus, LayoutGrid, List, Menu, Notebook, Plus, RefreshCw, Settings, Trash2 } from 'lucide';
+import { CalendarDays, ChevronLeft, FileText, Folder, FolderPlus, LayoutGrid, List, Menu, Notebook, Plus, RefreshCw, Search, Settings, Star, Tag, Trash2 } from 'lucide';
 import { todayStrip } from './calendar';
 import { ulid } from '../model/id';
 import { itemOps } from '../model/make';
@@ -9,8 +9,10 @@ import { lastPaper, lastSize, recall, remember, type App } from './context';
 import { askName, askNotebook, choose } from './dialog';
 import { button, h, iconButton } from './dom';
 import { KIND_NAMES, shape } from './shapes';
+import { askTags } from './tags';
+import { copyItem } from '../model/copy';
 import { needsPerson, syncLine, syncText } from './sync';
-import { moveTargets, parentOf, pathTo, sortItems, type Sort, type SortBy } from '../model/library';
+import { moveTargets, parentOf, pathTo, sortItems, trashedBy, type Sort, type SortBy } from '../model/library';
 
 const HOLD_MS = 500;
 const HOLD_MOVE = 10;
@@ -37,7 +39,13 @@ function onHold(el: HTMLElement, held: () => void): void {
   el.addEventListener('click', (e) => { if (fired) { e.stopImmediatePropagation(); e.preventDefault(); fired = false; } }, { capture: true });
 }
 
-export async function filesScreen(app: App, folder: Id | null): Promise<HTMLElement> {
+/** A list from all over, instead of one folder. */
+export interface Gathered { route: string; title: string; back: string; empty: string; match(item: StoredItem): boolean }
+export const NOTEBOOKS: Gathered = { route: 'notebooks', title: 'Notebooks', back: '', empty: 'No notebooks yet.', match: (i) => i.kind === 'notebook' };
+export const FAVOURITES: Gathered = { route: 'favourites', title: 'Favourites', back: '', empty: 'No favourites yet. Hold a note, then tap Favourite.', match: (i) => i.favourite === true };
+export const tagged = (tag: string): Gathered => ({ route: `tag/${encodeURIComponent(tag)}`, title: tag, back: 'tags', empty: 'Nothing has this tag now.', match: (i) => (i.tags ?? []).includes(tag) });
+
+export async function filesScreen(app: App, folder: Id | null, gathered: Gathered | null = null): Promise<HTMLElement> {
   const items = new Map((await app.store.items()).map((item) => [item.id, item]));
   const path = pathTo(folder, items);
   const here = path.at(-1) ?? null;
@@ -54,10 +62,10 @@ export async function filesScreen(app: App, folder: Id | null): Promise<HTMLElem
   };
   app.watch(app.sync.status);
 
-  const strip = here ? null : todayStrip(app);
+  const strip = here || gathered ? null : todayStrip(app);
 
   const save = async (ops: ReturnType<typeof itemOps>) => { app.saver.save(ops); await app.saver.idle(); };
-  const reload = () => app.go(here ? `folder/${here.id}` : '');
+  const reload = () => app.go(gathered?.route ?? (here ? `folder/${here.id}` : ''));
 
   async function make(kind: 'notebook' | 'quick' | 'folder'): Promise<void> {
     let title: string | null;
@@ -115,6 +123,28 @@ export async function filesScreen(app: App, folder: Id | null): Promise<HTMLElem
     reload();
   }
 
+  const picked = () => [...chosen!].map((id) => items.get(id)!);
+  async function tag(): Promise<void> {
+    const change = await askTags(picked(), [...items.values()]);
+    if (!change) return;
+    await save(picked().flatMap((i) => itemOps(i.id, { tags: change(i.tags ?? []) })));
+    reload();
+  }
+
+  async function favourite(on: boolean): Promise<void> {
+    await save([...chosen!].flatMap((id) => itemOps(id, { favourite: on })));
+    reload();
+  }
+
+  async function duplicate(): Promise<void> {
+    for (const item of picked()) {
+      const pages = await Promise.all((await app.store.pages(item.id)).map(async (page) => ({ page, content: await app.store.content(page.id) })));
+      app.saver.save(copyItem(item, `${item.title} copy`, pages).ops);
+    }
+    await app.saver.idle();
+    reload();
+  }
+
   /** No question first: it can come back for 30 days. */
   async function trash(): Promise<void> {
     await save([...chosen!].flatMap((id) => itemOps(id, { trashedAt: Date.now() })));
@@ -133,19 +163,20 @@ export async function filesScreen(app: App, folder: Id | null): Promise<HTMLElem
       type: 'button', class: 'tile', onclick: open,
       ...(chosen ? { 'aria-pressed': String(chosen.has(item.id)) } : {}),
     }, shape(item.kind), h('span', { class: 'name', title: item.title }, item.title),
-    h('span', { class: 'detail' }, `${KIND_NAMES[item.kind]}, ${changedText(item.changedAt)}`));
+    h('span', { class: 'detail' }, `${KIND_NAMES[item.kind]}, ${changedText(item.changedAt)}${item.favourite ? ', favourite' : ''}`));
     onHold(el, () => pick(item.id));
     return el;
   }
 
   function draw(): void {
-    const shown = sortItems([...items.values()].filter((i) => !i.trashedAt && parentOf(i, items) === parent), sort);
+    const shown = sortItems([...items.values()].filter((i) => (gathered ? gathered.match(i) && !trashedBy(i, items) : !i.trashedAt && parentOf(i, items) === parent)), sort);
     const newButton = button('New', () => void add(), Plus);
     newButton.classList.add('main');
     onHold(newButton, () => void make('quick'));
     const menu = async () => {
       const to = await choose<string>('Menu', [
-        { label: 'My files', value: '', node: Folder }, { label: 'Calendar', value: 'calendar', node: CalendarDays }, { label: 'Trash', value: 'trash', node: Trash2 },
+        { label: 'My files', value: '', node: Folder }, { label: 'Calendar', value: 'calendar', node: CalendarDays },
+        { label: 'Notebooks', value: 'notebooks', node: Notebook }, { label: 'Favourites', value: 'favourites', node: Star }, { label: 'Tags', value: 'tags', node: Tag }, { label: 'Trash', value: 'trash', node: Trash2 },
         { label: 'Settings', value: 'settings', node: Settings }, { label: syncLine(app.sync.status), value: 'sync', node: RefreshCw },
       ]);
       if (to === 'sync' && app.sync.status.kind === 'ok') void app.sync.now();
@@ -154,18 +185,16 @@ export async function filesScreen(app: App, folder: Id | null): Promise<HTMLElem
     const header = chosen
       ? h('header', { class: 'bar' },
         h('span', { class: 'title', role: 'status' }, `${chosen.size} chosen`),
-        chosen.size === 1 && button('Rename', () => void rename()),
-        chosen.size > 0 && button('Move', () => void move()),
-        chosen.size > 0 && button('Trash', () => void trash()),
         button('Done', () => { chosen = null; draw(); }))
       : h('header', { class: 'bar' },
-        here
+        gathered ? iconButton(ChevronLeft, 'Back', () => app.go(gathered.back)) : here
           ? iconButton(ChevronLeft, 'Back', () => app.go(path.length > 1 ? `folder/${path.at(-2)!.id}` : ''))
           : iconButton(Menu, 'Menu', () => void menu()),
-        h('h1', { class: 'title' }, here?.title ?? 'My files'),
+        h('h1', { class: 'title' }, gathered?.title ?? here?.title ?? 'My files'),
         shown.length > 0 && button('Select', () => { chosen = new Set(); draw(); }),
         iconButton(list ? LayoutGrid : List, list ? 'Show as grid' : 'Show as list', () => { list = !list; remember('list', list); draw(); }),
         button('Sort', () => void changeSort()));
+    const allFavourite = chosen !== null && picked().every((i) => i.favourite);
     // A list being chosen from is not redrawn under the finger.
     screen.toggleAttribute('data-choosing', chosen !== null);
     screen.replaceChildren(
@@ -173,9 +202,18 @@ export async function filesScreen(app: App, folder: Id | null): Promise<HTMLElem
       notice,
       ...(strip ? [strip] : []),
       shown.length === 0
-        ? h('p', { class: 'empty' }, here ? 'Nothing in this folder yet.' : 'Nothing here yet. Tap + New to start a notebook.')
+        ? h('p', { class: 'empty' }, gathered ? gathered.empty : here ? 'Nothing in this folder yet.' : 'Nothing here yet. Tap + New to start a notebook.')
         : h('div', { class: list ? 'items list' : 'items grid' }, ...shown.map(tile)),
-      h('footer', { class: 'bar' }, h('span', { class: 'title' }), newButton),
+      chosen
+        ? h('footer', { class: 'bar wraps' }, ...(chosen.size > 0 ? [
+          chosen.size === 1 && button('Rename', () => void rename()),
+          button('Move', () => void move()),
+          button('Tag', () => void tag()),
+          button(allFavourite ? 'Not favourite' : 'Favourite', () => void favourite(!allFavourite)),
+          picked().every((i) => i.kind !== 'folder') && button('Duplicate', () => void duplicate()),
+          button('Trash', () => void trash()),
+        ].filter((b) => b !== false) : []))
+        : h('footer', { class: 'bar' }, button('Search', () => app.go('search'), Search), h('span', { class: 'title' }), !gathered && newButton),
     );
   }
   draw();

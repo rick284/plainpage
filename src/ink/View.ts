@@ -1,4 +1,5 @@
 import type { Id, Page } from '../model/types';
+import type { TextLayout } from '../text/layout';
 import { overlaps, paintOutlines, type Bounds } from './brush';
 import { inOrder, layerIndex, paintSheet, PAPER_COLOUR, thumbnail, type Drawn } from './drawn';
 
@@ -17,7 +18,7 @@ export const FOOT = 64;
 export const LEAST_ZOOM = 0.25;
 export const MOST_ZOOM = 5;
 
-interface Kept { page: Page; scale: number; ordered: readonly Drawn[]; tiles: Map<string, HTMLCanvasElement> }
+interface Kept { page: Page; text: TextLayout | null; scale: number; ordered: readonly Drawn[]; tiles: Map<string, HTMLCanvasElement> }
 
 export interface Place { scale: number; x: number; y: number }
 
@@ -29,6 +30,7 @@ export class View {
   /** Screen pixels for each page unit, and where the page's corner sits in the window. */
   place: Place = { scale: 1, x: 0, y: 0 };
   #page: Page | null = null;
+  #text: TextLayout | null = null;
   #ink: ReadonlyMap<Id, Drawn> = new Map();
   #hidden: ReadonlySet<Id> = new Set();
   /** Visible ink in drawing order. Worked out once after each change, not once for each tile. */
@@ -57,23 +59,26 @@ export class View {
   get isWhole(): boolean { return Math.abs(this.zoom - this.whole) < 0.005; }
 
   /** Shows a page from its top, fitted to the window's width, or whole if the last one was. */
-  show(page: Page, ink: ReadonlyMap<Id, Drawn>): void {
+  show(page: Page, ink: ReadonlyMap<Id, Drawn>, text: TextLayout | null): void {
     const old = this.#page, whole = old !== null && this.whole < 0.995 && this.isWhole;
     if (old && this.#ordered && this.#hidden.size === 0 && this.#tileScale === this.#fitOf(old)) {
-      this.#keep({ page: old, scale: this.#tileScale, ordered: this.#ordered, tiles: this.#tiles });
+      this.#keep({ page: old, text: this.#text, scale: this.#tileScale, ordered: this.#ordered, tiles: this.#tiles });
     }
     this.#page = page;
+    this.#text = text;
     this.#ink = ink;
     this.#hidden = new Set();
     this.place = { scale: this.fit * (whole ? this.whole : 1), x: 0, y: 0 };
     this.#tiles = new Map();
     if (whole) this.#clamp();
-    this.redraw(this.zoom === 1 ? this.#keptFor(page, ink) : null);
+    this.redraw(this.zoom === 1 ? this.#keptFor(page, ink, text) : null);
   }
 
-  /** Takes new settings for the page being shown, such as its paper or layers. */
-  update(page: Page): void {
+  /** Takes new settings for the page being shown, such as its paper or layers, and its words. */
+  update(page: Page, text: TextLayout | null): void {
+    if (page === this.#page && text === this.#text) return;
     this.#page = page;
+    this.#text = text;
     this.#clamp();
     this.redraw();
   }
@@ -112,7 +117,7 @@ export class View {
   zoomBy(factor: number, cx: number, cy: number): void {
     const { scale, x, y } = this.place;
     const next = Math.min(MOST_ZOOM, Math.max(Math.min(LEAST_ZOOM, this.whole), (scale * factor) / this.fit)) * this.fit;
-    this.#overview ??= this.#page && thumbnail(this.#page, this.#ink.values(), 600);
+    this.#overview ??= this.#page && thumbnail(this.#page, this.#ink.values(), 600, this.#text);
     this.place = { scale: next, x: cx - ((cx - x) * next) / scale, y: cy - ((cy - y) * next) / scale };
     this.#clamp();
     this.#copy();
@@ -184,10 +189,10 @@ export class View {
   }
 
   /** Draws a page that is likely to be wanted next, a little at a time while nothing else is happening. */
-  prepare(page: Page, ink: ReadonlyMap<Id, Drawn>): void {
+  prepare(page: Page, ink: ReadonlyMap<Id, Drawn>, text: TextLayout | null): void {
     if (this.#width === 0 || page.id === this.#page?.id) return;
     const scale = this.#fitOf(page);
-    const kept = this.#keptFor(page, ink) ?? { page, scale, ordered: inOrder(page, ink.values()), tiles: new Map() };
+    const kept = this.#keptFor(page, ink, text) ?? { page, text, scale, ordered: inOrder(page, ink.values()), tiles: new Map() };
     this.#keep(kept);
     const across = Math.ceil((page.width * scale) / TILE);
     const down = Math.ceil(Math.min(page.height * scale, this.canvas.height) / TILE);
@@ -210,9 +215,9 @@ export class View {
   }
 
   /** A page drawn earlier, only if nothing on it has changed since. */
-  #keptFor(page: Page, ink: ReadonlyMap<Id, Drawn>): Kept | null {
+  #keptFor(page: Page, ink: ReadonlyMap<Id, Drawn>, text: TextLayout | null): Kept | null {
     const kept = this.#kept.get(page.id);
-    if (!kept || kept.page !== page || kept.scale !== this.#fitOf(page)) return null;
+    if (!kept || kept.page !== page || kept.text !== text || kept.scale !== this.#fitOf(page)) return null;
     const now = inOrder(page, ink.values());
     return now.length === kept.ordered.length && now.every((d, i) => d === kept.ordered[i]) ? kept : null;
   }
@@ -265,19 +270,19 @@ export class View {
 
   get #now(): Omit<Kept, 'tiles'> {
     this.#ordered ??= inOrder(this.#page!, this.#ink.values(), this.#hidden);
-    return { page: this.#page!, scale: this.#tileScale, ordered: this.#ordered };
+    return { page: this.#page!, text: this.#text, scale: this.#tileScale, ordered: this.#ordered };
   }
 
   #paintTile(key: string, tile: HTMLCanvasElement): void { this.#fill(key, tile, this.#now); }
 
-  #fill(key: string, tile: HTMLCanvasElement, { page, scale, ordered }: Omit<Kept, 'tiles'>): void {
+  #fill(key: string, tile: HTMLCanvasElement, { page, text, scale, ordered }: Omit<Kept, 'tiles'>): void {
     const ctx = this.#tileContext(key, tile, scale);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = AROUND;
     ctx.fillRect(0, 0, TILE, TILE);
     ctx.restore();
-    paintSheet(ctx, page, ordered, this.#areaOf(key, scale));
+    paintSheet(ctx, page, ordered, this.#areaOf(key, scale), text);
   }
 
   /** Copies tiles to the screen, drawing any that are missing unless a pinch is under way. */

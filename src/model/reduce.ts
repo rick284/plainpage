@@ -207,7 +207,15 @@ export interface StoredBlock extends Block {
 
 /** The newest version of each block, then any others it clashed with. A change outlives a deletion that had not seen it. */
 export function readBlocks(records: readonly BlockRecord[]): StoredBlock[] {
-  return records.flatMap(({ id, versions }) => versions.filter((v) => v.value).map((v, i): StoredBlock =>
+  const differ = (versions: BlockRecord['versions']) => {
+    const known = new Set<string>();
+    return versions.filter(({ value }) => {
+      // Both devices making the same change is no clash.
+      const text = value && JSON.stringify([value.page, value.style, value.checked === true, value.runs.map((r) => [r.text, r.bold === true, r.italic === true, r.color ?? ''])]);
+      return text && !known.has(text) && known.add(text);
+    });
+  };
+  return records.flatMap(({ id, versions }) => differ(versions).map((v, i): StoredBlock =>
     (i === 0 ? v.value! : { ...v.value!, id: `${id}~${v.clock.n}~${v.clock.device}`, conflictWith: id })));
 }
 

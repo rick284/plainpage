@@ -171,3 +171,26 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - The page stores which event it is for, and syncs like any page. The note's ID is also written on the event in Google, on the whole series if it repeats, when Google can be reached.
 - If both devices make a note for one event while apart, both are kept and the calendar opens the older.
 - Attach note puts a PDF in the Plainpage folder in Drive, as the note is at that moment. It is not updated later, and Plainpage does not share the file with anyone.
+
+**Typing** (Phase 5)
+- Started on the owner's word with the real Google checks of Phases 3 and 4 still open.
+- Typed words start at the top of the page, or below the ink already there, and run down in one column.
+- Words are measured the same way everywhere, so lines break in the same places on both devices and ink stays beside its words.
+- Ink that moves with a paragraph keeps its own points as drawn. Only where it is shown changes.
+- Double tap opens the editor when a finger is not drawing: any time on the Surface, and on the phone while reading. With a phone pen chosen it would leave dots, so tap Type instead.
+- On the phone, Write and Stop writing go into More when space runs out, to keep Type and Undo in view.
+- If both devices change one paragraph, both versions show, marked at the side. The next edit on that page makes them two ordinary paragraphs.
+- Newsreader Italic was added, under the same SIL Open Font Licence.
+
+**Handwriting to text**
+- `@anthropic-ai/sdk`: Anthropic's own library, used only on the server, so requests and errors follow their current rules.
+- Only the ink is sent. Typed words, printed lines and meeting details are not.
+- Runs only when Convert is tapped. The notebook switch, Read my handwriting, is not built: the spec asks for 90% of words right over 20 pages first. Settings keeps the score, counted from the words corrected.
+- If a safety check declines a page, Anthropic tries `claude-sonnet-5` in the same request, at the same price.
+- The most a reading could cost is set aside before it starts, so the monthly cap cannot be passed. If an answer is lost, that amount stays counted. Months are in UTC.
+- Trying the cheaper Haiku model waits for the 20-page result.
+
+**Search and tags**
+- The list is made fresh each time Search opens, in memory, so there is no index to go out of step.
+- Converted handwriting is searched as it was when read. Converting again replaces it.
+- A copy of a note loses its link to a calendar event, so the event still opens the first one.
