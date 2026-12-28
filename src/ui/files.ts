@@ -1,12 +1,14 @@
-import { FileText, FolderPlus, LayoutGrid, List, Menu, Notebook, Plus, Settings, Folder, ChevronLeft } from 'lucide';
+import { ChevronLeft, FileText, Folder, FolderPlus, LayoutGrid, List, Menu, Notebook, Plus, RefreshCw, Settings, Trash2 } from 'lucide';
 import { ulid } from '../model/id';
 import { itemOps } from '../model/make';
 import type { StoredItem } from '../model/reduce';
-import type { Id, ItemKind } from '../model/types';
+import type { Id } from '../model/types';
 import { recall, remember, type App } from './context';
 import { askName, choose } from './dialog';
 import { button, h, iconButton } from './dom';
-import { moveTargets, parentOf, pathTo, sortItems, type Sort, type SortBy } from './library';
+import { KIND_NAMES, shape } from './shapes';
+import { needsPerson, syncLine, syncText } from './sync';
+import { moveTargets, parentOf, pathTo, sortItems, type Sort, type SortBy } from '../model/library';
 
 const HOLD_MS = 500;
 const HOLD_MOVE = 10;
@@ -18,24 +20,6 @@ function changedText(time: number): string {
   const day = new Date(time).toDateString() === new Date().toDateString();
   return new Date(time).toLocaleString(undefined, day ? { hour: 'numeric', minute: '2-digit' } : { day: 'numeric', month: 'short', year: 'numeric' });
 }
-
-/** Our own shapes: a spine for notebooks, one sheet for quick sheets, a folded corner for PDFs. */
-const SHAPES: Record<ItemKind, string> = {
-  folder: 'M4 14h14l4 5h22v23H4z',
-  notebook: 'M10 4h28v40H10zM16 4v40',
-  quick: 'M10 4h28v40H10z',
-  pdf: 'M10 4h20l8 8v32H10zM30 4v8h8',
-};
-function shape(kind: ItemKind): SVGSVGElement {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  svg.setAttribute('viewBox', '0 0 48 48');
-  svg.setAttribute('aria-hidden', 'true');
-  path.setAttribute('d', SHAPES[kind]);
-  svg.append(path);
-  return svg;
-}
-const KIND_NAMES: Record<ItemKind, string> = { folder: 'Folder', notebook: 'Notebook', quick: 'Quick sheet', pdf: 'PDF' };
 
 /** Calls `held` after a still press. The click that follows a hold is swallowed. */
 function onHold(el: HTMLElement, held: () => void): void {
@@ -60,6 +44,13 @@ export async function filesScreen(app: App, folder: Id | null): Promise<HTMLElem
   let list = recall('list', false);
   let chosen: Set<Id> | null = null;
   const screen = h('main', { class: 'files' });
+
+  const notice = h('p', { class: 'notice', role: 'status' });
+  app.watch = (status) => {
+    notice.hidden = !needsPerson(status);
+    if (!notice.hidden) notice.replaceChildren(h('span', {}, syncText(status)), button(status.kind === 'reconnect' ? 'Reconnect' : 'Settings', () => app.go('settings')));
+  };
+  app.watch(app.sync.status);
 
   const save = async (ops: ReturnType<typeof itemOps>) => { app.saver.save(ops); await app.saver.idle(); };
   const reload = () => app.go(here ? `folder/${here.id}` : '');
@@ -115,6 +106,12 @@ export async function filesScreen(app: App, folder: Id | null): Promise<HTMLElem
     reload();
   }
 
+  /** No question first: it can come back for 30 days. */
+  async function trash(): Promise<void> {
+    await save([...chosen!].flatMap((id) => itemOps(id, { trashedAt: Date.now() })));
+    reload();
+  }
+
   function pick(id: Id): void {
     chosen ??= new Set();
     if (!chosen.delete(id)) chosen.add(id);
@@ -139,15 +136,18 @@ export async function filesScreen(app: App, folder: Id | null): Promise<HTMLElem
     onHold(newButton, () => void make('quick'));
     const menu = async () => {
       const to = await choose<string>('Menu', [
-        { label: 'My files', value: '', node: Folder }, { label: 'Settings', value: 'settings', node: Settings },
+        { label: 'My files', value: '', node: Folder }, { label: 'Trash', value: 'trash', node: Trash2 },
+        { label: 'Settings', value: 'settings', node: Settings }, { label: syncLine(app.sync.status), value: 'sync', node: RefreshCw },
       ]);
-      if (to !== null) app.go(to);
+      if (to === 'sync' && app.sync.status.kind === 'ok') void app.sync.now();
+      else if (to !== null) app.go(to === 'sync' ? 'settings' : to);
     };
     const header = chosen
       ? h('header', { class: 'bar' },
         h('span', { class: 'title', role: 'status' }, `${chosen.size} chosen`),
         chosen.size === 1 && button('Rename', () => void rename()),
         chosen.size > 0 && button('Move', () => void move()),
+        chosen.size > 0 && button('Trash', () => void trash()),
         button('Done', () => { chosen = null; draw(); }))
       : h('header', { class: 'bar' },
         here
@@ -157,8 +157,11 @@ export async function filesScreen(app: App, folder: Id | null): Promise<HTMLElem
         shown.length > 0 && button('Select', () => { chosen = new Set(); draw(); }),
         iconButton(list ? LayoutGrid : List, list ? 'Show as grid' : 'Show as list', () => { list = !list; remember('list', list); draw(); }),
         button('Sort', () => void changeSort()));
+    // A list being chosen from is not redrawn under the finger.
+    screen.toggleAttribute('data-choosing', chosen !== null);
     screen.replaceChildren(
       header,
+      notice,
       shown.length === 0
         ? h('p', { class: 'empty' }, here ? 'Nothing in this folder yet.' : 'Nothing here yet. Tap + New to start a notebook.')
         : h('div', { class: list ? 'items list' : 'items grid' }, ...shown.map(tile)),

@@ -14,10 +14,18 @@ export function ulid(now = Date.now()): string {
     lastTime = now;
     lastRandom = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b & 31);
   }
+  return timeText(now) + lastRandom.map((v) => ALPHABET[v]).join('');
+}
+
+function timeText(now: number): string {
   let time = '';
   for (let i = 0, n = now; i < 10; i++, n = Math.floor(n / 32)) time = ALPHABET[n % 32] + time;
-  return time + lastRandom.map((v) => ALPHABET[v]).join('');
+  return time;
 }
+
+/** An id carrying a past time. Unlike `ulid`, these do not sort in the order they were made. */
+export const ulidAt = (time: number): string =>
+  timeText(time) + Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => ALPHABET[b & 31]).join('');
 
 /** The time an id was made, in milliseconds. */
 export function ulidTime(id: string): number {

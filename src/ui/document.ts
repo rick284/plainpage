@@ -3,10 +3,12 @@ import type { Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
 import type { InkOptions, InkSurfaceEvents } from '../ink/InkSurface';
 import { circled } from '../ink/select';
-import { View } from '../ink/View';
+import { IDLE, View } from '../ink/View';
 import { WebInkSurface } from '../ink/WebInkSurface';
+import { trashedBy } from '../model/library';
 import { itemOps, PHONE_PAGE, SURFACE_PAGE } from '../model/make';
 import type { Id } from '../model/types';
+import type { Touched } from '../store/idb';
 import { recall, remember, type App } from './context';
 import { askName, choose } from './dialog';
 import { button, h, icon, iconButton } from './dom';
@@ -28,6 +30,8 @@ export interface DocumentScreen {
   el: HTMLElement;
   /** Call once it is on the page, because drawing needs its size. */
   start(): Promise<void>;
+  /** Another device changed something that is already saved here. */
+  arrived(touched: Touched): void;
   stop(): void;
 }
 
@@ -60,6 +64,23 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   let selection: Selection | null = null;
   let strip: Strip | null = null;
   let pages: PagesView | null = null;
+  let stopped = false;
+
+  /** Pages another device changed, waiting for the pen to lift or a selection to be put down. */
+  let incoming = new Set<Id>();
+  let merging = false;
+  async function takeIn(): Promise<void> {
+    const free = () => !busy && !selection && !stopped;
+    if (merging || incoming.size === 0 || !free()) return;
+    merging = true;
+    const touched = incoming;
+    incoming = new Set();
+    try {
+      if (!(await session.merge(touched, () => app.saver.idle(), free))) for (const id of touched) incoming.add(id);
+    } finally { merging = false; }
+    refresh();
+    if (incoming.size > 0) setTimeout(() => void takeIn(), 100);
+  }
 
   /** For anything that changes the page or its ink from a button. */
   const act = (work: () => void) => () => { if (!busy) { selection?.close(); work(); } };
@@ -72,15 +93,17 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       busy = false;
       session.addStroke(points, input, brushOf(slots[pen]));
       refresh();
+      void takeIn();
     },
-    dropped() { busy = false; },
+    dropped() { busy = false; void takeIn(); },
     erase(x, y, first) { session.erase(x, y, first, eraser === 'line' ? 'line' : 'part'); },
-    eraseEnd() { busy = false; session.eraseEnd(); refresh(); },
+    eraseEnd() { busy = false; session.eraseEnd(); refresh(); void takeIn(); },
     lasso(loop) {
       busy = false;
       const caught = loop.length > 2 ? circled(session.visible(), loop) : [];
-      if (mode === 'eraser') { session.remove(caught); refresh(); return; }
+      if (mode === 'eraser') { session.remove(caught); refresh(); void takeIn(); return; }
       if (caught.length > 0) { select(caught); return; }
+      void takeIn();
       const first = loop[0]!;
       if (clip.length > 0 && loop.every((p) => Math.hypot(p.x - first.x, p.y - first.y) * view.place.scale < 12)) void offerPaste(first);
     },
@@ -112,7 +135,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     selection = new Selection({
       stage, view, session, moved, say,
       copy: (list) => { clip = [...list]; },
-      closed: () => { selection = null; refresh(); },
+      closed: () => { selection = null; refresh(); void takeIn(); },
     }, caught);
   }
 
@@ -174,7 +197,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     pages?.draw();
     // Ready before they are asked for, so a turn is instant.
     for (const near of [session.pages[index + 1], session.pages[index - 1]]) {
-      if (near) requestIdleCallback(() => { if (turn === turning) void session.ink(near).then((list) => { if (turn === turning) view.prepare(near, list); }); });
+      if (near) requestIdleCallback(() => { if (turn === turning) void session.ink(near).then((list) => { if (turn === turning) view.prepare(near, list); }); }, IDLE);
     }
   }
 
@@ -197,6 +220,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     if (page >= 0 && page !== session.index) await showPage(page);
     session[direction]();
     refresh();
+    // What a step puts back may since have been changed on the other device. Storage has the answer.
+    if (session.merged) { incoming.add('*'); void takeIn(); }
   }
 
   // Tools
@@ -270,7 +295,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   }
 
   async function recent(): Promise<void> {
-    const notes = (await app.store.items()).filter((i) => i.kind !== 'folder' && !i.trashedAt && i.id !== item)
+    const notes = (await app.store.items()).filter((i, _, all) => i.kind !== 'folder' && i.id !== item && !trashedBy(i, new Map(all.map((x) => [x.id, x]))))
       .sort((a, b) => Number(b.favourite) - Number(a.favourite) || b.changedAt - a.changedAt).slice(0, 12);
     if (notes.length === 0) { say('There are no other notes yet.'); return; }
     const to = await choose<Id>('Recent notes', notes.map((i) => ({ label: i.favourite ? `${i.title} (favourite)` : i.title, value: i.id })));
@@ -438,7 +463,15 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   return {
     el,
     async start() { await showPage(session.index); void document.fonts.ready.then(() => { if (shown && !busy) view.redraw(); }); },
+    arrived(touched) {
+      for (const id of touched.pages) incoming.add(id);
+      void takeIn();
+      if (touched.items.has(item)) {
+        void app.store.items().then((items) => { title = items.find((i) => i.id === item)?.title ?? title; refresh(); });
+      }
+    },
     stop() {
+      stopped = true;
       selection?.close();
       closeStrip();
       pages?.stop();

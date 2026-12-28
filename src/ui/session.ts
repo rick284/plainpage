@@ -38,6 +38,9 @@ export class DocumentSession {
   readonly #layer = new Map<Id, Id>();
   #past: Step[] = [];
   #future: Step[] = [];
+  /** Goes up with every change made here, so a merge can tell that something moved under it. */
+  #changes = 0;
+  #merges = 0;
   #erasing: { at: Spot; origin: Map<Id, Drawn>; left: Map<Id, Drawn[]> } | null = null;
 
   constructor(
@@ -64,6 +67,8 @@ export class DocumentSession {
   }
 
   get page(): Page { return this.pages[this.index]!; }
+  /** Another device has changed this document since it was opened. */
+  get merged(): boolean { return this.#merges > 0; }
   get canUndo(): boolean { return this.#past.length > 0; }
   get canRedo(): boolean { return this.#future.length > 0; }
   indexOf(page: Id): number { return this.pages.findIndex((p) => p.id === page); }
@@ -72,7 +77,11 @@ export class DocumentSession {
   async ink(page: Page = this.page): Promise<Map<Id, Drawn>> {
     const known = this.#ink.get(page.id);
     if (known) return known;
-    const ink = await this.#read(page);
+    let ink: Map<Id, Drawn>, merges: number;
+    do {
+      merges = this.#merges;
+      ink = await this.#read(page);
+    } while (merges !== this.#merges);
     // Another reader may have finished first; everyone must share one list.
     const first = this.#ink.get(page.id);
     if (first) return first;
@@ -87,6 +96,53 @@ export class DocumentSession {
 
   async #read(page: Page): Promise<Map<Id, Drawn>> {
     return new Map((await this.store.content(page.id)).strokes.map((s) => [s.id, toDrawn(s)]));
+  }
+
+  /**
+   * Brings in what another device changed, read from storage. `touched` names pages, or '*' for all.
+   * `saved` waits for this device's own changes to be stored. Returns false if it was not `free` to
+   * change the screen, and must be asked again.
+   */
+  async merge(touched: ReadonlySet<Id>, saved: () => Promise<void>, free: () => boolean): Promise<boolean> {
+    this.#merges++;
+    for (;;) {
+      await saved();
+      const before = this.#changes;
+      const pages = await this.store.pages(this.item);
+      const inks = await Promise.all([...this.#ink.keys()].filter((id) => touched.has('*') || touched.has(id))
+        .map(async (id) => [id, (await this.store.content(id)).strokes] as const));
+      if (!free() || this.#erasing) return false;
+      // Written on while this was reading. Read again, or the newest ink would vanish from view.
+      if (before !== this.#changes) continue;
+      this.#takeIn(pages, inks);
+      return true;
+    }
+  }
+
+  #takeIn(stored: Page[], inks: readonly (readonly [Id, Stroke[]])[]): void {
+    const inkChanged = new Set<Id>();
+    for (const [id, strokes] of inks) {
+      const now = this.#ink.get(id)!, kept = new Set(strokes.map((s) => s.id));
+      const remove = [...now.values()].filter((d) => !kept.has(d.stroke.id));
+      const add = strokes.filter((s) => !now.has(s.id)).map((s) => toDrawn(s));
+      if (remove.length + add.length === 0) continue;
+      inkChanged.add(id);
+      this.#swap(id, remove, add);
+    }
+    if (stored.length === 0) {
+      // Each device deleted what the other left. There must be something to write on.
+      const page = newPage(this.item, this.size, null);
+      this.#ink.set(page.id, new Map());
+      this.#changes++;
+      this.save([{ t: 'page.put', p: page }]);
+      stored = [page];
+    }
+    const old = new Map(this.pages.map((p) => [p.id, p]));
+    // A page that has not changed keeps its object, and so its thumbnail.
+    const pages = stored.map((p) => { const was = old.get(p.id); return was && !inkChanged.has(p.id) && samePage(was, p) ? was : p; });
+    if (pages.length === this.pages.length && pages.every((p, i) => p === this.pages[i])) return;
+    const show = this.pages.slice(0, this.index + 1).findLast((p) => pages.some((q) => q.id === p.id)) ?? pages[0]!;
+    this.#show(pages, show.id);
   }
 
   // Layers
@@ -247,6 +303,7 @@ export class DocumentSession {
     const erasing = this.#erasing;
     const from = erasing.at, to = { x, y };
     erasing.at = to;
+    this.#changes++;
     const remove: Drawn[] = [], add: Drawn[] = [];
     for (const drawn of this.visible()) {
       const left = eraseFrom(drawn.points, from, to, ERASER_REACH + drawn.stroke.size / 2);
@@ -338,6 +395,7 @@ export class DocumentSession {
     const step = this.#erasing ? undefined : this.#past.pop();
     if (!step) return;
     this.#future.push(step);
+    this.#changes++;
     this.save(step.back);
     const other = this.#elsewhere.get(step);
     for (const d of other?.added ?? []) this.#ink.get(other!.page)?.delete(d.stroke.id);
@@ -349,6 +407,7 @@ export class DocumentSession {
     const step = this.#erasing ? undefined : this.#future.pop();
     if (!step) return;
     this.#past.push(step);
+    this.#changes++;
     this.save(step.forward);
     const other = this.#elsewhere.get(step);
     for (const d of other?.added ?? []) this.#ink.get(other!.page)?.set(d.stroke.id, d);
@@ -373,6 +432,7 @@ export class DocumentSession {
   }
 
   #remember(step: Step): void {
+    this.#changes++;
     this.save(step.forward);
     this.#past.push(step);
     if (this.#past.length > HISTORY) this.#past.shift();
@@ -394,6 +454,8 @@ export class DocumentSession {
 }
 
 const byId = (ink: readonly Drawn[]) => new Map(ink.map((d) => [d.stroke.id, d]));
+const plainPage = (page: Page) => JSON.stringify(Object.entries({ ...page, changedAt: 0 }).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)));
+const samePage = (a: Page, b: Page) => plainPage(a) === plainPage(b);
 const removedIn = (parts: readonly Part[]) => parts.flatMap((p) => (p.removed ? [p.removed] : []));
 
 function copyTo(from: Drawn, page: Id, layer: Id, points: InkPoint[]): Drawn {

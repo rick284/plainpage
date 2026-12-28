@@ -73,8 +73,10 @@ function redirect(to: string, cookies: string[] = []): Response {
   return new Response(null, { status: 302, headers });
 }
 
+type From = 'app' | 'test';
 /** Results go in the fragment, which browsers do not send to servers or write to access logs. */
-const backTo = (result: Record<string, string>) => `/google.html#${new URLSearchParams(result)}`;
+const backTo = (result: Record<string, string>, from: From) =>
+  `${from === 'test' ? '/google.html#' : '/#/settings?'}${new URLSearchParams(result)}`;
 
 const cookie = (name: string, value: string, seconds: number, path: string) =>
   `${name}=${value}; Path=${path}; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Lax`;
@@ -110,10 +112,11 @@ async function revoke(deps: Deps, token: string): Promise<boolean> {
 
 export async function authStart(req: Request, deps: Deps): Promise<Response> {
   const config = readConfig(deps.env);
-  if ('missing' in config) return redirect(backTo({ error: 'settings', missing: config.missing.join(', ') }));
+  const from: From = new URL(req.url).searchParams.get('from') === 'test' ? 'test' : 'app';
+  if ('missing' in config) return redirect(backTo({ error: 'settings', missing: config.missing.join(', ') }, from));
   const state = randomBytes(24).toString('base64url');
   const verifier = randomBytes(48).toString('base64url');
-  const flow = seal(config.sessionKey, JSON.stringify({ state, verifier, exp: deps.now() + FLOW_SECONDS * 1000 }), 'signin');
+  const flow = seal(config.sessionKey, JSON.stringify({ state, verifier, from, exp: deps.now() + FLOW_SECONDS * 1000 }), 'signin');
   const url = new URL(AUTH_URL);
   url.search = new URLSearchParams({
     client_id: config.clientId,
@@ -131,13 +134,13 @@ export async function authStart(req: Request, deps: Deps): Promise<Response> {
 
 export async function authCallback(req: Request, deps: Deps): Promise<Response> {
   const config = readConfig(deps.env);
-  if ('missing' in config) return redirect(backTo({ error: 'settings', missing: config.missing.join(', ') }));
+  if ('missing' in config) return redirect(backTo({ error: 'settings', missing: config.missing.join(', ') }, 'app'));
   const endFlow = cookie(FLOW_COOKIE, '', 0, '/api');
-  const fail = (result: Record<string, string>) => redirect(backTo(result), [endFlow]);
-
   const query = new URL(req.url).searchParams;
   const flowText = open(config.sessionKey, readCookie(req, FLOW_COOKIE) ?? '', 'signin');
-  const flow = flowText ? (JSON.parse(flowText) as { state: string; verifier: string; exp: number }) : null;
+  const flow = flowText ? (JSON.parse(flowText) as { state: string; verifier: string; from: From; exp: number }) : null;
+  const from = flow?.from ?? 'app';
+  const fail = (result: Record<string, string>) => redirect(backTo(result, from), [endFlow]);
   if (!flow || flow.exp < deps.now() || query.get('state') !== flow.state) return fail({ error: 'expired' });
   const code = query.get('code');
   if (!code) return fail({ error: 'refused' });
@@ -177,7 +180,7 @@ export async function authCallback(req: Request, deps: Deps): Promise<Response> 
   await deps.tokens.set(sid, { sealed: seal(config.tokenKey, tokens.refresh_token, tokenContext(sid)), since: deps.now() });
   if (previous) await deps.tokens.delete(previous);
   const session = sign(config.sessionKey, JSON.stringify({ sid, sub, exp: deps.now() + SESSION_SECONDS * 1000 }));
-  return redirect(backTo({ signedin: '1' }), [endFlow, cookie(SESSION_COOKIE, session, SESSION_SECONDS, '/')]);
+  return redirect(backTo({ signedin: '1' }, from), [endFlow, cookie(SESSION_COOKIE, session, SESSION_SECONDS, '/')]);
 }
 
 /**

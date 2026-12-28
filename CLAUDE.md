@@ -31,5 +31,8 @@ Choices that add to or differ from it are in `docs/DECISIONS.md`. Gate results a
 - `src/ink`: pen input (`WebInkSurface.ts`), fingers (`gestures.ts`), brushes, papers, snapping, and `View.ts`, which draws a page in tiles
 - `src/ui/session.ts`: one open document and its undo. Every change to pages or ink goes through it.
 - `tests/session.test.ts`: random changes, undone and redone, comparing screen with disk. Add new document actions to its list.
+- `src/sync/sync.ts`: sends and takes in files of changes. Read its comments on file order and fixed file IDs before changing it: lost or doubled ink would start there.
+- `src/google/drive.ts`: every request to Drive. `tests/fakeDrive.ts` pretends to be Drive for the unit and browser checks.
+- `src/files`: backups, with our own ZIP and PDF writers
 - `spike/`, `ink.html`, `google.html`: the Phase 0 test pages, kept until their checks are done
 - `netlify/lib/auth.ts`: all sign-in logic. The files in `netlify/functions` only connect it to Netlify.

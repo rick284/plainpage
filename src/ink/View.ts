@@ -4,6 +4,9 @@ import { inOrder, layerIndex, paintSheet, PAPER_COLOUR, thumbnail, type Drawn } 
 
 const TILE = 512;
 const MOST_TILES = 96;
+/** On a still page a browser may never say it is idle, so nothing waits for that longer than this. */
+export const IDLE = { timeout: 1000 };
+
 /** Pages kept drawn besides the one showing, and how many tiles each may hold. */
 const KEPT_PAGES = 2;
 const KEPT_TILES = 48;
@@ -182,9 +185,9 @@ export class View {
       if (i >= Math.min(across * down, KEPT_TILES) || this.#kept.get(page.id) !== kept) return;
       const key = `${i % across},${Math.floor(i / across)}`;
       if (!kept.tiles.has(key)) kept.tiles.set(key, this.#makeTile(key, kept));
-      requestIdleCallback(() => next(i + 1));
+      requestIdleCallback(() => next(i + 1), IDLE);
     };
-    requestIdleCallback(() => next(0));
+    requestIdleCallback(() => next(0), IDLE);
   }
 
   #fitOf(page: Page): number { return (this.#width / page.width) * this.#dpr; }
@@ -327,7 +330,7 @@ export class View {
           return;
         }
       }
-    });
+    }, IDLE);
   }
 
   stop(): void {

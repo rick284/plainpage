@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
+export const { chromium } = createRequire(import.meta.url)('playwright');
 export const shots = process.env.SHOTS;
 const csp = /Content-Security-Policy = "(.*)"/.exec(readFileSync('netlify.toml', 'utf8'))[1];
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain' };

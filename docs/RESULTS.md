@@ -111,7 +111,7 @@ Simulated input in desktop Chromium. This does not count towards the gate.
 
 | | Decision | Date |
 |---|---|---|
-| Phase 2, may start Phase 3 | | |
+| Phase 2, may start Phase 3 | Owner: "Continue with the build". The checks above are still open | 28 Dec 2026 |
 
 ### Tested by machine, 28 December 2026
 
@@ -123,6 +123,35 @@ Simulated input in desktop Chromium, without a graphics card. This does not coun
 - 4,000 random histories of up to 30 changes each were undone and redone, with the screen compared with what was saved after every step.
 - Earlier ink draws exactly as before.
 - All nine pens, papers, layers, lasso, snapping, pages view, gestures, Read and Write modes and the strip.
+
+## Phase 3: both devices
+
+**Gate:** 10,000 random operation orders give identical pages. Both devices edit one page offline and merge. Killing an upload loses and duplicates nothing. A restore works. The day 8 check in Phase 0B must also pass.
+
+| Check, with the real Google Drive | Result |
+|---|---|
+| Connect Google in Settings, on each device | |
+| A note made on one device appears on the other | |
+| Flight mode on both, write on the same page, reconnect: both have everything | |
+| Close the app straight after writing, reopen: nothing lost or doubled | |
+| Trash on one, Restore on the other | |
+| A weekly backup appears in Drive, and its PDFs open | |
+| Restore from backup makes a new folder with the right notes | |
+
+| | Decision | Date |
+|---|---|---|
+| Phase 3, may start Phase 4 | | |
+
+### Tested by machine, 28 December 2026
+
+With a pretend Google Drive. This does not count towards the gate: the real Drive has not been tried at all.
+
+- 10,000 random histories give the same notes in a shuffled order, with some operations heard twice.
+- 60 random runs of two devices, with requests lost on the way out and on the way back, and restarts: both ended the same, and Drive held every change exactly once.
+- An upload stopped at each of 14 steps, two ways each: nothing lost, nothing doubled.
+- 400 random mixes of writing, undo and the other device's changes: screen and disk matched after every step.
+- In the browser, as a Surface and a phone: connecting, live arrival on an open page, offline merge, Trash, weekly backup, restore from Drive and from a file, a damaged backup refused, an expired sign-in.
+- Notes saved by the Phase 2 app open after the storage upgrade.
 
 ## Phase 0, already tested by machine
 

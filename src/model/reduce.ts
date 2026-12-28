@@ -12,6 +12,8 @@ export interface PageRecord extends ItemRecord {
   touched: Seen;
   /** What each deletion knew about. The page stays while any change is news to all of them. */
   removals: Seen[];
+  /** When it was last deleted. Missing on records made before Phase 3. */
+  removedAt?: number;
 }
 interface Placeable<T> { id: Id; page?: Id; value?: T; put?: Clock; removed?: Clock }
 export interface StrokeRecord extends Placeable<Stroke> {
@@ -19,7 +21,16 @@ export interface StrokeRecord extends Placeable<Stroke> {
   replaced: Id[];
 }
 export type PlacedRecord = Placeable<Placed>;
-export type BlockRecord = Placeable<Block>;
+/** One device's latest word on a block. Null means deleted. */
+interface Version { value: Block | null; clock: Clock }
+export interface BlockRecord {
+  id: Id;
+  page?: Id;
+  /** Versions made without knowing of each other. More than one is a clash. */
+  versions: Version[];
+  /** Everything the block's changes knew about, together. */
+  known: Seen;
+}
 export interface AssetRecord { id: Id; value: Asset; put: Clock }
 
 export interface Records {
@@ -68,8 +79,7 @@ export function reduce<T extends Table>(table: T, id: Id, old: Records[T] | unde
       case 'strokes': return reduceStroke(id, old as StrokeRecord | undefined, e);
       case 'placed': return reducePlaceable<Placed>(id, old as PlacedRecord | undefined, e,
         e.op.t === 'placed.put' ? e.op.o : undefined);
-      case 'blocks': return reducePlaceable<Block>(id, old as BlockRecord | undefined, e,
-        e.op.t === 'block.put' ? e.op.b : undefined);
+      case 'blocks': return reduceBlock(id, old as BlockRecord | undefined, e);
       default: return reduceAsset(id, old as AssetRecord | undefined, e);
     }
   })();
@@ -94,7 +104,9 @@ function reduceItem(id: Id, old: ItemRecord | undefined, { op, clock, opId }: En
 
 function reducePage(id: Id, old: PageRecord | undefined, { op, clock, opId }: Envelope): PageRecord {
   const record = old ?? { id, fields: {}, changedAt: 0, touched: {}, removals: [] };
-  if (op.t === 'page.remove') return { ...record, removals: addRemoval(record.removals, op.seen) };
+  if (op.t === 'page.remove') {
+    return { ...record, removals: addRemoval(record.removals, op.seen), removedAt: Math.max(record.removedAt ?? 0, ulidTime(opId)) };
+  }
   let fields = record.fields;
   if (op.t === 'page.put') {
     const { id: _, ...values } = op.p;
@@ -123,6 +135,18 @@ function reducePlaceable<T extends { page: Id }>(
   const record = old ?? { id };
   if (value) return later(clock, record.put) ? { ...record, page: value.page, value, put: clock } : record;
   return later(clock, record.removed) ? { ...record, removed: clock } : record;
+}
+
+function reduceBlock(id: Id, old: BlockRecord | undefined, { op, clock }: Envelope): BlockRecord {
+  if (op.t !== 'block.put' && op.t !== 'block.remove') return old ?? { id, versions: [], known: {} };
+  const known: Seen = { ...old?.known };
+  for (const [device, n] of Object.entries(op.seen ?? {})) known[device] = Math.max(known[device] ?? 0, n);
+  const mine: Version = { value: op.t === 'block.put' ? op.b : null, clock };
+  const others = (old?.versions ?? []).filter((v) => v.clock.n !== clock.n || v.clock.device !== clock.device);
+  const versions = [...others, mine].filter((v) => (known[v.clock.device] ?? 0) < v.clock.n)
+    .sort((a, b) => (later(a.clock, b.clock) ? -1 : 1));
+  const page = versions.find((v) => v.value)?.value?.page;
+  return { id, versions, known, ...(page === undefined ? {} : { page }) };
 }
 
 function reduceStroke(id: Id, old: StrokeRecord | undefined, e: Envelope): StrokeRecord {
@@ -155,14 +179,36 @@ export function readItem(record: ItemRecord): StoredItem | null {
   } as unknown as StoredItem;
 }
 
+const isRemoved = (record: PageRecord) => record.removals.some((seen) => covers(seen, record.touched));
+
 /** Null when the page is deleted, or has not fully arrived. */
-export function readPage(record: PageRecord): StoredPage | null {
-  if (!record.fields['item'] || record.removals.some((seen) => covers(seen, record.touched))) return null;
+export const readPage = (record: PageRecord): StoredPage | null => (isRemoved(record) ? null : pageOf(record));
+
+export interface DeletedPage { page: StoredPage; removedAt: number }
+/** Null unless the page is deleted. */
+export function readDeleted(record: PageRecord): DeletedPage | null {
+  const page = isRemoved(record) ? pageOf(record) : null;
+  return page && { page, removedAt: record.removedAt ?? record.changedAt };
+}
+
+function pageOf(record: PageRecord): StoredPage | null {
+  if (!record.fields['item']) return null;
   return { ...plain(record.fields), id: record.id, changedAt: record.changedAt } as unknown as StoredPage;
 }
 
 export function readPlaceable<T>(records: readonly Placeable<T>[]): T[] {
   return records.filter((r) => r.put && later(r.put, r.removed)).map((r) => r.value!);
+}
+
+export interface StoredBlock extends Block {
+  /** The block this is another version of. Both devices changed it without seeing the other's change. */
+  conflictWith?: Id;
+}
+
+/** The newest version of each block, then any others it clashed with. A change outlives a deletion that had not seen it. */
+export function readBlocks(records: readonly BlockRecord[]): StoredBlock[] {
+  return records.flatMap(({ id, versions }) => versions.filter((v) => v.value).map((v, i): StoredBlock =>
+    (i === 0 ? v.value! : { ...v.value!, id: `${id}~${v.clock.n}~${v.clock.device}`, conflictWith: id })));
 }
 
 /**

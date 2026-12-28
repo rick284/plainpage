@@ -1,6 +1,7 @@
 import { ChevronLeft, Notebook, Plus, Undo2 } from 'lucide';
 import { thumbnail } from '../ink/drawn';
 import { ulid } from '../model/id';
+import { trashedBy } from '../model/library';
 import { itemOps } from '../model/make';
 import type { Id, Page } from '../model/types';
 import type { App } from './context';
@@ -112,7 +113,8 @@ export function pagesView(app: App, session: DocumentSession, parent: Id | null,
 
   async function moveOut(): Promise<void> {
     const ids = chosen!;
-    const targets = (await app.store.items()).filter((i) => i.id !== session.item && !i.trashedAt && (i.kind === 'notebook' || i.kind === 'quick'));
+    const items = await app.store.items(), all = new Map(items.map((i) => [i.id, i]));
+    const targets = items.filter((i) => i.id !== session.item && !trashedBy(i, all) && (i.kind === 'notebook' || i.kind === 'quick'));
     const to = await choose<Id>('Move to', [
       { label: 'New notebook', value: '', node: Plus }, ...targets.map((i) => ({ label: i.title, value: i.id, node: Notebook })),
     ]);

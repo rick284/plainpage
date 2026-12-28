@@ -8,7 +8,7 @@ import { recognise } from '../src/ink/shapes';
 import { orderBetween } from '../src/model/order';
 import type { StoredItem } from '../src/model/reduce';
 import type { InkPoint } from '../src/model/types';
-import { moveTargets, parentOf, sortItems } from '../src/ui/library';
+import { moveTargets, parentOf, sortItems } from '../src/model/library';
 
 const point = (x: number, y: number, t = x): InkPoint => ({ x, y, t, pressure: 0.5, tiltX: 0, tiltY: 0 });
 const line = [0, 25, 50, 75, 100].map((x) => point(x, 0));

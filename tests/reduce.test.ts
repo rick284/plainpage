@@ -1,9 +1,8 @@
 import * as fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
-import {
-  readItem, readPage, readPlaceable, readStrokes, reduce, targets, TABLES, type Records, type Table,
-} from '../src/model/reduce';
-import type { Envelope, Op, Page, Placed, Stroke } from '../src/model/types';
+import { play as tablesOf, readAll, toEnvelopes } from '../src/model/play';
+import { targets } from '../src/model/reduce';
+import type { Block, Envelope, Op, Page, Placed, Stroke } from '../src/model/types';
 
 const stroke = (id: string, page = 'p1', color = '#000'): Stroke => ({
   id, page, layer: 'l1', tool: 'ballpoint', color, size: 4, brushVersion: 2, seed: 0, input: 'pen', points: new Uint8Array([1, 0, 0]),
@@ -12,27 +11,11 @@ const page = (id: string): Page => ({ id, item: 'i1', order: 'V', width: 10, hei
 const placed = (id: string, x: number): Placed => ({
   id, page: 'p1', layer: 'l1', order: 'V', kind: 'card', title: '', x, y: 0, w: 1, h: 1, angle: 0,
 });
+const block = (id: string, text: string): Block => ({ id, page: 'p1', order: 'V', style: 'body', runs: [{ text }] });
 const op = (n: number, device: string, o: Op): Envelope =>
   ({ v: 1, opId: `${String(n).padStart(10, '0')}${device.padEnd(16, '0')}`, clock: { n, device }, op: o });
 
-function play(envelopes: readonly Envelope[]) {
-  const tables = Object.fromEntries(TABLES.map((t) => [t, new Map()])) as unknown as { [T in Table]: Map<string, Records[T]> };
-  for (const e of envelopes) {
-    for (const [table, id] of targets(e.op)) {
-      const map = tables[table] as Map<string, Records[Table]>;
-      map.set(id, reduce(table, id, map.get(id), e));
-    }
-  }
-  const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : 1);
-  return {
-    strokes: readStrokes([...tables.strokes.values()]),
-    pages: [...tables.pages.values()].map(readPage).filter((p) => p !== null).sort(byId),
-    items: [...tables.items.values()].map(readItem).filter((i) => i !== null).sort(byId),
-    placed: readPlaceable([...tables.placed.values()]).sort(byId),
-    blocks: readPlaceable([...tables.blocks.values()]).sort(byId),
-    assets: [...tables.assets.values()].sort(byId),
-  };
-}
+const play = (envelopes: readonly Envelope[]) => readAll(tablesOf(envelopes));
 const ids = (s: readonly { id: string }[]) => s.map((x) => x.id);
 /** Checks a result in every order the operations could arrive. */
 function everyOrder(list: Envelope[], check: (state: ReturnType<typeof play>) => void) {
@@ -56,20 +39,30 @@ const anyOp: fc.Arbitrary<Op> = fc.oneof(
   fc.tuple(id, fc.constantFrom('kind', 'title', 'parent'), fc.string()).map(([i, field, value]): Op => ({ t: 'item.set', id: i, field, value })),
   fc.tuple(id, fc.nat(9)).map(([i, x]): Op => ({ t: 'placed.put', o: placed(i, x) })),
   id.map((i): Op => ({ t: 'placed.remove', id: i })),
-  fc.tuple(id, fc.string()).map(([i, text]): Op => ({ t: 'block.put', b: { id: i, page: 'p1', order: 'V', style: 'body', runs: [{ text }] } })),
-  id.map((i): Op => ({ t: 'block.remove', id: i })),
+  fc.tuple(id, fc.string(), seen).map(([i, text, s]): Op => ({ t: 'block.put', b: block(i, text), seen: s })),
+  fc.tuple(id, seen).map(([i, s]): Op => ({ t: 'block.remove', id: i, seen: s })),
   fc.tuple(id, fc.string()).map(([i, name]): Op =>
     ({ t: 'asset.put', a: { sha256: i, mime: 'image/png', name, bytes: 1, origin: { kind: 'device', fetchedAt: 0 } } })),
 );
 
+const history = fc.array(fc.tuple(fc.constantFrom('A', 'B'), anyOp), { minLength: 1, maxLength: 24 })
+    .map((list) => list.map(([device, o], i) => op(i % 13 + 1, `${device}${Math.floor(i / 13)}`, o)));
+
 test('the order operations arrive in never matters, nor does hearing one twice', async () => {
-  const scenario = fc.array(fc.tuple(fc.constantFrom('A', 'B'), anyOp), { minLength: 1, maxLength: 24 })
-    .map((list) => list.map(([device, o], i) => op(i % 13 + 1, `${device}${Math.floor(i / 13)}`, o)))
-    .chain((list) => fc.tuple(fc.constant(list), fc.shuffledSubarray(list, { minLength: list.length }), fc.subarray(list)));
+  const scenario = history.chain((list) => fc.tuple(fc.constant(list), fc.shuffledSubarray(list, { minLength: list.length }), fc.subarray(list)));
   await fc.assert(fc.property(scenario, ([list, shuffled, repeats]) => {
     expect(play([...shuffled, ...repeats])).toEqual(play(list));
+  }), { numRuns: 10000 });
+}, 60000);
+
+test('records turned back into operations give the same notes, and merge the same with what comes later', async () => {
+  await fc.assert(fc.property(history, fc.nat(24), (list, cut) => {
+    const early = list.slice(0, cut), late = list.slice(cut);
+    const again = toEnvelopes(Object.fromEntries(Object.entries(tablesOf(early)).map(([t, m]) => [t, m.values()])) as never);
+    const strip = (s: ReturnType<typeof play>) => JSON.parse(JSON.stringify(s, (k, v: unknown) => (k === 'changedAt' ? undefined : v))) as unknown;
+    expect(strip(play([...again, ...late]))).toEqual(strip(play(list)));
   }), { numRuns: 3000 });
-});
+}, 60000);
 
 describe('clashes (BUILD-SPEC 9.4)', () => {
   test('both add strokes: keep all', () => everyOrder([
@@ -119,6 +112,17 @@ describe('clashes (BUILD-SPEC 9.4)', () => {
     op(2, 'A', { t: 'page.set', id: 'p1', field: 'background', value: { file: 'f', page: 1, rotate: 90 } }),
     op(2, 'B', { t: 'page.set', id: 'p1', field: 'layers', value: [{ id: 'l2', name: 'Two', visible: true }] }),
   ], (s) => expect(s.pages[0]).toMatchObject({ background: { rotate: 90 }, layers: [{ id: 'l2' }] })));
+
+  test('both edit one paragraph: the later shows, the other is kept beneath, and settling it leaves one', () => {
+    const put = (n: number, d: string, text: string, seen: Record<string, number>) => op(n, d, { t: 'block.put', b: block('x', text), seen });
+    const clash = [put(1, 'A', 'first', {}), put(2, 'A', 'mine', { A: 1 }), put(3, 'B', 'yours', { A: 1 })];
+    const texts = (s: ReturnType<typeof play>) => s.blocks.map((b) => [b.runs[0]!.text, b.conflictWith]);
+    everyOrder(clash, (s) => expect(texts(s)).toEqual([['yours', undefined], ['mine', 'x']]));
+    everyOrder([...clash, put(4, 'A', 'both', { A: 2, B: 3 })], (s) => expect(texts(s)).toEqual([['both', undefined]]));
+    // Deleting it on one device does not take away words the other had just written.
+    everyOrder([...clash.slice(0, 2), op(9, 'B', { t: 'block.remove', id: 'x', seen: { A: 1 } })], (s) => expect(texts(s)).toEqual([['mine', undefined]]));
+    everyOrder([...clash, op(9, 'B', { t: 'block.remove', id: 'x', seen: { A: 2, B: 3 } })], (s) => expect(s.blocks).toEqual([]));
+  });
 
   test('both move one picture: the later move wins', () => everyOrder([
     op(1, 'A', { t: 'placed.put', o: placed('x', 1) }),

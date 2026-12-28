@@ -30,6 +30,8 @@ svg { flex: none; }
 }
 .bar .title { flex: 1; min-width: 0; padding: 0 var(--u); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 footer.bar { border-bottom: 0; border-top: 1px solid var(--rule); padding-bottom: env(safe-area-inset-bottom); }
+.notice { display: flex; align-items: center; justify-content: space-between; padding-left: calc(2 * var(--u)); border-bottom: 1px solid var(--rule); }
+.notice button { flex: none; text-decoration: underline; }
 .detail { font-size: 13px; color: var(--ink-2); }
 .empty { flex: 1; padding: calc(4 * var(--u)) calc(2 * var(--u)); color: var(--ink-2); }
 
@@ -47,11 +49,15 @@ footer.bar { border-bottom: 0; border-top: 1px solid var(--rule); padding-bottom
 }
 .items.list .tile svg { width: 40px; height: 40px; }
 .items.list .tile .detail { width: auto; }
+.items.list .tile .picture { width: 40px; height: 53px; overflow: hidden; border: 1px solid var(--rule); }
+.items.list .tile .picture canvas { display: block; width: 100%; }
 
 .sheet { width: 100%; max-width: 640px; padding: calc(2 * var(--u)); overflow-y: auto; }
 .setting { padding: calc(2 * var(--u)) 0; border-bottom: 1px solid var(--rule); }
 .setting ul { list-style: none; padding: 0; }
 .setting li a { display: inline-flex; align-items: center; min-height: var(--hit); }
+.setting .actions { display: flex; flex-wrap: wrap; margin-left: calc(-2 * var(--u)); }
+.setting [role='alert'] { font-weight: 500; }
 .sheet > .detail { padding: calc(2 * var(--u)) 0; }
 
 dialog { width: min(400px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: calc(2 * var(--u)); background: var(--paper); color: var(--ink); border: 1px solid var(--ink); }
@@ -142,5 +148,6 @@ input[type='range']::-webkit-slider-thumb { appearance: none; width: 24px; heigh
 .warning { position: fixed; left: 0; right: 0; top: 0; padding: calc(2 * var(--u)); background: var(--ink); color: var(--paper); z-index: 2; }
 
 @media (max-width: 700px) {
+  header.bar button:not(.icon) { padding: 0 var(--u); }
   [data-edge='top'] > .tools, [data-edge='bottom'] > .tools { justify-content: space-between; }
 }

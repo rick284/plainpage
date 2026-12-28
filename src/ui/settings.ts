@@ -1,23 +1,120 @@
 import { ChevronLeft } from 'lucide';
+import { BadBackup } from '../files/backup';
+import { GoogleError } from '../google/client';
+import type { SyncStatus } from '../sync/sync';
+import { backupName } from './backups';
 import type { App } from './context';
-import { h, iconButton } from './dom';
+import { choose } from './dialog';
+import { button, h, iconButton } from './dom';
+import { connect, disconnectAll, signInProblem, syncText } from './sync';
 
-const line = (name: string, text: string) => h('div', { class: 'setting' }, h('h2', {}, name), h('p', {}, text));
+const line = (name: string, ...body: (Node | string)[]) =>
+  h('div', { class: 'setting' }, h('h2', {}, name), ...body.map((b) => (typeof b === 'string' ? h('p', {}, b) : b)));
 const link = (href: string, text: string) => h('li', {}, h('a', { href }, text));
+const dateText = (time: number | string) => new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 
-export function settingsScreen(app: App): HTMLElement {
+function pickFile(): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = h('input', { type: 'file', accept: '.zip,application/zip' });
+    input.addEventListener('change', () => resolve(input.files?.[0] ?? null));
+    input.addEventListener('cancel', () => resolve(null));
+    input.click();
+  });
+}
+
+export async function settingsScreen(app: App, signIn: URLSearchParams): Promise<HTMLElement> {
+  // Syncing
+  const state = h('p', { role: 'status' }), problem = h('p', { role: 'alert', hidden: true }), actions = h('div', { class: 'actions' });
+  const tell = (text: string | null) => { problem.textContent = text; problem.hidden = !text; };
+  const doing = (work: () => Promise<string | null>) => () => { tell(null); void work().then(tell, () => tell('That did not work. Try again.')); };
+  let drawn = '';
+  function follow(status: SyncStatus): void {
+    state.textContent = syncText(status);
+    // The buttons stay put while the words change, so none moves under a finger.
+    const { kind } = status;
+    if (kind === drawn) return;
+    drawn = kind;
+    actions.replaceChildren(...(kind === 'off' ? [button('Connect Google', doing(() => connect(app)))]
+      : kind === 'reconnect' ? [button('Reconnect', doing(() => connect(app)))]
+        : [
+          button('Sync now', doing(async () => { await app.sync.now(); return null; })),
+          kind === 'gone' && button('Start a new folder', doing(async () => { await app.sync.startAgain(); return null; })),
+          button('Disconnect', doing(() => disconnectAll(app))),
+        ].filter((b) => b !== false)));
+    if (kind !== 'off') void showBackup();
+  }
+
+  // Backup
+  const backup = h('p', { role: 'status' });
+  async function showBackup(): Promise<void> {
+    const { backedUpAt, connected } = await app.store.syncState();
+    backup.textContent = backedUpAt !== null ? `Last backed up to Google Drive on ${dateText(backedUpAt)}. Made weekly, and the last eight are kept.`
+      : connected ? 'None yet. One is made each week while the app is open with no note on screen.' : 'None yet. Weekly backups start once Google is connected.';
+  }
+  const failed = (error: unknown) => {
+    backup.textContent = error instanceof BadBackup ? error.message
+      : error instanceof GoogleError && error.code === 'offline' ? 'Offline. This needs a connection.' : 'That did not work. Your notes have not been changed.';
+  };
+
+  async function backUp(): Promise<void> {
+    const online = (await app.store.syncState()).folders !== null && app.sync.status.kind === 'ok';
+    const to = await choose('Back up now', [
+      ...(online ? [{ label: 'To Google Drive', value: 'drive' }] : []), { label: 'To a file on this device', value: 'device' },
+    ]);
+    if (!to) return;
+    backup.textContent = 'Making a backup.';
+    try {
+      await app.saver.idle();
+      if (to === 'drive') { await app.backups.toDriveNow(); await showBackup(); return; }
+      const address = URL.createObjectURL(await app.backups.make());
+      h('a', { href: address, download: `Plainpage ${backupName(new Date())}` }).click();
+      setTimeout(() => URL.revokeObjectURL(address), 60_000);
+      backup.textContent = 'Saved with your downloads.';
+    } catch (error) { failed(error); }
+  }
+
+  async function restore(): Promise<void> {
+    try {
+      let files: { id: string; createdTime: string }[] = [];
+      if (app.sync.status.kind === 'ok') { backup.textContent = 'Looking in Google Drive.'; files = await app.backups.list().catch(() => []); await showBackup(); }
+      const from = await choose<string>('Restore from', [
+        ...files.map((f) => ({ label: dateText(f.createdTime), value: f.id })), { label: 'A file on this device', value: '' },
+      ]);
+      if (from === null) return;
+      let zip: Uint8Array;
+      if (from) { backup.textContent = 'Fetching the backup.'; zip = await app.backups.read(from); }
+      else {
+        const file = await pickFile();
+        if (!file) return;
+        zip = new Uint8Array(await file.arrayBuffer());
+      }
+      backup.textContent = 'Checking and restoring.';
+      const { notebooks, pages, folder } = await app.backups.restore(zip);
+      app.sync.changed();
+      const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+      backup.replaceChildren(`Restored ${count(notebooks, 'note')} and ${count(pages, 'page')} into a new folder. Nothing else was changed. `,
+        h('a', { href: `#/folder/${folder}` }, 'Open it'));
+    } catch (error) { failed(error); }
+  }
+
+  await showBackup();
+  app.watch = follow;
+  follow(app.sync.status);
+  tell(signInProblem(signIn));
+
   return h('main', { class: 'settings' },
     h('header', { class: 'bar' }, iconButton(ChevronLeft, 'Back', () => app.go('')), h('h1', { class: 'title' }, 'Settings')),
     h('div', { class: 'sheet' },
+      line('Syncing', state, problem, actions),
+      line('Backup', backup, h('div', { class: 'actions' }, button('Back up now', () => void backUp()), button('Restore from backup', () => void restore()))),
       line('Saved notes', app.persisted
         ? 'Protected. This browser will not clear your notes to make room.'
         : 'This browser may clear saved notes if space runs low. Install the app and stay synced.'),
       line('Flight mode', app.offlineReady
         ? 'Ready. The app opens with no connection.'
         : 'Not ready. Open the app once with a connection.'),
-      line('Syncing', 'Not built yet. Notes are saved on this device only.'),
-      h('div', { class: 'setting' }, h('h2', {}, 'Phase 0 tests'), h('ul', {}, link('/ink.html', 'Ink test'), link('/google.html', 'Google test'))),
-      h('div', { class: 'setting' }, h('h2', {}, 'Licences'), h('ul', {},
+      line('Phase 0 tests', h('ul', {}, link('/ink.html', 'Ink test'), link('/google.html', 'Google test'))),
+      line('Licences', h('ul', {},
         link('/licences/inter.txt', 'Inter'), link('/licences/newsreader.txt', 'Newsreader'), link('/licences/lucide.txt', 'Lucide icons'))),
       h('p', { class: 'detail' }, `Built ${__BUILD__}`)));
 }

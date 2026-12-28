@@ -46,8 +46,8 @@ beforeEach(() => {
 const cookies = (r: Response) => r.headers.getSetCookie();
 const value = (r: Response, name: string) => cookies(r).find((c) => c.startsWith(`${name}=`))?.split(';')[0] ?? '';
 
-async function signIn(session = '', change: (url: URL) => void = () => {}) {
-  const start = await authStart(new Request(`${ORIGIN}/api/auth-start`), deps);
+async function signIn(session = '', change: (url: URL) => void = () => {}, from = '') {
+  const start = await authStart(new Request(`${ORIGIN}/api/auth-start${from}`), deps);
   const sent = new URL(start.headers.get('location')!);
   const back = new URL(`${ORIGIN}/api/auth-callback?code=abc&state=${sent.searchParams.get('state')}`);
   change(back);
@@ -62,7 +62,7 @@ test('sign-in uses PKCE and state, and keeps the refresh token sealed', async ()
   expect(sent.searchParams.get('access_type')).toBe('offline');
   expect(sent.searchParams.get('redirect_uri')).toBe(`${ORIGIN}/api/auth-callback`);
   expect(createHash('sha256').update(calls[0]!.body.get('code_verifier')!).digest('base64url')).toBe(sent.searchParams.get('code_challenge'));
-  expect(to).toBe('/google.html#signedin=1');
+  expect(to).toBe('/#/settings?signedin=1');
   expect(session).not.toBe('');
   for (const c of cookies(reply)) expect(c).toMatch(/HttpOnly; Secure; SameSite=Lax$/);
   expect(JSON.stringify([...saved])).not.toContain('refresh-');
@@ -70,6 +70,11 @@ test('sign-in uses PKCE and state, and keeps the refresh token sealed', async ()
   const got = (await (await token(post(session), deps)).json()) as object;
   expect(got).toEqual({ accessToken: 'access', expiresIn: 3599, since: now });
   expect(calls.at(-1)!.body.get('refresh_token')).toBe('refresh-1');
+});
+
+test('sign-in goes back only to the app or the test page', async () => {
+  expect((await signIn('', undefined, '?from=test')).to).toBe('/google.html#signedin=1');
+  expect((await signIn('', undefined, '?from=//evil.example')).to).toBe('/#/settings?signedin=1');
 });
 
 test('a wrong state, or no sign-in cookie, is refused', async () => {

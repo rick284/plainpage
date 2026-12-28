@@ -4,7 +4,7 @@ export class GoogleError extends Error {
   }
 }
 
-export interface Access { accessToken: string; since: number }
+export interface Access { accessToken: string; since: number; expiresIn?: number }
 
 async function post(path: string): Promise<Record<string, unknown>> {
   let reply: Response;

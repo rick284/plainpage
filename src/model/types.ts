@@ -100,8 +100,8 @@ export type Seen = Record<Id, number>;
 export type Op =
   | { t: 'stroke.add'; s: Stroke }
   | { t: 'stroke.replace'; remove: Id[]; add: Stroke[] }
-  | { t: 'block.put'; b: Block }
-  | { t: 'block.remove'; id: Id }
+  | { t: 'block.put'; b: Block; seen?: Seen }
+  | { t: 'block.remove'; id: Id; seen?: Seen }
   | { t: 'placed.put'; o: Placed }
   | { t: 'placed.remove'; id: Id }
   | { t: 'asset.put'; a: Asset }

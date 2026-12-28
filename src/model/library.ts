@@ -1,5 +1,5 @@
-import type { StoredItem } from '../model/reduce';
-import type { Id } from '../model/types';
+import type { StoredItem } from './reduce';
+import type { Id } from './types';
 
 export type SortBy = 'changed' | 'name' | 'type';
 export interface Sort { by: SortBy; reverse: boolean }
@@ -26,6 +26,16 @@ export function pathTo(id: Id | null, all: ReadonlyMap<Id, StoredItem>): StoredI
   return path;
 }
 
+export const TRASH_DAYS = 30;
+const DAY = 24 * 3600 * 1000;
+
+/** The nearest thing in Trash that holds this one, or is it. */
+export function trashedBy(item: StoredItem, all: ReadonlyMap<Id, StoredItem>): StoredItem | null {
+  return pathTo(item.id, all).findLast((i) => i.trashedAt) ?? null;
+}
+/** Days left before something leaves Trash. Writing on it starts the count again. */
+export const daysLeft = (since: number, now = Date.now()) => Math.ceil(TRASH_DAYS - (now - since) / DAY);
+
 const TYPES = ['folder', 'notebook', 'quick', 'pdf'];
 
 /** Folders always come first. */
@@ -43,7 +53,7 @@ export function sortItems(items: readonly StoredItem[], { by, reverse }: Sort): 
 /** Folders the chosen items can move to: not themselves, nor anywhere inside themselves. */
 export function moveTargets(chosen: ReadonlySet<Id>, all: ReadonlyMap<Id, StoredItem>): { id: Id; label: string }[] {
   return [...all.values()]
-    .filter((item) => item.kind === 'folder' && !pathTo(item.id, all).some((f) => chosen.has(f.id)))
+    .filter((item) => item.kind === 'folder' && !pathTo(item.id, all).some((f) => chosen.has(f.id) || f.trashedAt))
     .map((item) => ({ id: item.id, label: pathTo(item.id, all).map((f) => f.title).join(' / ') }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }

@@ -1,14 +1,18 @@
 import './ui/app.css';
 import { prepareOffline } from './offline';
 import { IdbStore } from './store/idb';
+import { Drive } from './google/drive';
 import { copyPhase0 } from './store/phase0';
 import { Saver } from './store/saver';
 import type { NewOp } from './store/store';
+import { Sync } from './sync/sync';
+import { Backups } from './ui/backups';
 import { documentScreen, type DocumentScreen } from './ui/document';
 import type { App } from './ui/context';
 import { h } from './ui/dom';
 import { filesScreen } from './ui/files';
 import { settingsScreen } from './ui/settings';
+import { trashScreen } from './ui/trash';
 
 const root = document.querySelector<HTMLElement>('#app')!;
 const warning = h('div', { class: 'warning', role: 'alert', hidden: true });
@@ -16,13 +20,36 @@ document.body.append(warning);
 
 const store = new IdbStore();
 let waiting = 0;
-const saver = new Saver<NewOp[]>((ops) => store.commit(ops), (state) => {
+const saver = new Saver<NewOp[]>((ops) => store.commit(ops).then(() => sync.changed()), (state) => {
   waiting = state.waiting;
   warn(state.failed ? `${waiting} ${waiting === 1 ? 'change' : 'changes'} not saved yet. Keep the app open. Trying again.` : '');
 });
 
+const drive = new Drive();
+const sync = new Sync(store, drive, {
+  status(status) {
+    app.watch?.(status);
+    if (status.kind === 'ok' && !status.working && status.waiting === 0) void backups.weekly();
+  },
+  arrived(touched) {
+    if (open) open.arrived(touched);
+    // Not while something is being chosen: the list would change under the finger.
+    else if (!location.hash.startsWith('#/settings') && !document.querySelector('dialog, [data-choosing]')) void show(true);
+  },
+  async alone(work) {
+    return navigator.locks.request('plainpage-sync', { ifAvailable: true }, async (lock) => {
+      if (lock) await work();
+      return lock !== null;
+    });
+  },
+  awake: () => document.visibilityState === 'visible',
+});
+const backups = new Backups(store, drive, async () => {
+  do await new Promise((resolve) => requestIdleCallback(resolve, { timeout: 200 })); while (open && (await new Promise((resolve) => setTimeout(resolve, 1000)), true));
+});
+
 const app: App = {
-  store, saver, persisted: null, offlineReady: null,
+  store, saver, sync, backups, watch: null, persisted: null, offlineReady: null,
   phone: /Android/i.test(navigator.userAgent),
   go(route) {
     if (location.hash === `#/${route}`) void show();
@@ -36,8 +63,10 @@ function warn(text: string): void {
 }
 
 async function screenFor(route: string): Promise<HTMLElement | DocumentScreen> {
-  const [kind, id] = route.split('/');
-  if (kind === 'settings') return settingsScreen(app);
+  const [path, query] = route.split('?');
+  const [kind, id] = path!.split('/');
+  if (kind === 'settings') return settings(new URLSearchParams(query));
+  if (kind === 'trash') return trashScreen(app);
   if (kind === 'folder' && id) return filesScreen(app, id);
   if (kind === 'item' && id) {
     const item = (await store.items()).find((i) => i.id === id);
@@ -46,18 +75,30 @@ async function screenFor(route: string): Promise<HTMLElement | DocumentScreen> {
   return filesScreen(app, null);
 }
 
+function settings(signIn: URLSearchParams): Promise<HTMLElement> {
+  if (signIn.size > 0) {
+    // Shown once, and not again if the page is reloaded.
+    history.replaceState(null, '', '#/settings');
+    if (signIn.get('signedin')) void sync.connect();
+  }
+  return settingsScreen(app, signIn);
+}
+
 let showing = 0;
 let open: DocumentScreen | null = null;
-async function show(): Promise<void> {
+async function show(again = false): Promise<void> {
   const turn = ++showing;
+  const scrolled = again ? root.querySelector('.items')?.scrollTop : undefined;
   // The old screen stays up until its ink is safe, so nothing unsaved is ever out of sight.
   await saver.idle();
+  app.watch = null;
   try {
     const screen = await screenFor(location.hash.slice(2));
     if (turn !== showing) return;
     open?.stop();
     open = screen instanceof HTMLElement ? null : screen;
     root.replaceChildren(screen instanceof HTMLElement ? screen : screen.el);
+    if (scrolled) root.querySelector('.items')?.scrollTo(0, scrolled);
     await open?.start();
   } catch {
     if (turn !== showing) return;
@@ -70,7 +111,11 @@ async function show(): Promise<void> {
 addEventListener('hashchange', () => void show());
 addEventListener('beforeunload', (e) => { if (waiting > 0) e.preventDefault(); });
 
+// Hiding the app may be the last chance to send for a while. Coming back is the time to fetch.
+document.addEventListener('visibilitychange', () => void sync.now());
+addEventListener('online', () => void sync.now());
+
 void prepareOffline().then((ready) => { app.offlineReady = ready; });
 void (navigator.storage?.persist?.() ?? Promise.resolve(false)).then((ok) => { app.persisted = ok; }, () => { app.persisted = false; });
 // Test ink that cannot be read stays where it is, and is tried again next time.
-void copyPhase0(store, app.phone).catch(() => 0).then(show);
+void copyPhase0(store, app.phone).catch(() => 0).then(() => show()).then(() => sync.start());

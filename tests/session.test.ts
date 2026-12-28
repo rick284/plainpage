@@ -12,10 +12,12 @@ const { BRUSH_VERSION } = await import('../src/ink/brush');
 function memory() {
   const pages = new Map<Id, PageRecord>(), strokes = new Map<Id, StrokeRecord>();
   let n = 0;
-  const save = (ops: NewOp[]) => {
+  const heard: Record<string, number> = {};
+  const save = (ops: NewOp[], device = 'me') => {
     for (const op of ops) {
-      const full = (op.t === 'page.remove' ? { ...op, seen: { me: n } } : op) as Op;
-      const e: Envelope = { v: 1, opId: '0'.repeat(26), clock: { n: ++n, device: 'me' }, op: structuredClone(full) };
+      const full = (op.t === 'page.remove' ? { ...op, seen: { ...heard } } : op) as Op;
+      const e: Envelope = { v: 1, opId: '0'.repeat(26), clock: { n: ++n, device }, op: structuredClone(full) };
+      heard[device] = n;
       for (const [table, id] of targets(full)) {
         if (table === 'pages') pages.set(id, reduce('pages', id, pages.get(id), e));
         if (table === 'strokes') strokes.set(id, reduce('strokes', id, strokes.get(id), e));
@@ -26,7 +28,7 @@ function memory() {
     pages: async (item: Id) => [...pages.values()].map(readPage).filter((p) => p?.item === item).map((p) => p!).sort((a, b) => (a.order < b.order ? -1 : 1)),
     content: async (page: Id) => ({ strokes: readStrokes([...strokes.values()].filter((s) => s.page === page)), placed: [], blocks: [] }),
   } as unknown as Store;
-  return { store, save };
+  return { store, save, other: (ops: NewOp[]) => save(ops, 'other') };
 }
 
 const pen = { tool: 'pencil', color: '#1F1E1C', size: 4, brushVersion: BRUSH_VERSION } as const;
@@ -91,3 +93,46 @@ test('any mix of changes undoes and redoes exactly, on screen and on disk', asyn
     expect(await both(s, store)).toEqual([end[0], end[0]]);
   }), { numRuns: 300 });
 }, 60000);
+
+test('changes arriving from another device, mixed with writing and undo, keep screen and disk the same', async () => {
+  const everything = new Set(['*']);
+  await fc.assert(fc.asyncProperty(fc.array(fc.tuple(fc.nat(actions.length + 11), fc.nat(50)), { maxLength: 30 }), async (list) => {
+    const { store, save, other } = memory();
+    const s = await DocumentSession.open(store, save, 'me', { width: 1620, height: 2160 });
+    await s.ink();
+    // The other device works from what is saved, but this screen has not heard about its changes yet.
+    const theirs = await DocumentSession.open(store, other, 'me', { width: 1620, height: 2160 });
+    await theirs.ink();
+    for (const [a, n] of list) {
+      if (a < actions.length) await actions[a]!(s, n);
+      else if (a < actions.length + 6) { await theirs.merge(everything, async () => {}, () => true); await actions[(n * 7) % actions.length]!(theirs, n); await s.merge(everything, async () => {}, () => true); }
+      else {
+        const way = a % 2 ? 'undo' : 'redo', page = s.stepPage(way);
+        if (page >= 0) { s.index = page; await s.ink(); }
+        s[way]();
+        if (s.merged) await s.merge(everything, async () => {}, () => true);
+      }
+      await s.ink();
+      const [disk, screen] = await both(s, store);
+      expect(screen).toBe(disk);
+      expect(s.pages.length).toBeGreaterThan(0);
+    }
+  }), { numRuns: 400 });
+}, 60000);
+
+test('ink made while a merge is reading is not lost from the screen, and a busy pen is left alone', async () => {
+  const { store, save, other } = memory();
+  const s = await DocumentSession.open(store, save, 'me', { width: 1620, height: 2160 });
+  await s.ink();
+  s.addStroke(line(10), 'pen', pen);
+  other([{ t: 'page.set', id: s.page.id, field: 'paper', value: 'grid' }]);
+  expect(await s.merge(new Set(['*']), async () => {}, () => false)).toBe(false);
+  expect(s.page.paper).toBe('plain');
+  let reads = 0;
+  const slow = { ...store, pages: async (item: Id) => { const p = await store.pages(item); if (reads++ === 0) s.addStroke(line(50), 'pen', pen); return p; } } as Store;
+  Object.assign(s, { store: slow });
+  expect(await s.merge(new Set(['*']), async () => {}, () => true)).toBe(true);
+  expect(s.page.paper).toBe('grid');
+  expect((await s.ink()).size).toBe(2);
+  expect(reads).toBe(2);
+});

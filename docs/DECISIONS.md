@@ -94,3 +94,38 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 **Left for their own phases**
 - Convert to text (5), Insert and typed text (5 and 6), Send (6), tags and favourites (3 to 5).
 - Duplicating a page copies its ink and settings. It must also copy placed objects when Phase 6 adds them.
+
+## Phase 3, 28 December 2026
+
+**Started early.** The owner said to continue. The Phase 1 and 2 checks, the Surface pen test and the Google setup are still open.
+
+**Dependency**
+- `fake-indexeddb`: runs the real storage code in unit tests. Test only.
+- The ZIP and PDF writers are our own, about 80 and 50 lines. `pdf-lib` waits for Phase 6.
+
+**Drive layout differs from BUILD-SPEC 9.3**
+- The spec gives every page its own folder of files. Instead each device has one numbered run of files in `changes/`, always read in order with none skipped.
+- Why: deleting a page records the newest change known from each device, and trusts that every earlier one is known too. With a run per page, a file could arrive before an older one from another page, and a page could be deleted along with ink nobody had seen.
+- Snapshots became joined files. After 50 small files or 500 changes, a device puts its own into one file holding exactly the same changes, then moves the small ones to Drive's bin. As nothing in them differs, there is no need to wait for the other device to record it.
+- `library/`, `pages/` and `exports/` are therefore not made. `files/` waits for Phase 6.
+
+**Syncing**
+- `files.list` with our own marks (`appProperties`) and the changed time, not `changes.list`. The spec asks for that to be tested first, which needs real Google. Marks also mean that moving the folder does no harm.
+- Each file's Drive ID is chosen and saved before it is sent, so a repeat is refused by Drive.
+- If a device finds files in its own name that it does not remember, its storage was put back to an earlier state. It takes a new name.
+- If the Plainpage folder is deleted in Drive, syncing stops and says so. It does not refill Drive without being asked.
+- Changes from a newer version of the app are kept until this one is updated.
+- What arrives waits until the pen is up and no selection is open before it shows.
+- Disconnect affects both devices, because Google withdraws access for the whole app.
+
+**Text clashes**
+- `block.put` and `block.remove` carry `seen`, as `page.remove` does. That is how a clash is told from one change following another. If one device deletes a paragraph while the other edits it, the edit stays.
+
+**Trash**
+- Things leave Trash 30 days after they were put there or last changed. They are then hidden, not wiped: their ink is still in the Drive files. There is no Delete forever button until that can be done truthfully.
+- Deleted pages are listed too, unless blank.
+
+**Backup**
+- Made only while no note is open, so it never slows the pen. PDFs in it are pictures of the pages.
+- Restoring gives everything a new id, in a new folder. Things that were in Trash go in a folder inside it. Deleted pages are not restored, though they are in the backup.
+- Backups can also be saved to, and restored from, a file on the device.

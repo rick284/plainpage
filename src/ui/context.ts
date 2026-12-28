@@ -1,10 +1,16 @@
 import type { IdbStore } from '../store/idb';
 import type { Saver } from '../store/saver';
 import type { NewOp } from '../store/store';
+import type { Sync, SyncStatus } from '../sync/sync';
+import type { Backups } from './backups';
 
 export interface App {
   store: IdbStore;
   saver: Saver<NewOp[]>;
+  sync: Sync;
+  backups: Backups;
+  /** Set by the screen being shown, to follow syncing as it happens. */
+  watch: ((status: SyncStatus) => void) | null;
   phone: boolean;
   go(route: string): void;
   /** Whether the browser has promised not to clear saved notes. Null while asking. */
