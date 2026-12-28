@@ -15,7 +15,14 @@ export const TOOLS: Record<Tool, ToolInfo> = {
   shader: { name: 'Shader', sizes: [24, 40, 64] },
 };
 
-export const SIZE_NAMES = ['Thin', 'Medium', 'Thick'] as const;
+/** The slider goes from half the small size to twice the large one. */
+export const thinnest = (tool: Tool) => TOOLS[tool].sizes[0] / 2;
+export const thickest = (tool: Tool) => TOOLS[tool].sizes[2] * 2;
+/** Each step of the slider, 0 to 100, is the same change to the eye, so thin lines are as easy to set as thick ones. */
+export const widthAt = (tool: Tool, step: number) => Math.round(thinnest(tool) * (thickest(tool) / thinnest(tool)) ** (step / 100) * 100) / 100;
+export const stepOf = (tool: Tool, width: number) => Math.round((100 * Math.log(width / thinnest(tool))) / Math.log(thickest(tool) / thinnest(tool)));
+/** On paper, where nine page units are a millimetre. */
+export const widthText = (width: number) => `${(width / 9).toFixed(width < 9 ? 2 : 1)} mm`;
 
 export const COLOURS = [
   ['Black', '#1F1E1C'], ['Grey', '#85827A'], ['White', '#FFFFFF'],

@@ -10,6 +10,8 @@ export interface InkOptions {
   fingerDraws: boolean;
   /** Read mode: nothing can be marked, whatever touches the page. */
   reading: boolean;
+  /** The pen and the mouse move the page and tap things, as a finger does. */
+  pointing: boolean;
 }
 
 export interface InkSurfaceEvents {

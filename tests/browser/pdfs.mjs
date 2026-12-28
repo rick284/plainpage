@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { degrees, PDFDocument, PDFHexString, rgb, StandardFonts } from 'pdf-lib';
-import { check, context, draw, finish, launch, page, pen, penAway, PHONE, settled, shot, tap, url, usePen } from './harness.mjs';
+import { check, context, draw, finish, launch, page, pen, penAway, PHONE, settled, shot, tap, touch, url, usePen } from './harness.mjs';
 
 /** A page with a black square 100 points in from its left and top as it is seen, and words beside it. */
 async function make(pages) {
@@ -194,6 +194,13 @@ await check('a PDF page goes on the page being written on: moved, resized, cropp
   const on = [left + (cut.x0 + cut.x1) / 2, (cut.y0 + cut.y1) / 2];
   await pen('mousePressed', ...on); await pen('mouseReleased', ...on, 0); await settled();
   assert.equal(await page.locator('.selection').count(), 1);
+  // After using a pen, the pointer goes back to it, with a pen, mouse or finger.
+  await usePen('A'); assert.equal(await page.locator('.selection').count(), 0);
+  await tap('Pointer');
+  for (const press of [async () => { await pen('mousePressed', ...on); await pen('mouseReleased', ...on, 0); }, () => page.mouse.click(...on), async () => { await penAway(); await touch('touchStart', [...on, 0]); await touch('touchEnd'); }]) {
+    await press(); await settled(); assert.equal(await page.locator('.selection').count(), 1);
+    await pen('mousePressed', left + 700, 600); await pen('mouseReleased', left + 700, 600, 0); await settled(); assert.equal(await page.locator('.selection').count(), 0);
+  }
   // Ink goes over it, and the eraser takes the ink and not the picture.
   await usePen('B'); const before = await darkBox();
   await draw(on[0] - 60, on[1] + 60, 120); await settled(); await shot('placed-ink');

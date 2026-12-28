@@ -233,6 +233,8 @@ Built in the spec's order. **PDF and photos are built.** Docs and Word, web page
 | One page of a real PDF goes on the page being written on, and is moved and resized | |
 | Five real photos go in, the right way up, are drawn on, and come back with Send | |
 | A photo is taken from inside the app on the phone | |
+| The dot follows the real Surface pen while it hovers | |
+| The Pointer chooses a placed PDF again with a finger, and with the pen | |
 
 ### Tested by machine, 28 December 2026
 
@@ -243,6 +245,7 @@ With PDFs made for the test, not real ones, and a pretend Google Drive. This doe
 - The original kept here, and the copy in the pretend Drive, are the same byte for byte.
 - 200 pages: about 2 seconds to open, page turns under 60 ms, and nothing held up for longer than 75 ms while pages were drawn.
 - Some or all pages added before or after a page, with undo. Damaged, locked and wrong files are refused with a reason.
+- The slider changes the next line, old thickness settings carry over, the dot and ring show and hide, and the Pointer chooses a placed PDF again after a pen was used, with pen, mouse and finger, and marks nothing.
 - A second device lists the PDF at once, fetches it only when opened, and then shows it with no connection.
 
 ## Phase 0, already tested by machine

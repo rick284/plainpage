@@ -239,3 +239,11 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - Cropping only says which part to show. The whole picture can always be brought back.
 - HEIC photos are refused with advice, because Chrome cannot read them. A reader for them would add over a megabyte.
 - Photos have no true size, so as a page the long side is as long as A4.
+
+**Dot, thickness slider and Pointer**, asked for by the owner
+- A dot shows where the pen or mouse will write, as wide and the colour of the line, and never under 5 pixels. The eraser shows its ring before it touches as well as while it rubs out. The dot goes while a line is being drawn, because the line shows the place.
+- Thickness is a slider, from half the old Thin to twice the old Thick for each pen, with a sample line at the size it has on the page just now. Each step is the same change to the eye. Pens set before keep the thickness they had.
+- Changing to another kind of pen keeps the place on the slider, not the width. A marker as thin as a fineliner would not be a marker.
+- The Pointer puts every other tool down and never marks. With finger, pen or mouse, a tap chooses a picture or lets go of it, and a drag moves the page. Placing a picture ends with the Pointer, not the lasso.
+- One finger may now take 0.7 seconds over a tap, not 0.3, because pointing is slower than writing.
+- On the phone the lasso moved into More to make room. Nine buttons do not fit at 48 pixels, the smallest tap target.

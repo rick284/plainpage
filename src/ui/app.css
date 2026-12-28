@@ -175,7 +175,12 @@ dialog input[type='checkbox'] { width: 24px; min-height: 24px; margin: 0; paddin
 .font-mono { font-family: 'JetBrains Mono', monospace; }
 .format { flex: none; display: flex; background: var(--paper); border-top: 1px solid var(--rule); user-select: none; -webkit-user-select: none; }
 .format button { flex: 1; min-width: 32px; max-width: 72px; }
-.page { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair; }
+.page { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.page.marking { cursor: none; }
+/* Shows where the pen is: a dot as wide as its line, or the ring of the eraser. */
+.tip { position: absolute; left: 0; top: 0; pointer-events: none; border-radius: 50%; outline: 1px solid var(--paper); }
+.tip.ring { border: 1px solid var(--ink); }
+.tip.soft { opacity: 0.45; }
 .page canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
 .longer { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; }
 .zooms { position: absolute; right: 0; top: 0; display: flex; }
@@ -189,18 +194,18 @@ dialog input[type='checkbox'] { width: 24px; min-height: 24px; margin: 0; paddin
 .panel h2 { font: 500 13px/1.4 Inter, sans-serif; color: var(--ink-2); margin: calc(2 * var(--u)) 0 var(--u); }
 .panel h2:first-child { margin-top: 0; }
 .choices { display: grid; grid-template-columns: 1fr 1fr; }
-.choices.three { grid-template-columns: repeat(3, 1fr); }
 .choices.colours { grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); }
 .choices button, .rows > button, .layer > button:first-child { justify-content: flex-start; padding: 0 var(--u); text-align: left; }
-.choices.three button, .choices.colours button { justify-content: center; }
+.choices.colours button { justify-content: center; }
 .rows { display: grid; }
 .layer { display: flex; }
 .layer > button:first-child { flex: 1; }
 .cover { width: auto; height: auto; max-width: 48px; max-height: 48px; border: 1px solid var(--rule); }
 .swatch { flex: none; width: 24px; height: 24px; border: 1px solid var(--rule); }
 [aria-pressed='true'] > .swatch { border: 2px solid var(--paper); }
+.sample { display: block; width: 100%; height: 72px; border: 1px solid var(--rule); }
 .scrubber { display: grid; gap: var(--u); }
-input[type='range'] { appearance: none; width: 100%; height: var(--hit); margin: 0; background: none; }
+input[type='range'] { appearance: none; touch-action: none; width: 100%; height: var(--hit); margin: 0; background: none; }
 input[type='range']::-webkit-slider-runnable-track { height: 1px; background: var(--ink); }
 input[type='range']::-webkit-slider-thumb { appearance: none; width: 24px; height: 40px; margin-top: -20px; background: var(--ink); border: 0; }
 

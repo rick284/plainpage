@@ -1,6 +1,6 @@
 import { Feather, Highlighter, PaintbrushVertical, Pen, PenLine, PenTool, Pencil, PencilLine, SprayCan, type IconNode } from 'lucide';
 import { BRUSH_VERSION, type Brush } from '../ink/brush';
-import { colourName, COLOURS, isColour, SIZE_NAMES, TOOLS } from '../model/tools';
+import { colourName, COLOURS, isColour, stepOf, thickest, thinnest, TOOLS, widthAt, widthText } from '../model/tools';
 import type { Tool } from '../model/types';
 import { recall, remember } from './context';
 
@@ -9,24 +9,33 @@ export const TOOL_ICONS: Record<Tool, IconNode> = {
   brush: PaintbrushVertical, calligraphy: Feather, highlighter: Highlighter, shader: SprayCan,
 };
 
-export interface Slot { tool: Tool; size: 0 | 1 | 2; color: string }
+export interface Slot { tool: Tool; /** In page units. */ width: number; color: string }
 
 const isSlot = (s: Slot | undefined): s is Slot =>
-  !!s && s.tool in TOOLS && [0, 1, 2].includes(s.size) && isColour(s.color);
+  !!s && s.tool in TOOLS && s.width >= thinnest(s.tool) && s.width <= thickest(s.tool) && isColour(s.color);
+
+/** Before there was a slider, a pen kept 0, 1 or 2 for thin, medium or thick. */
+function upToDate(s: Slot & { size?: number } | undefined): Slot | undefined {
+  if (!s || s.width !== undefined || !(s.tool in TOOLS)) return s;
+  return { tool: s.tool, width: TOOLS[s.tool].sizes[s.size ?? 1] ?? 0, color: s.color };
+}
+
+/** Another tool, just as far along its own slider. A marker as thin as a fineliner would not be a marker. */
+export const withTool = (s: Slot, tool: Tool): Slot => ({ ...s, tool, width: widthAt(tool, stepOf(s.tool, s.width)) });
 
 /** Two pens, each remembering its own tool, thickness and colour. */
 export function readSlots(phone: boolean): [Slot, Slot] {
-  const saved = recall<Slot[]>('slots', []);
+  const saved = recall<Slot[]>('slots', []).map(upToDate);
   // A finger line on the phone starts one size heavier than the pen on the Surface.
   const size = phone ? 2 : 1, color = COLOURS[0][1];
   return [
-    isSlot(saved[0]) ? saved[0] : { tool: 'fineliner', size, color },
-    isSlot(saved[1]) ? saved[1] : { tool: 'ballpoint', size, color },
+    isSlot(saved[0]) ? saved[0] : { tool: 'fineliner', width: TOOLS.fineliner.sizes[size], color },
+    isSlot(saved[1]) ? saved[1] : { tool: 'ballpoint', width: TOOLS.ballpoint.sizes[size], color },
   ];
 }
 export const saveSlots = (slots: readonly Slot[]) => remember('slots', slots);
 
 export const brushOf = (s: Slot): Brush =>
-  ({ tool: s.tool, color: s.color, size: TOOLS[s.tool].sizes[s.size], brushVersion: BRUSH_VERSION });
+  ({ tool: s.tool, color: s.color, size: s.width, brushVersion: BRUSH_VERSION });
 
-export const slotName = (s: Slot) => `${TOOLS[s.tool].name}, ${SIZE_NAMES[s.size].toLowerCase()}, ${colourName(s.color).toLowerCase()}`;
+export const slotName = (s: Slot) => `${TOOLS[s.tool].name}, ${widthText(s.width)}, ${colourName(s.color).toLowerCase()}`;

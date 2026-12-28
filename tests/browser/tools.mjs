@@ -38,6 +38,9 @@ async function newNote(kind = 'Notebook') {
 }
 
 await launch();
+/** Middle of the dark ink on screen, in screen pixels. */
+const inkAt = () => page.evaluate(() => { const c = document.querySelector('.paper'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0, x = 0, y = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 90) { n++; x += (i / 4) % c.width; y += Math.floor(i / 4 / c.width); } const k = c.width / c.clientWidth; return { n, x: x / n / k, y: y / n / k }; });
+
 await check('a new notebook asks for its paper, and the choice is kept for next time and for quick sheets', async () => {
   const paperOf = () => page.evaluate(() => new Promise((r) => { const q = indexedDB.open('plainpage'); q.onsuccess = () => { const g = q.result.transaction('pages').objectStore('pages').getAll(); g.onsuccess = () => { q.result.close(); r(g.result.sort((a, b) => (a.id < b.id ? 1 : -1))[0].fields.paper.v); }; }; }));
   const home = async () => { await page.goto(url); await page.locator('.files').waitFor(); };
@@ -150,14 +153,75 @@ await check('all nine pens draw, and a pen keeps its tool, thickness and colour'
   }
   await shot('pens');
   await tapPen('A');
-  await tap('Thick');
+  await page.getByLabel('Thickness').fill('80');
   await tap('Red');
   await shot('pen-panel');
   await page.keyboard.press('Escape');
   await page.reload();
-  await page.getByRole('button', { name: 'Pen A: Shader, thick, red' }).waitFor();
-  await page.getByRole('button', { name: 'Pen B: Ballpoint, medium, black' }).waitFor();
+  await page.getByRole('button', { name: 'Pen A: Shader, 8.9 mm, red' }).waitFor();
+  await page.getByRole('button', { name: 'Pen B: Ballpoint, 0.44 mm, black' }).waitFor();
   assert.equal((await onDisk()).shown, 9);
+});
+
+await check('the thickness slider changes the next line as it moves, and pens set before it keep their thickness', async () => {
+  await newNote();
+  await usePen('B');
+  const lines = [];
+  for (const [i, step] of ['0', '50', '100'].entries()) {
+    await tapPen('B');
+    const slider = page.getByLabel('Thickness');
+    await slider.fill(step);
+    if (i === 1) {
+      // A drag along it, without letting the panel go or losing the slider.
+      const b = await slider.boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
+      await page.mouse.move(b.x + b.width * 0.7, b.y + b.height / 2, { steps: 5 });
+      assert.ok(Number(await slider.inputValue()) > 65);
+      await shot('slider');
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 5 }); await page.mouse.up();
+    }
+    await page.keyboard.press('Escape');
+    const y = 200 + i * 150;
+    await draw(500, y, 380); await settled();
+    lines.push(await inked(480, y - 40, 420, 80));
+  }
+  assert.ok(lines[1] > lines[0] * 1.8 && lines[2] > lines[1] * 1.8, String(lines));
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (/slots$/.test(k)) localStorage.setItem(k, JSON.stringify([{ tool: 'marker', size: 2, color: '#A9443F' }, { tool: 'pencil', size: 0, color: '#1F1E1C' }])); });
+  await page.reload();
+  await page.getByRole('button', { name: 'Pen A: Marker, 2.2 mm, red' }).waitFor();
+  await page.getByRole('button', { name: 'Pen B: Pencil, 0.33 mm, black' }).waitFor();
+});
+
+await check('a dot as wide as the line shows where the pen is, the eraser keeps its ring, and the pointer has neither', async () => {
+  await newNote(); await usePen('B');
+  const tip = page.locator('.stage .tip'), box = async () => (await tip.isVisible()) ? tip.boundingBox() : null;
+  await pen('mouseMoved', 700, 400);
+  let b = await box();
+  assert.ok(Math.abs(b.x + b.width / 2 - 700) < 1 && Math.abs(b.y + b.height / 2 - 400) < 1 && b.width <= 6, JSON.stringify(b));
+  await tapPen('B'); await page.getByLabel('Thickness').fill('100'); await tap('Marker'); await page.keyboard.press('Escape');
+  await pen('mouseMoved', 700, 400); b = await box(); assert.ok(b.width > 20, JSON.stringify(b)); await shot('dot');
+  await pen('mousePressed', 700, 400); assert.equal(await box(), null, 'the line itself shows while writing'); await pen('mouseReleased', 700, 400, 0);
+  await tap('Eraser'); await pen('mouseMoved', 700, 400); b = await box(); assert.equal(Math.round(b.width), 20); assert.match(await tip.getAttribute('class'), /ring/); await shot('ring');
+  await tap('Pointer'); await pen('mouseMoved', 700, 420); assert.equal(await box(), null);
+  assert.notEqual(await page.evaluate(() => getComputedStyle(document.querySelector('.page')).cursor), 'none');
+});
+
+await check('the pointer marks nothing: pen, mouse and finger move the page, and other tools are let go', async () => {
+  await newNote(); await usePen('B'); await draw(600, 400, 200); await settled();
+  const before = await onDisk(), at = await inkAt();
+  await tap('Lasso');
+  await pen('mousePressed', 560, 340); for (const [x, y] of [[840, 340], [840, 460], [560, 460], [560, 340]]) await pen('mouseMoved', x, y); await pen('mouseReleased', 560, 340, 0);
+  await page.locator('.selection').waitFor();
+  await tap('Pointer');
+  assert.equal(await page.locator('.selection').count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Pointer' }).getAttribute('aria-pressed'), 'true');
+  for (const letter of ['A', 'B']) assert.equal(await page.getByRole('button', { name: new RegExp(`^Pen ${letter}: `) }).getAttribute('aria-pressed'), 'false');
+  await pen('mousePressed', 700, 600); for (let i = 1; i <= 6; i++) await pen('mouseMoved', 700, 600 - i * 20); await pen('mouseReleased', 700, 480, 0); await settled();
+  const moved = await inkAt(); assert.ok(at.y - moved.y > 90, JSON.stringify([at, moved]));
+  await page.mouse.move(700, 480); await page.mouse.down(); await page.mouse.move(700, 600, { steps: 6 }); await page.mouse.up(); await settled();
+  assert.ok(Math.abs((await inkAt()).y - at.y) < 30);
+  await penAway(); await fingers([[700, 600, 700, 500]]); await settled();
+  assert.deepEqual(await onDisk(), before);
 });
 
 await check('more colours: shades, strong ones and any other, kept by the pen and used on lassoed ink', async () => {
@@ -429,8 +493,6 @@ const twist = async (x, y, { dx = 0, dy = 0, spread = 1, angle = 0, reach = 70, 
   await page.waitForTimeout(500);
   await touch('touchEnd'); await settled();
 };
-/** Middle of the dark ink on screen, in screen pixels. */
-const inkAt = () => page.evaluate(() => { const c = document.querySelector('.paper'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0, x = 0, y = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 90) { n++; x += (i / 4) % c.width; y += Math.floor(i / 4 / c.width); } const k = c.width / c.clientWidth; return { n, x: x / n / k, y: y / n / k }; });
 
 await check('turning: any amount, ink lands under the pen, circling works there, and it straightens', async () => {
   await newNote(); await usePen('B');

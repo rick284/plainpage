@@ -1,11 +1,13 @@
 import { recall, remember } from './context';
 import { askColour } from './dialog';
 import { Eye, EyeOff, Trash2, Palette } from 'lucide';
-import { colourName, COLOURS, PAPERS, SIZE_NAMES, TOOLS } from '../model/tools';
+import { colourName, COLOURS, PAPERS, stepOf, TOOLS, widthAt, widthText } from '../model/tools';
 import type { Tool } from '../model/types';
 import { button, h, iconButton, swatch } from './dom';
 import type { DocumentSession } from './session';
-import { TOOL_ICONS, type Slot } from './slots';
+import { outlinesOf, paintOutlines } from '../ink/brush';
+import { PAPER_COLOUR } from '../ink/drawn';
+import { brushOf, TOOL_ICONS, withTool, type Slot } from './slots';
 
 /** One small panel beside the toolbar. Opening another, or touching anything else, closes it. */
 export class Panel {
@@ -37,7 +39,7 @@ export class Panel {
     const scrolled = el.scrollTop;
     el.replaceChildren(...this.#draw!());
     el.scrollTop = scrolled;
-    if (focused) [...el.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === focused)?.focus();
+    if (focused) [...el.querySelectorAll<HTMLElement>('button, input')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === focused)?.focus();
     this.#position(el, from);
   }
 
@@ -71,23 +73,48 @@ export class Panel {
 
 const pressed = (b: HTMLButtonElement, on: boolean) => { b.setAttribute('aria-pressed', String(on)); return b; };
 
-export function penPanel(slot: Slot, phone: boolean, change: (part: Partial<Slot>) => void): HTMLElement[] {
+/** A line in this pen, as thick as it would be on the page just now. */
+function sample(slot: Slot, scale: number): HTMLCanvasElement {
+  const canvas = h('canvas', { class: 'sample', 'aria-hidden': 'true' }), wide = 318, high = 72, k = devicePixelRatio;
+  canvas.width = wide * k;
+  canvas.height = high * k;
+  const ctx = canvas.getContext('2d')!, brush = brushOf(slot);
+  ctx.fillStyle = PAPER_COLOUR;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(k * scale, 0, 0, k * scale, 0, 0);
+  const points = Array.from({ length: 41 }, (_, i) => ({ x: (32 + (i * (wide - 64)) / 40) / scale, y: (high / 2 - 8 * Math.sin((i / 40) * Math.PI * 2)) / scale, pressure: 0.5, tiltX: 0, tiltY: 0, t: i * 12 }));
+  paintOutlines(ctx, outlinesOf(points, brush, 'pen'), brush);
+  return canvas;
+}
+
+/** `sliding` is called while the slider moves, and `change` once a choice is made. */
+export function penPanel(slot: Slot, phone: boolean, scale: number, change: (slot: Slot) => void, sliding: (slot: Slot) => void): HTMLElement[] {
   // Without pressure or tilt, these are the ones that work best with a finger.
   const first: Tool[] = phone ? ['fineliner', 'highlighter'] : [];
   const tools = [...first, ...(Object.keys(TOOLS) as Tool[]).filter((t) => !first.includes(t))];
   // One picked from More colours joins the nine while it is in use.
   const near = COLOURS.some(([, c]) => c === slot.color) ? COLOURS : [...COLOURS, [colourName(slot.color), slot.color] as const];
   const follow = pressed(button('Follow printed words', () => { const on = !recall('follow-words', true); remember('follow-words', on); pressed(follow, on); }), recall('follow-words', true));
+  const wide = h('output', {}, widthText(slot.width)), line = h('div', {}, sample(slot, scale));
+  const slider = h('input', { type: 'range', min: '0', max: '100', value: String(stepOf(slot.tool, slot.width)), 'aria-label': 'Thickness', 'aria-valuetext': widthText(slot.width) });
+  const now = (): Slot => ({ ...slot, width: widthAt(slot.tool, slider.valueAsNumber) });
+  slider.addEventListener('input', () => {
+    const next = now();
+    wide.textContent = widthText(next.width);
+    slider.setAttribute('aria-valuetext', widthText(next.width));
+    line.replaceChildren(sample(next, scale));
+    sliding(next);
+  });
+  slider.addEventListener('change', () => change(now()));
   return [
     h('h2', {}, 'Pen'),
-    h('div', { class: 'choices' }, ...tools.map((t) => pressed(button(TOOLS[t].name, () => change({ tool: t }), TOOL_ICONS[t]), t === slot.tool))),
+    h('div', { class: 'choices' }, ...tools.map((t) => pressed(button(TOOLS[t].name, () => change(withTool(slot, t)), TOOL_ICONS[t]), t === slot.tool))),
     ...(slot.tool === 'highlighter' ? [h('div', { class: 'rows' }, follow)] : []),
-    h('h2', {}, 'Thickness'),
-    h('div', { class: 'choices three' }, ...SIZE_NAMES.map((name, i) => pressed(button(name, () => change({ size: i as Slot['size'] })), i === slot.size))),
+    h('h2', {}, 'Thickness: ', wide), line, slider,
     h('h2', {}, `Colour: ${colourName(slot.color).toLowerCase()}`),
     h('div', { class: 'choices colours' }, ...near.map(([name, c]) => pressed(
-      h('button', { type: 'button', class: 'icon', 'aria-label': name, title: name, onclick: () => change({ color: c }) }, swatch(c)), c === slot.color))),
-    h('div', { class: 'rows' }, button('More colours', () => void askColour(slot.color).then((color) => { if (color) change({ color }); }), Palette)),
+      h('button', { type: 'button', class: 'icon', 'aria-label': name, title: name, onclick: () => change({ ...slot, color: c }) }, swatch(c)), c === slot.color))),
+    h('div', { class: 'rows' }, button('More colours', () => void askColour(slot.color).then((color) => { if (color) change({ ...slot, color }); }), Palette)),
   ];
 }
 

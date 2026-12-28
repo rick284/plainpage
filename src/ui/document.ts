@@ -1,6 +1,6 @@
 import { behind } from '../ink/behind';
 import { followWords, type Printed } from '../ink/follow';
-import { ArrowDownToLine, Camera, ChevronLeft, ChevronRight, Ellipsis, Eraser, FileText, Image, Lasso, Layers, Menu, Paperclip, Plus, Redo2, Send, SquarePen, Type, Undo2, X, type IconNode } from 'lucide';
+import { ArrowDownToLine, Camera, ChevronLeft, ChevronRight, Ellipsis, Eraser, FileText, Image, Lasso, Layers, Menu, MousePointer2, Paperclip, Plus, Redo2, Send, SquarePen, Type, Undo2, X, type IconNode } from 'lucide';
 import { isInk, type Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
 import type { InkOptions, InkSurfaceEvents } from '../ink/InkSurface';
@@ -32,7 +32,8 @@ import { brushOf, readSlots, saveSlots, slotName, TOOL_ICONS, type Slot } from '
 import { Strip } from './strip';
 import { Toolbar, type Edge, type ToolItem } from './toolbar';
 
-type Mode = 'a' | 'b' | 'eraser' | 'lasso' | 'type';
+/** Point marks nothing: it chooses pictures and moves the page. */
+type Mode = 'point' | 'a' | 'b' | 'eraser' | 'lasso' | 'type';
 const CLASH = 'This paragraph changed on both devices. Both versions are kept.';
 const DOUBLE_MS = 350, DOUBLE_NEAR = 24;
 const LONGEST_PAGE = 20000;
@@ -129,11 +130,12 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       void takeIn();
       const first = loop[0]!;
       if (!loop.every((p) => Math.hypot(p.x - first.x, p.y - first.y) * view.place.scale < 12)) return;
-      // A tap chooses the topmost picture there.
-      const picture = session.visible().filter((d) => touches(d, first)).sort((a, b) => (a.picture!.order < b.picture!.order ? 1 : -1))[0];
+      const picture = pictureAt(first);
       if (picture) select([picture]); else if (clip.length > 0) void offerPaste(first);
     },
   };
+  /** The topmost picture at a spot on the page. */
+  const pictureAt = (at: { x: number; y: number }) => session.visible().filter((d) => touches(d, at)).sort((a, b) => (a.picture!.order < b.picture!.order ? 1 : -1))[0];
   let lastTap = { x: 0, y: 0, time: 0 };
   const gestures = new Gestures({
     move(dx, dy) { view.moveBy(dx, dy); moved(); },
@@ -148,6 +150,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       const box = session.layout()?.boxes.find((b) => at.y >= b.top && at.y < b.top + b.height), now = performance.now();
       const twice = box && now - lastTap.time < DOUBLE_MS && Math.hypot(x - lastTap.x, y - lastTap.y) < DOUBLE_NEAR;
       lastTap = { x, y, time: now };
+      const picture = mode === 'point' && writing && !busy ? pictureAt(at) : null;
+      if (picture) { select([picture]); return; }
       if (selection) { selection.close(); return; }
       if (mode === 'type' && writing) { openEditor({ x, y }); return; }
       if (box?.block.style === 'checkbox' && !busy) {
@@ -375,8 +379,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     refresh();
   }
 
-  function setSlot(part: Partial<Slot>): void {
-    slots[pen] = { ...slots[pen], ...part };
+  function setSlot(slot: Slot): void {
+    slots[pen] = slot;
     saveSlots(slots);
     void readPrinted();
     refresh();
@@ -386,7 +390,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   function tapPen(which: 'a' | 'b'): void {
     if (busy) return;
     if (mode !== which || !writing) { panel.close(); useMode(which); return; }
-    panel.toggle(tools[which], 'Pen', () => penPanel(slots[pen], phone, setSlot));
+    panel.toggle(tools[which], 'Pen', () => penPanel(slots[pen], phone, view.place.scale, setSlot, (slot) => { slots[pen] = slot; saveSlots(slots); }));
   }
 
   function tapEraser(): void {
@@ -479,11 +483,11 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     if (where !== 'here') { session.insertPages((after, before) => pagesFrom(brought, session.item, numbers, after, before), where === 'before'); return; }
     const { page } = session, seen = boxOnPage(view.place, { x0: 0, y0: 0, x1: stage.clientWidth, y1: stage.clientHeight });
     const pictures = layOut(brought, numbers, { x0: Math.max(0, seen.x0), y0: Math.max(0, seen.y0), x1: Math.min(page.width, seen.x1), y1: Math.min(page.height, seen.y1) });
-    // The lasso is what chooses things, so that is what a tap beside the picture should mean.
-    useMode('lasso');
+    // With the pointer, a tap beside the picture lets go of it and marks nothing.
+    useMode('point');
     select(session.place(pictures));
     refresh();
-    say('Drag to move, pull a corner to resize. Tap beside it when done, then pick a pen.');
+    say('Drag to move, pull a corner to resize. Tap beside it when done.');
   }
 
   /** The whole note as one PDF, with the ink on the pages. */
@@ -516,7 +520,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   function openStrip(): void {
     if (strip) return;
     closeEditor();
-    if (mode === 'type') mode = pen === 0 ? 'a' : 'b';
+    if (mode === 'type' || mode === 'point') mode = pen === 0 ? 'a' : 'b';
     writing = true;
     strip = new Strip(view, ink, brushOf(slots[pen]), () => void step('undo'), () => void step('redo'), moved, closeStrip);
     stage.append(strip.marker);
@@ -591,6 +595,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   const tools = {
     close: iconButton(X, 'Close', act(() => app.go(parent ? `folder/${parent}` : ''))),
     write: iconButton(SquarePen, 'Write', toggleWriting),
+    point: iconButton(MousePointer2, 'Pointer', () => { if (!busy) { panel.close(); useMode('point'); } }),
     a: iconButton(TOOL_ICONS.fineliner, 'Pen A', () => tapPen('a')),
     b: iconButton(TOOL_ICONS.ballpoint, 'Pen B', () => tapPen('b')),
     eraser: iconButton(Eraser, 'Eraser', tapEraser),
@@ -610,7 +615,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   const bar = new Toolbar([
     entry(tools.close, 'Close'),
     ...(phone ? [entry(tools.write, 'Write', 6)] : []),
-    entry(tools.a, 'Pen A'), entry(tools.b, 'Pen B'), entry(tools.eraser, 'Eraser'), entry(tools.lasso, 'Lasso', 9), entry(tools.type, 'Type'), entry(tools.insert, 'Insert', 4.5), entry(tools.undo, 'Undo'),
+    entry(tools.point, 'Pointer'), entry(tools.a, 'Pen A'), entry(tools.b, 'Pen B'), entry(tools.eraser, 'Eraser'), entry(tools.lasso, 'Lasso', 9), entry(tools.type, 'Type'), entry(tools.insert, 'Insert', 4.5), entry(tools.undo, 'Undo'),
     entry(tools.redo, 'Redo', 5), entry(tools.back, 'Previous page', 1), entry(tools.count, 'Pages', 4),
     entry(tools.forward, 'Next page', 2), entry(tools.sheet, 'Layers and paper', 3), entry(tools.send, 'Send', 0), entry(tools.more, 'More'),
   ]);
@@ -631,7 +636,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   function refresh(): void {
     const options: InkOptions = {
       mode: mode === 'eraser' ? (eraser === 'circle' ? 'lasso' : 'erase') : mode === 'lasso' ? 'lasso' : 'draw',
-      fingerDraws: phone, reading: !writing || mode === 'type',
+      fingerDraws: phone, reading: !writing || mode === 'type' || mode === 'point', pointing: mode === 'point',
     };
     for (const s of [surface, strip]) {
       s?.setOptions(options);
@@ -645,6 +650,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     }
     press(tools.write, writing);
     label(tools.write, writing ? 'Stop writing' : 'Write');
+    press(tools.point, writing && mode === 'point');
     press(tools.eraser, writing && mode === 'eraser');
     press(tools.lasso, writing && mode === 'lasso');
     press(tools.type, writing && mode === 'type');

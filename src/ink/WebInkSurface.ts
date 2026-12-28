@@ -21,6 +21,8 @@ const ERASER_BUTTON = 32;
  */
 const ERASER_PEN = 10;
 const ERASER_FINGER = 14;
+/** The dot that shows where the pen is. A thinner line than this would be hard to find. */
+const LEAST_DOT = 5;
 const HOLD_MS = 500;
 const HOLD_MOVE = 4;
 
@@ -40,7 +42,10 @@ export class WebInkSurface implements InkSurface {
   readonly #canvas = document.createElement('canvas');
   readonly #ctx: CanvasRenderingContext2D;
   readonly #observer = new ResizeObserver(() => this.#resize());
-  #options: InkOptions = { mode: 'draw', fingerDraws: false, reading: false };
+  #options: InkOptions = { mode: 'draw', fingerDraws: false, reading: false, pointing: false };
+  readonly #tip = document.createElement('div');
+  /** Where the pen or the mouse is, when it is over the page and not marking it. */
+  #over: { x: number; y: number } | null = null;
   #place: Placing = { scale: 1, x: 0, y: 0, angle: 0, width: 0, height: 0 };
   #dpr = 1;
   #live: Live | null = null;
@@ -65,7 +70,9 @@ export class WebInkSurface implements InkSurface {
     if (!ctx) throw new Error('This browser cannot draw on a canvas');
     this.#ctx = ctx;
     this.#canvas.className = 'live';
-    host.append(this.#canvas);
+    this.#tip.className = 'tip';
+    this.#tip.hidden = true;
+    host.append(this.#canvas, this.#tip);
     host.addEventListener('pointerdown', this.#down);
     host.addEventListener('pointermove', this.#move);
     host.addEventListener('pointerup', this.#up);
@@ -76,18 +83,39 @@ export class WebInkSurface implements InkSurface {
     this.setBrush(brush);
   }
 
-  setOptions(options: InkOptions): void { this.#options = { ...options }; }
+  setOptions(options: InkOptions): void {
+    this.#options = { ...options };
+    this.host.classList.toggle('marking', !options.reading);
+    this.#showTip();
+  }
+
+  /** A dot where the pen will write, as wide as its line, or a ring as wide as the eraser. */
+  #showTip(): void {
+    const at = this.#over, { mode, reading } = this.#options, s = this.#tip.style;
+    this.#tip.hidden = !at || reading || this.#erasing !== null || this.#live?.kind === 'draw';
+    if (!at || this.#tip.hidden) return;
+    const ring = mode === 'erase', draws = mode === 'draw', { tool, color, size } = this.brush;
+    const wide = ring ? 2 * ERASER_PEN : draws ? Math.max(LEAST_DOT, size * this.#place.scale) : LEAST_DOT;
+    this.#tip.className = `tip${ring ? ' ring' : draws && (tool === 'highlighter' || tool === 'shader') ? ' soft' : ''}`;
+    s.width = s.height = `${wide}px`;
+    s.background = ring ? 'none' : draws ? color : '#1F1E1C';
+    // White would not show on the page.
+    s.outlineColor = !ring && draws && color === '#FFFFFF' ? '#5F5C54' : '';
+    s.transform = `translate(${at.x - wide / 2}px, ${at.y - wide / 2}px)`;
+  }
 
   setBrush(brush: Brush): void {
     this.brush = brush;
     // Lets the highlighter look right while it is still being drawn over ink.
     const mixes = brush.tool === 'highlighter' || brush.tool === 'shader';
     this.#canvas.style.mixBlendMode = mixes ? 'multiply' : '';
+    this.#showTip();
   }
 
   setView(place: Placing): void {
     this.#place = { ...place };
     if (this.#live) this.#draw();
+    this.#showTip();
   }
 
   stop(): void {
@@ -143,14 +171,26 @@ export class WebInkSurface implements InkSurface {
       this.#penDown = true;
       this.#penNear = true;
       this.#penSeenAt = e.timeStamp;
-      this.gestures.cancel();
+      // Fingers already down give way to the pen.
+      if (this.#pointer === null) this.gestures.cancel();
       // The pen wins over a finger mark already under way.
       if (this.#live?.input === 'touch') this.#discard();
+    }
+    if (this.#options.pointing) {
+      if (this.gestures.active) return;
+      this.host.setPointerCapture(e.pointerId);
+      this.#pointer = e.pointerId;
+      const at = this.#onHost(e);
+      this.gestures.down(e.pointerId, at.x, at.y, e.timeStamp);
+      return;
     }
     if (this.#live || this.#erasing !== null || this.#options.reading || !this.#onPage(e)) return;
     this.host.setPointerCapture(e.pointerId);
     this.#mark(e, input);
+    this.#showTip();
   };
+  /** The pen or mouse that is pointing: moving the page or tapping. */
+  #pointer: number | null = null;
 
   /** Starts whatever this pointer does: draw, rub out or circle. */
   #mark(e: PointerEvent, input: InputKind): void {
@@ -203,10 +243,17 @@ export class WebInkSurface implements InkSurface {
   }
 
   #move = (e: PointerEvent): void => {
+    this.#over = e.pointerType === 'touch' ? null : this.#onHost(e);
+    this.#showTip();
     if (e.pointerType === 'pen') {
       this.#penNear = true;
       this.#penSeenAt = e.timeStamp;
-      this.gestures.cancel();
+      if (this.#pointer === null) this.gestures.cancel();
+    }
+    if (this.#pointer === e.pointerId) {
+      const at = this.#onHost(e);
+      this.gestures.move(e.pointerId, at.x, at.y, e.timeStamp);
+      return;
     }
     const live = this.#live;
     if (this.#erasing !== e.pointerId && live?.pointer !== e.pointerId) {
@@ -248,6 +295,11 @@ export class WebInkSurface implements InkSurface {
 
   #up = (e: PointerEvent): void => {
     this.#release(e);
+    if (this.#pointer === e.pointerId) {
+      this.#pointer = null;
+      this.gestures.up(e.pointerId, e.timeStamp);
+      return;
+    }
     if (this.#erasing === e.pointerId) {
       this.#erasing = null;
       this.#clear();
@@ -276,6 +328,7 @@ export class WebInkSurface implements InkSurface {
 
   #cancel = (e: PointerEvent): void => {
     this.#release(e);
+    if (this.#pointer === e.pointerId) this.#pointer = null;
     this.gestures.cancel();
     if (this.#erasing === e.pointerId) {
       this.#erasing = null;
@@ -286,6 +339,8 @@ export class WebInkSurface implements InkSurface {
   };
 
   #leave = (e: PointerEvent): void => {
+    this.#over = null;
+    this.#showTip();
     if (e.pointerType !== 'pen') return;
     this.#penNear = false;
     this.#penLeftAt = e.timeStamp;

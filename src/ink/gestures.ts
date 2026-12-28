@@ -22,6 +22,8 @@ export interface GestureEvents {
 
 const TAP_MOVE = 12;
 const TAP_MS = 300;
+/** One finger, or the pen used to point, may take its time. */
+const SLOW_TAP_MS = 700;
 const SWIPE = 60;
 const SWIPE_MS = 600;
 /** Phones and Windows use the outermost strip for their own gestures. */
@@ -132,7 +134,7 @@ export class Gestures {
     }
     const took = time - this.#startedAt, { x, y, zoom } = this.#total;
     if (this.#isTap) {
-      if (took <= TAP_MS && this.#most === 1) this.events.tap(finger.x, finger.y);
+      if (took <= SLOW_TAP_MS && this.#most === 1) this.events.tap(finger.x, finger.y);
       if (took <= TAP_MS && this.#most === 2) this.events.undo();
       if (took <= TAP_MS && this.#most === 3) this.events.redo();
     } else if (!this.#taken && this.#from !== 'side' && this.#most <= 2 && took <= SWIPE_MS
