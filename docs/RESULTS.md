@@ -140,7 +140,7 @@ Simulated input in desktop Chromium, without a graphics card. This does not coun
 
 | | Decision | Date |
 |---|---|---|
-| Phase 3, may start Phase 4 | | |
+| Phase 3, may start Phase 4 | Owner: "Move onto next phase as planned". The checks above, and the day 8 check, are still open | 28 Dec 2026 |
 
 ### Tested by machine, 28 December 2026
 
@@ -152,6 +152,33 @@ With a pretend Google Drive. This does not count towards the gate: the real Driv
 - 400 random mixes of writing, undo and the other device's changes: screen and disk matched after every step.
 - In the browser, as a Surface and a phone: connecting, live arrival on an open page, offline merge, Trash, weekly backup, restore from Drive and from a file, a damaged backup refused, an expired sign-in.
 - Notes saved by the Phase 2 app open after the storage upgrade.
+
+## Phase 4: calendar
+
+**Gate:** a week of real meetings run from the app; edits appear correctly in Google; no guest is emailed by accident.
+
+| Check, with the real Google Calendar | Result |
+|---|---|
+| Events match Google Calendar, on each device | |
+| Change a title and time here: Google shows it | |
+| Change one date, then all dates, of a repeating event | |
+| An event with a guest, saved without emailing: the guest got nothing | |
+| Make note from a meeting, and open it on the other device | |
+| Attach a note, and open it from Google Calendar | |
+| A week of real meetings | |
+
+| | Decision | Date |
+|---|---|---|
+| Phase 4, may start Phase 5 | | |
+
+### Tested by machine, 28 December 2026
+
+With a pretend Google Calendar. This does not count towards the gate: the real one has not been tried at all.
+
+- First load, later changes, removals, and a full reload after Google drops its token.
+- Edits that clash with one made in Google, edits whose answer was lost, one date and all dates of a repeating event.
+- The pretend Google counts every email it would send. There were none except where emailing was chosen, and then one each, even after a retry.
+- In the browser, as a Surface and a phone: day, week, agenda, details, new, edit, guests, Make note, a repeating notebook, Attach note, offline, disconnect.
 
 ## Phase 0, already tested by machine
 

@@ -4,7 +4,8 @@ import { colourName, COLOURS, isColour, PAPERS, SHADED, STRONG } from '../model/
 import { recall, remember } from './context';
 import { button, h, swatch } from './dom';
 
-function show<T>(title: string, body: HTMLElement[], actions: (close: (value: T | null) => void) => HTMLElement[]): Promise<T | null> {
+/** Opens a square box over the page. Resolves with what was chosen, or null. */
+export function show<T>(title: string, body: HTMLElement[], actions: (close: (value: T | null) => void) => HTMLElement[]): Promise<T | null> {
   return new Promise((resolve) => {
     let result: T | null = null;
     const close = (value: T | null) => { result = value; dialog.close(); };
@@ -38,7 +39,7 @@ export function choose<T>(title: string, options: { label: string; value: T; nod
       if (o.note) b.append(h('span', { class: 'detail', 'aria-hidden': 'true' }, o.note));
       return b;
     }),
-    button('Cancel', () => close(null)),
+    button(options.length > 0 ? 'Cancel' : 'OK', () => close(null)),
   ]);
 }
 

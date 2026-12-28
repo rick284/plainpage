@@ -1,5 +1,6 @@
 import { PAPERS } from '../model/tools';
-import { ChevronLeft, FileText, Folder, FolderPlus, LayoutGrid, List, Menu, Notebook, Plus, RefreshCw, Settings, Trash2 } from 'lucide';
+import { CalendarDays, ChevronLeft, FileText, Folder, FolderPlus, LayoutGrid, List, Menu, Notebook, Plus, RefreshCw, Settings, Trash2 } from 'lucide';
+import { todayStrip } from './calendar';
 import { ulid } from '../model/id';
 import { itemOps } from '../model/make';
 import type { StoredItem } from '../model/reduce';
@@ -52,6 +53,8 @@ export async function filesScreen(app: App, folder: Id | null): Promise<HTMLElem
     if (!notice.hidden) notice.replaceChildren(h('span', {}, syncText(status)), button(status.kind === 'reconnect' ? 'Reconnect' : 'Settings', () => app.go('settings')));
   };
   app.watch(app.sync.status);
+
+  const strip = here ? null : todayStrip(app);
 
   const save = async (ops: ReturnType<typeof itemOps>) => { app.saver.save(ops); await app.saver.idle(); };
   const reload = () => app.go(here ? `folder/${here.id}` : '');
@@ -142,7 +145,7 @@ export async function filesScreen(app: App, folder: Id | null): Promise<HTMLElem
     onHold(newButton, () => void make('quick'));
     const menu = async () => {
       const to = await choose<string>('Menu', [
-        { label: 'My files', value: '', node: Folder }, { label: 'Trash', value: 'trash', node: Trash2 },
+        { label: 'My files', value: '', node: Folder }, { label: 'Calendar', value: 'calendar', node: CalendarDays }, { label: 'Trash', value: 'trash', node: Trash2 },
         { label: 'Settings', value: 'settings', node: Settings }, { label: syncLine(app.sync.status), value: 'sync', node: RefreshCw },
       ]);
       if (to === 'sync' && app.sync.status.kind === 'ok') void app.sync.now();
@@ -168,6 +171,7 @@ export async function filesScreen(app: App, folder: Id | null): Promise<HTMLElem
     screen.replaceChildren(
       header,
       notice,
+      ...(strip ? [strip] : []),
       shown.length === 0
         ? h('p', { class: 'empty' }, here ? 'Nothing in this folder yet.' : 'Nothing here yet. Tap + New to start a notebook.')
         : h('div', { class: list ? 'items list' : 'items grid' }, ...shown.map(tile)),

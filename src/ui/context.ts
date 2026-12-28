@@ -1,3 +1,5 @@
+import type { Id } from '../model/types';
+import type { Calendar } from '../calendar/calendar';
 import { ALL_SIZES, PHONE_PAGE, SURFACE_PAGE, type PageSize } from '../model/make';
 import { PAPERS } from '../model/tools';
 import type { IdbStore } from '../store/idb';
@@ -11,6 +13,9 @@ export interface App {
   saver: Saver<NewOp[]>;
   sync: Sync;
   backups: Backups;
+  calendar: Calendar;
+  /** A note just made, which opens ready to write on. */
+  fresh: Id | null;
   /** Set by the screen being shown, to follow syncing as it happens. */
   watch: ((status: SyncStatus) => void) | null;
   phone: boolean;

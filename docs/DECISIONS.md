@@ -156,3 +156,18 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 **More colours**, asked for by the owner
 - The nine soft colours stay first, one tap away. The rest are behind More colours, so the pen panel stays small.
 - Colours used lately are remembered on each device. Any other colour uses the device's own picker.
+
+**Calendar** (Phase 4)
+- Started on the owner's word with Phase 3's real Google checks still open.
+- The device's copy of the calendar is in a database of its own, so nothing done to it can touch notes. It is fetched whole again each week, so the 30 days back and 180 ahead keep moving.
+- Edits need a connection. They are not queued: a change sent hours later could undo one made since, or email people unexpectedly. The form keeps what was typed until Google has it.
+- Anyone invited means a question before each save. Closing the question saves nothing. New events have no guests, because inviting people is not offered.
+- All events can change words and times, but cannot move to other days or become all-day. That is done in Google Calendar.
+- There is no delete. The spec asks only for create and edit.
+- Which calendars show is chosen on the calendar screen, separately on each device.
+
+**Meeting notes**
+- The title, time, place, people and agenda are printed at the top of the page and stored with it. They do not change if the event does, so nothing can move under the ink. A long agenda stops at about half the page.
+- The page stores which event it is for, and syncs like any page. The note's ID is also written on the event in Google, on the whole series if it repeats, when Google can be reached.
+- If both devices make a note for one event while apart, both are kept and the calendar opens the older.
+- Attach note puts a PDF in the Plainpage folder in Drive, as the note is at that moment. It is not updated later, and Plainpage does not share the file with anyone.

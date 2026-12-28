@@ -1,6 +1,6 @@
 # Plainpage
 
-A paper notebook for one person. Now in Phase 3: two devices kept in step through Google Drive, with Trash and weekly backups.
+A paper notebook for one person. Now in Phase 4: Google Calendar, with a note for each meeting. Two devices are kept in step through Google Drive.
 
 - [What to do by hand](docs/PHASE-0-STEPS.md)
 - [Results](docs/RESULTS.md)

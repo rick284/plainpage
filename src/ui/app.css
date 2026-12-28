@@ -85,6 +85,43 @@ dialog .other input { width: 48px; min-height: 32px; height: 32px; padding: 2px;
 dialog button.row .detail { margin-left: auto; text-align: right; }
 dialog button.row { width: 100%; justify-content: flex-start; padding: 0 var(--u); border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; text-align: left; }
 
+.today { display: flex; align-items: center; flex: none; min-height: calc(var(--hit) + 1px); padding: 0 var(--u); border-bottom: 1px solid var(--rule); }
+.today .next { flex: 1; min-width: 0; justify-content: flex-start; padding: 0 var(--u); gap: calc(1.5 * var(--u)); text-align: left; }
+.today .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 17px/1.3 Newsreader, serif; }
+.today .detail { white-space: nowrap; }
+
+.calendar { height: 100%; display: flex; flex-direction: column; }
+.days { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.grid-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.heads { flex: none; display: flex; border-bottom: 1px solid var(--rule); max-height: 40%; overflow-y: auto; scrollbar-gutter: stable; }
+.gutter { flex: none; position: relative; width: 56px; }
+.gutter span { position: absolute; right: var(--u); transform: translateY(-50%); }
+.head { flex: 1; min-width: 0; border-left: 1px solid var(--rule); }
+.head > button:not(.event) { width: 100%; padding: 0; }
+.head .event { position: static; width: 100%; border-width: 0 0 0 4px; }
+.hours { position: relative; display: flex; height: 1152px; }
+.hour { position: absolute; left: 56px; right: 0; height: 1px; background: var(--rule); pointer-events: none; }
+.column { flex: 1; min-width: 0; position: relative; border-left: 1px solid var(--rule); }
+.event { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0; min-width: 0; min-height: 0; padding: 2px var(--u); overflow: hidden; text-align: left; line-height: 1.25; background: var(--paper); border: 1px solid var(--ink-2); border-left: 4px solid; }
+.column .event { position: absolute; }
+.event span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
+.now { position: absolute; left: 0; right: 0; height: 2px; background: var(--ink); pointer-events: none; }
+.agenda { padding: 0 calc(2 * var(--u)) calc(2 * var(--u)); }
+.agenda h2 { margin: calc(3 * var(--u)) 0 var(--u); }
+.agenda .event { width: 100%; min-height: calc(var(--hit) + var(--u)); justify-content: center; border-width: 0 0 1px 4px; border-bottom-color: var(--rule); padding-left: calc(1.5 * var(--u)); }
+.agenda .event .name { font-size: 17px; }
+
+dialog h3, .field h3 { margin: 0 0 2px; font-weight: 500; font-size: 13px; color: var(--ink-2); }
+.about { margin-bottom: calc(1.5 * var(--u)); }
+.about p { white-space: pre-wrap; overflow-wrap: anywhere; }
+a.button { display: inline-flex; align-items: center; min-height: var(--hit); padding: 0 calc(2 * var(--u)); text-decoration: none; }
+.times { display: grid; grid-template-columns: auto 1.4fr 1fr; gap: 0 var(--u); align-items: baseline; }
+.field { display: block; }
+dialog textarea, dialog select { width: 100%; min-height: var(--hit); padding: var(--u); font: 400 17px/1.4 Newsreader, serif; color: var(--ink); background: var(--paper); border: 1px solid var(--ink); margin-bottom: calc(2 * var(--u)); resize: vertical; }
+dialog input[type='checkbox'] { width: 24px; min-height: 24px; margin: 0; padding: 0; accent-color: var(--ink); }
+.mark { flex: none; width: 4px; height: 24px; }
+
 .document { position: relative; height: 100%; display: flex; background: var(--surface); }
 .document[data-edge='right'] { flex-direction: row-reverse; }
 .document[data-edge='top'] { flex-direction: column; }

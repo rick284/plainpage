@@ -1,6 +1,11 @@
 import './ui/app.css';
 import { prepareOffline, whenUpdated } from './offline';
 import { IdbStore } from './store/idb';
+import { Calendar } from './calendar/calendar';
+import { measurer } from './calendar/note';
+import { CalendarStore } from './calendar/store';
+import { Account } from './google/account';
+import { CalendarApi } from './google/calendar';
 import { Drive } from './google/drive';
 import { copyPhase0 } from './store/phase0';
 import { Saver } from './store/saver';
@@ -10,6 +15,7 @@ import { Backups } from './ui/backups';
 import { documentScreen, type DocumentScreen } from './ui/document';
 import { deviceSize, lastSize, type App } from './ui/context';
 import { h } from './ui/dom';
+import { calendarScreen } from './ui/calendar';
 import { filesScreen } from './ui/files';
 import { settingsScreen } from './ui/settings';
 import { trashScreen } from './ui/trash';
@@ -25,7 +31,9 @@ const saver = new Saver<NewOp[]>((ops) => store.commit(ops).then(() => sync.chan
   warn(state.failed ? `${waiting} ${waiting === 1 ? 'change' : 'changes'} not saved yet. Keep the app open. Trying again.` : '');
 });
 
-const drive = new Drive();
+const account = new Account();
+const drive = new Drive(account);
+const calendar = new Calendar(new CalendarApi(account), new CalendarStore(), async () => (await store.syncState()).connected);
 const sync = new Sync(store, drive, {
   status(status) {
     app.watch?.(status);
@@ -34,7 +42,7 @@ const sync = new Sync(store, drive, {
   arrived(touched) {
     if (open) open.arrived(touched);
     // Not while something is being chosen: the list would change under the finger.
-    else if (!location.hash.startsWith('#/settings') && !document.querySelector('dialog, [data-choosing]')) void show(true);
+    else if (!/^#\/(settings|calendar)/.test(location.hash) && !document.querySelector('dialog, [data-choosing]')) void show(true);
   },
   async alone(work) {
     return navigator.locks.request('plainpage-sync', { ifAvailable: true }, async (lock) => {
@@ -49,7 +57,7 @@ const backups = new Backups(store, drive, async () => {
 });
 
 const app: App = {
-  store, saver, sync, backups, watch: null, persisted: null, offlineReady: null,
+  store, saver, sync, backups, calendar, fresh: null, watch: null, persisted: null, offlineReady: null,
   phone: /Android/i.test(navigator.userAgent),
   go(route) {
     if (location.hash === `#/${route}`) void show();
@@ -67,6 +75,7 @@ async function screenFor(route: string): Promise<HTMLElement | DocumentScreen> {
   const [kind, id] = path!.split('/');
   if (kind === 'settings') return settings(new URLSearchParams(query));
   if (kind === 'trash') return trashScreen(app);
+  if (kind === 'calendar') return calendarScreen(app, id);
   if (kind === 'folder' && id) return filesScreen(app, id);
   if (kind === 'item' && id) {
     const item = (await store.items()).find((i) => i.id === id);
@@ -79,7 +88,7 @@ function settings(signIn: URLSearchParams): Promise<HTMLElement> {
   if (signIn.size > 0) {
     // Shown once, and not again if the page is reloaded.
     history.replaceState(null, '', '#/settings');
-    if (signIn.get('signedin')) void sync.connect();
+    if (signIn.get('signedin')) void sync.connect().then(() => calendar.refresh());
   }
   return settingsScreen(app, signIn);
 }
@@ -102,7 +111,7 @@ async function show(again = false): Promise<void> {
   // The old screen stays up until its ink is safe, so nothing unsaved is ever out of sight.
   await saver.idle();
   if (newer && turn === showing) { location.reload(); return; }
-  app.watch = null;
+  app.watch = calendar.watch = null;
   try {
     const screen = await screenFor(location.hash.slice(2));
     if (turn !== showing) return;
@@ -123,10 +132,14 @@ addEventListener('hashchange', () => void show());
 addEventListener('beforeunload', (e) => { if (waiting > 0) e.preventDefault(); });
 
 // Hiding the app may be the last chance to send for a while. Coming back is the time to fetch.
-document.addEventListener('visibilitychange', () => void sync.now());
-addEventListener('online', () => void sync.now());
+document.addEventListener('visibilitychange', () => { void sync.now(); lookAtCalendar(); });
+const lookAtCalendar = () => { if (document.visibilityState === 'visible') void calendar.refresh(); };
+setInterval(lookAtCalendar, 5 * 60_000);
+addEventListener('online', () => { void sync.now(); lookAtCalendar(); });
 
 void prepareOffline().then((ready) => { app.offlineReady = ready; });
 void (navigator.storage?.persist?.() ?? Promise.resolve(false)).then((ok) => { app.persisted = ok; }, () => { app.persisted = false; });
 // Test ink that cannot be read stays where it is, and is tried again next time.
-void copyPhase0(store, app.phone).catch(() => 0).then(() => show()).then(() => sync.start());
+void copyPhase0(store, app.phone).catch(() => 0).then(() => calendar.start())
+  // Printed headings need the app's own fonts. Not waited for long.
+  .then(() => Promise.race([measurer(), new Promise((resolve) => setTimeout(resolve, 1500))])).then(() => show()).then(() => { void calendar.refresh(); return sync.start(); });

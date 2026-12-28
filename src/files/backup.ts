@@ -111,7 +111,8 @@ export function restoreInto(title: string, changes: readonly Envelope[], made: D
     ops.push(...itemOps(itemIds.get(id)!, { ...fields, parent: parent(i) } as Partial<Item>));
   }
   const pageIds = new Map<Id, Id>();
-  for (const { changedAt: _, ...page } of all.pages) {
+  // The printed heading comes back, but the calendar goes on opening the original note.
+  for (const { changedAt: _, event: __, ...page } of all.pages) {
     const item = itemIds.get(page.item);
     if (!item) continue;
     const id = ulid();

@@ -12,6 +12,7 @@ import type { Touched } from '../store/idb';
 import { deviceSize, lastPaper, recall, remember, type App } from './context';
 import { askName, choose } from './dialog';
 import { button, h, icon, iconButton } from './dom';
+import { eventDetails } from './event';
 import { pagesView, type PagesView } from './pages';
 import { eraserPanel, Panel, penPanel, sheetPanel, type EraserKind } from './panels';
 import { Selection } from './selection';
@@ -55,7 +56,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   let mode: Mode = pen === 0 ? 'a' : 'b';
   let eraser: EraserKind = 'part';
   // On the phone a note opens for reading, so nothing is marked by accident. A new one opens for writing.
-  let writing = !phone || session.isNew;
+  let writing = !phone || session.isNew || app.fresh === item;
+  app.fresh = null;
   let barOpen = phone ? writing : recall('bar', true);
   let edge = recall<Edge>('edge', phone ? 'bottom' : 'left');
   let shown: Id | null = null;
@@ -366,6 +368,12 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     refresh();
   }
 
+  async function linkedEvent(): Promise<void> {
+    const { calendar, id } = session.page.event!, event = app.calendar.events.find((e) => e.id === id && e.calendar === calendar);
+    if (event) await eventDetails(app, event, true);
+    else await choose('This event is not among those held on this device. It may be too old, removed, or in a calendar that is not shown.', []);
+  }
+
   async function more(): Promise<void> {
     panel.close();
     const options: { label: string; value: () => void; node?: IconNode }[] = [
@@ -377,6 +385,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       ...(view.isWhole ? [] : [{ label: 'Full page', value: () => { view.showWhole(); moved(); } }]),
       { label: 'Make page longer', value: lengthen },
       { label: 'Recent notes', value: () => void recent() },
+      ...(session.page.event ? [{ label: 'Event', value: () => void linkedEvent() }] : []),
       { label: 'Rename', value: () => void rename() },
       { label: 'Move toolbar', value: () => void moveBar() },
       { label: 'Hide toolbar', value: () => { closeStrip(); barOpen = false; if (!phone) remember('bar', false); refresh(); } },

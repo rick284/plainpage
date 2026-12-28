@@ -1,6 +1,10 @@
 import { makeBackup, readBackup, restoreInto, type Paint, type Restored } from '../files/backup';
+import { picturePdf, type PdfPage } from '../files/pdf';
+import { GoogleError } from '../google/client';
 import type { Drive, DriveFile } from '../google/drive';
 import { thumbnail, toDrawn } from '../ink/drawn';
+import { printSize } from '../model/make';
+import type { Id } from '../model/types';
 import type { IdbStore } from '../store/idb';
 
 const WEEK = 7 * 24 * 3600 * 1000;
@@ -57,16 +61,35 @@ export class Backups {
   }
 
   async make(): Promise<Blob> {
-    const paint: Paint = async (page, strokes) => {
-      await this.quiet();
-      const canvas = thumbnail(page, strokes.map((s) => toDrawn(s)), Math.round(Math.min(WIDTH, (TALLEST * page.width) / page.height)));
-      const picture = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
-      if (!picture) throw new Error('A page could not be drawn');
-      return { jpeg: new Uint8Array(await picture.arrayBuffer()), width: canvas.width, height: canvas.height };
-    };
     await this.quiet();
-    return makeBackup(await this.store.everything(), paint);
+    return makeBackup(await this.store.everything(), async (page, strokes) => {
+      await this.quiet();
+      return this.#paint(page, strokes);
+    });
   }
+
+  /** One note as a PDF in Drive. Returns the file. */
+  async sendPdf(item: Id, title: string): Promise<{ id: string; name: string; mime: string }> {
+    const pictures: PdfPage[] = [];
+    for (const page of await this.store.pages(item)) {
+      const { jpeg, width, height } = await this.#paint(page, (await this.store.content(page.id)).strokes);
+      pictures.push({ jpeg, pixels: { width, height }, ...printSize(page) });
+    }
+    const { folders } = await this.store.syncState();
+    if (!folders) throw new GoogleError('offline');
+    const [id] = await this.drive.newIds(1), file = { id: id!, name: `${title}.pdf`, mime: 'application/pdf' };
+    await this.drive.createLarge({ ...file, kind: 'export', parent: folders.root }, new Blob([picturePdf(title, pictures) as BlobPart], { type: file.mime }));
+    return file;
+  }
+
+  removeFile(id: string): Promise<void> { return this.drive.bin(id); }
+
+  readonly #paint: Paint = async (page, strokes) => {
+    const canvas = thumbnail(page, strokes.map((s) => toDrawn(s)), Math.round(Math.min(WIDTH, (TALLEST * page.width) / page.height)));
+    const picture = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
+    if (!picture) throw new Error('A page could not be drawn');
+    return { jpeg: new Uint8Array(await picture.arrayBuffer()), width: canvas.width, height: canvas.height };
+  };
 
   async read(id: string): Promise<Uint8Array> { return this.drive.read(id); }
 

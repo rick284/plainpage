@@ -73,6 +73,7 @@ export async function connect(app: App): Promise<string | null> {
     return (PROBLEMS[code] ?? 'The server did not answer. Try again.') + missing;
   }
   await app.sync.connect();
+  void app.calendar.refresh();
   return null;
 }
 
@@ -82,9 +83,10 @@ export async function disconnectAll(app: App): Promise<string | null> {
   try {
     const { revoked } = await disconnect();
     await app.sync.disconnect();
+    await app.calendar.forget();
     return revoked ? null : 'Disconnected here, but Google did not confirm. Remove Plainpage in your Google account too.';
   } catch (error) {
-    if (error instanceof GoogleError && error.code === 'signed-out') { await app.sync.disconnect(); return null; }
+    if (error instanceof GoogleError && error.code === 'signed-out') { await app.sync.disconnect(); await app.calendar.forget(); return null; }
     return error instanceof GoogleError && error.code === 'offline' ? 'Offline. Disconnecting needs a connection.' : 'The server did not answer. Try again.';
   }
 }

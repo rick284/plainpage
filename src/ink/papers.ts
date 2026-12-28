@@ -1,14 +1,50 @@
+import type { Page } from '../model/types';
 import type { Bounds } from './brush';
 
 const RULE = '#C9C4B6';
 const TEXT = '#5E5B54';
 const MARGIN = 96;
 
+/** Spacing of printed lines, for anything that must land on them. */
+export const LINE_STEPS: Readonly<Record<string, number>> = { 'ruled-narrow': 56, 'ruled-wide': 80, grid: 54, dotted: 54, checklist: 80, meeting: 72 };
+
+export const marginOf = (width: number) => (width < 1200 ? MARGIN / 2 : MARGIN);
+export const HEADING_FONTS = {
+  title: '500 44px Newsreader, serif', detail: '400 26px Inter, sans-serif', body: '400 28px Inter, sans-serif',
+} as const;
+/** The meeting paper's own lines for a title and people, which a printed heading takes the place of. */
+const MEETING_TOP = 200;
+
+/** Everything printed on a page: its heading, if it has one, then its paper below. */
+export function drawPrint(ctx: CanvasRenderingContext2D, page: Pick<Page, 'paper' | 'width' | 'height' | 'heading'>, area: Bounds): void {
+  const { paper, width, height, heading } = page;
+  if (!heading) { drawPaper(ctx, paper, width, height, area); return; }
+  const top = heading.height, up = paper === 'meeting' ? MEETING_TOP : 0;
+  ctx.save();
+  for (const { text, y, style } of heading.lines) {
+    if (y < area.y0 - 60 || y > area.y1 + 60) continue;
+    ctx.font = HEADING_FONTS[style];
+    ctx.fillStyle = style === 'detail' ? TEXT : '#1F1E1C';
+    ctx.fillText(text, marginOf(width), y);
+  }
+  ctx.beginPath();
+  ctx.rect(0, top - 1, width, height - top + 1);
+  ctx.clip();
+  ctx.strokeStyle = RULE;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(0, top);
+  ctx.lineTo(width, top);
+  ctx.stroke();
+  ctx.translate(0, top - up);
+  drawPaper(ctx, paper, width, height - top + up, { x0: area.x0, x1: area.x1, y0: area.y0 - top + up, y1: area.y1 - top + up });
+  ctx.restore();
+}
+
 /** Draws a page's printed lines, in page units. Only what falls inside `area` is drawn. */
 export function drawPaper(ctx: CanvasRenderingContext2D, paper: string, width: number, height: number, area: Bounds): void {
   // The pocket page is narrower, so its lines sit closer to the edge.
-  const small = width < 1200;
-  const margin = small ? MARGIN / 2 : MARGIN;
+  const margin = marginOf(width);
   ctx.save();
   ctx.strokeStyle = RULE;
   ctx.fillStyle = TEXT;

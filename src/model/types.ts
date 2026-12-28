@@ -45,7 +45,13 @@ export interface Page {
   paper: string;
   layers: Layer[];
   background?: { file: string; page: number; crop?: Rect; rotate: 0 | 90 | 180 | 270 };
+  /** The meeting this page is for. `series` is shared by every date of a repeating one. */
+  event?: { calendar: string; id: string; series?: string };
+  heading?: Heading;
 }
+
+/** Words printed at the top of a page when it was made, already laid out, so nothing can later move them under the ink. */
+export interface Heading { height: number; lines: { text: string; y: number; style: 'title' | 'detail' | 'body' }[] }
 
 /** A picture or card that sits on a page, under the ink. */
 export interface Placed {

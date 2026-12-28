@@ -1,7 +1,8 @@
-import { getAccess, GoogleError } from './client';
+import { Account, WAIT_MS } from './account';
+import { GoogleError } from './client';
 
 /** What the app asks of Drive. Files are found by the marks the app puts on them, never by name or place. */
-export type Kind = 'folder' | 'changes' | 'backup' | 'readme';
+export type Kind = 'folder' | 'changes' | 'backup' | 'readme' | 'export';
 export interface DriveFile {
   id: string;
   name: string;
@@ -26,41 +27,13 @@ const FOLDER = 'application/vnd.google-apps.folder';
 const FIELDS = 'id,name,modifiedTime,createdTime,trashed,size,appProperties';
 /** Browsers let a small request finish after the app is closed. */
 const KEEPALIVE = 50_000;
-const WAIT_MS = 60_000;
 
 export class Drive {
-  #token: { text: string; until: number } | null = null;
+  constructor(private readonly account = new Account()) {}
 
-  forget(): void { this.#token = null; }
+  forget(): void { this.account.forget(); }
 
-  async #access(): Promise<string> {
-    if (this.#token && this.#token.until > Date.now()) return this.#token.text;
-    const { accessToken, expiresIn } = await getAccess();
-    this.#token = { text: accessToken, until: Date.now() + ((expiresIn ?? 3600) - 120) * 1000 };
-    return accessToken;
-  }
-
-  /** Throws a GoogleError whose code says what to do about it. */
-  async #ask(url: string, init: RequestInit = {}, wait = WAIT_MS, again = true): Promise<Response> {
-    const headers = new Headers(init.headers);
-    headers.set('authorization', `Bearer ${await this.#access()}`);
-    let reply: Response;
-    try {
-      reply = await fetch(url, { ...init, headers, signal: AbortSignal.timeout(wait) });
-    } catch {
-      throw new GoogleError('offline');
-    }
-    if (reply.ok || reply.status === 308) return reply;
-    if (reply.status === 401) {
-      this.#token = null;
-      if (again) return this.#ask(url, init, wait, false);
-    }
-    const body = (await reply.json().catch(() => null)) as { error?: { errors?: { reason?: string }[] } } | null;
-    const reason = body?.error?.errors?.[0]?.reason ?? '';
-    if (reason === 'storageQuotaExceeded') throw new GoogleError('full');
-    if (reply.status === 429 || reply.status >= 500 || /rateLimit/i.test(reason)) throw new GoogleError('busy');
-    throw new GoogleError(`drive ${reply.status}`);
-  }
+  #ask(url: string, init: RequestInit = {}, wait = WAIT_MS): Promise<Response> { return this.account.ask('drive', url, init, wait); }
 
   async newIds(count: number): Promise<string[]> {
     const reply = await this.#ask(`${API}/generateIds?count=${count}&space=drive&fields=ids`);

@@ -2,7 +2,7 @@ import { decodePoints, encodePoints } from '../model/codec';
 import { ulid } from '../model/id';
 import type { Id, InkPoint, Page, Stroke } from '../model/types';
 import { boundsOf, outlinesOf, overlaps, paintOutlines, reachOf, type Bounds, type Outline } from './brush';
-import { drawPaper } from './papers';
+import { drawPrint } from './papers';
 
 /** A stroke ready to draw. */
 export interface Drawn { stroke: Stroke; points: InkPoint[]; outlines: Outline[]; bounds: Bounds }
@@ -22,7 +22,7 @@ export function standIn(from: Drawn, points: InkPoint[], change: Partial<Stroke>
 
 export const PAPER_COLOUR = '#F6F3EA';
 
-type Sheet = Pick<Page, 'width' | 'height' | 'paper' | 'layers'>;
+type Sheet = Pick<Page, 'width' | 'height' | 'paper' | 'layers' | 'heading'>;
 
 /** Which layer a stroke draws on. Ink whose layer has gone shows on the lowest, never vanishes. */
 export function layerIndex(page: Pick<Page, 'layers'>, layer: Id): number {
@@ -41,7 +41,7 @@ export function inOrder(page: Pick<Page, 'layers'>, ink: Iterable<Drawn>, hidden
 export function paintSheet(ctx: CanvasRenderingContext2D, page: Sheet, ordered: readonly Drawn[], area: Bounds): void {
   ctx.fillStyle = PAPER_COLOUR;
   ctx.fillRect(0, 0, page.width, page.height);
-  drawPaper(ctx, page.paper, page.width, page.height, area);
+  drawPrint(ctx, page, area);
   for (const d of ordered) if (overlaps(d.bounds, area)) paintOutlines(ctx, d.outlines, d.stroke);
 }
 

@@ -185,6 +185,11 @@ export class IdbStore implements Store {
       .sort((a, b) => (a.order === b.order ? (a.id < b.id ? -1 : 1) : a.order < b.order ? -1 : 1));
   }
 
+  /** Pages made for meetings, oldest first. */
+  async meetingPages(): Promise<StoredPage[]> {
+    return (await this.#all('pages')).map(readPage).filter((page) => page?.event).map((page) => page!).sort((a, b) => (a.id < b.id ? -1 : 1));
+  }
+
   async content(page: Id): Promise<PageContent> {
     const [strokes, placed, blocks] = await Promise.all([
       this.#all('strokes', page), this.#all('placed', page), this.#all('blocks', page),

@@ -3,6 +3,7 @@ import type { Brush } from '../ink/brush';
 import type { Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
 import type { InkOptions, InkSurfaceEvents } from '../ink/InkSurface';
+import { LINE_STEPS } from '../ink/papers';
 import { View } from '../ink/View';
 import { WebInkSurface } from '../ink/WebInkSurface';
 import type { Id, Page } from '../model/types';
@@ -13,8 +14,6 @@ const ZOOM = 3;
 const FULL = 0.75;
 const STEP = 0.6;
 const PAUSE_MS = 700;
-/** Spacing of printed lines, so each new line of the strip lands on them. */
-const RULES: Record<string, number> = { 'ruled-narrow': 56, 'ruled-wide': 80, grid: 54, dotted: 54, checklist: 80, meeting: 72 };
 
 /** Writes large along the bottom of the phone and lands small on the page above. */
 export class Strip {
@@ -61,7 +60,7 @@ export class Strip {
   get #width(): number { return this.#host.clientWidth / this.#scale; }
   get #height(): number { return this.#host.clientHeight / this.#scale; }
   get #line(): number {
-    const rule = RULES[this.#page?.paper ?? ''];
+    const rule = LINE_STEPS[this.#page?.paper ?? ''];
     return rule ? Math.max(1, Math.floor(this.#height / rule)) * rule : this.#height;
   }
 
