@@ -183,6 +183,7 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - If both devices change one paragraph, both versions show, marked at the side. The next edit on that page makes them two ordinary paragraphs.
 - Newsreader Italic was added, under the same SIL Open Font Licence.
 - Letters stand just above the printed line, whatever their size. They used to float a fifth of a line higher.
+- The caret stands on the printed line too. A browser makes it as tall as the font says, tails and all, so the typing fonts are declared a second time in `fonts.css` with less depth. The letters are the same.
 - Fonts, asked for by the owner: Newsreader, Inter, Caveat for handwriting and JetBrains Mono for typewriter, all under the SIL Open Font Licence and kept with the app. Caveat is enlarged and JetBrains Mono reduced so they look the same size.
 - A finger drawn sideways along words chooses them, asked for by the owner. Up and down still scrolls. Two fingers move the page any way.
 - Highlight puts one yellow behind the words chosen. It is part of the words, not ink, so it moves with them.

@@ -146,7 +146,7 @@ dialog input[type='checkbox'] { width: 24px; min-height: 24px; margin: 0; paddin
 
 .typing {
   position: absolute; left: 0; top: 0; transform-origin: 0 0; outline: none; touch-action: none; cursor: text;
-  color: var(--ink); font: 400 32px/48px Newsreader, serif; white-space: pre-wrap; overflow-wrap: anywhere; caret-color: var(--ink); text-rendering: geometricPrecision;
+  color: var(--ink); font: 400 32px/48px 'Page Newsreader', serif; white-space: pre-wrap; overflow-wrap: anywhere; caret-color: var(--ink); text-rendering: geometricPrecision;
   counter-reset: item; user-select: text; -webkit-user-select: text;
 }
 .typing > div { position: relative; top: var(--body-drop); font-size: var(--body-size); line-height: var(--body-line); counter-reset: item; }
@@ -157,13 +157,14 @@ dialog input[type='checkbox'] { width: 24px; min-height: 24px; margin: 0; paddin
 .typing > div::before { position: absolute; left: 0; top: 0; }
 .typing > [data-style='bullet']::before { content: '•'; left: 0.4em; }
 .typing > [data-style='numbered']::before { content: counter(item) '.'; }
-.typing > [data-style='checkbox']::before { content: ''; box-sizing: border-box; left: -1.25px; width: calc(0.8em + 2.5px); height: calc(0.8em + 2.5px); top: calc(var(--body-line) / 2 - 0.47em - 1.25px); border: 2.5px solid var(--ink); }
+.typing > [data-style='checkbox']::before { content: ''; box-sizing: border-box; left: -1.25px; width: calc(0.8em + 2.5px); height: calc(0.8em + 2.5px); top: calc(var(--body-line) / 2 - 0.3625em - 1.25px); border: 2.5px solid var(--ink); }
 .typing > [data-checked]::after {
-  content: ''; position: absolute; left: 0.29em; top: calc(var(--body-line) / 2 - 0.33em); width: 0.22em; height: 0.45em;
+  content: ''; position: absolute; left: 0.29em; top: calc(var(--body-line) / 2 - 0.2225em); width: 0.22em; height: 0.45em;
   border: solid var(--ink); border-width: 0 2.5px 2.5px 0; transform: rotate(42deg);
 }
 .typing b { font-weight: 700; }
-.typing mark { color: inherit; background: #DFCE99; }
+/* The colour goes on past the font's own depth, to cover the tails of letters. */
+.typing mark { color: inherit; background: #DFCE99; padding-bottom: 0.215em; }
 /* Other fonts, and what is inside them, must not make a line any taller. */
 .typing font, .typing mark, .typing span, .typing b, .typing i { line-height: 0; }
 .font-serif { font-family: Newsreader, serif; }
@@ -193,6 +194,7 @@ dialog input[type='checkbox'] { width: 24px; min-height: 24px; margin: 0; paddin
 .rows { display: grid; }
 .layer { display: flex; }
 .layer > button:first-child { flex: 1; }
+.cover { width: auto; height: auto; max-width: 48px; max-height: 48px; border: 1px solid var(--rule); }
 .swatch { flex: none; width: 24px; height: 24px; border: 1px solid var(--rule); }
 [aria-pressed='true'] > .swatch { border: 2px solid var(--paper); }
 .scrubber { display: grid; gap: var(--u); }

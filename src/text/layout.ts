@@ -5,8 +5,8 @@ import type { BlockStyle, Id, Page, Run, RunFont } from '../model/types';
 
 const INK = '#1F1E1C';
 /** The fonts typed words can have, all kept with the app. */
-export const FACES: Readonly<Record<RunFont, string>> = { sans: 'Inter', hand: 'Caveat', mono: 'JetBrains Mono' };
-const familyOf = (font?: RunFont) => (font && FACES[font] ? `"${FACES[font]}", Newsreader, serif` : 'Newsreader, serif');
+export const FACES: Readonly<Record<RunFont, string>> = { sans: 'Page Inter', hand: 'Caveat', mono: 'JetBrains Mono' };
+const familyOf = (font?: RunFont) => (font && FACES[font] ? `"${FACES[font]}", "Page Newsreader", serif` : '"Page Newsreader", serif');
 /** The gap under the letters on ruled paper, as a share of the space between lines. */
 const ABOVE_LINE = 0.05;
 /** About 68 letters, in multiples of the size of the type. */
@@ -43,6 +43,8 @@ function measure(text: string, font: string): number {
 }
 /** Middle of the letters above where they stand, as a share of the size. Newsreader's own proportions. */
 const MIDDLE = 0.235;
+/** How far each typing font says it reaches, set in fonts.css, and where that puts letters on a line by themselves. */
+const UP = 0.735, DOWN = 0.05, BY_ITSELF = (UP - DOWN) / 2;
 
 export const fontOf = (look: Look, run: Pick<Run, 'bold' | 'italic' | 'font'>) =>
   `${run.italic ? 'italic ' : ''}${run.bold ? 700 : look.weight} ${look.size}px ${familyOf(run.font)}`;
@@ -70,7 +72,7 @@ export function lookOf(page: Sheet, style: BlockStyle): Look {
   const line = step * Math.ceil((size * 1.05) / step);
   const middle = line / 2 + MIDDLE * size;
   const base0 = Math.round(ruled ? Math.max(middle, line - step * ABOVE_LINE) : middle);
-  return { size, line, weight: style === 'title' || style === 'heading' ? 500 : 400, base: base0, drop: base0 - middle };
+  return { size, line, weight: style === 'title' || style === 'heading' ? 500 : 400, base: base0, drop: base0 - (line / 2 + BY_ITSELF * size) };
 }
 
 export function edges(page: Sheet): { left: number; width: number } {
@@ -216,9 +218,8 @@ export function drawText(ctx: CanvasRenderingContext2D, layout: TextLayout, area
       for (const p of line.pieces) {
         ctx.font = p.font;
         if (p.mark) {
-          const { width, fontBoundingBoxAscent: up, fontBoundingBoxDescent: down } = ctx.measureText(p.text);
           ctx.fillStyle = p.mark;
-          ctx.fillRect(p.x, line.y - up, width, up + down);
+          ctx.fillRect(p.x, line.y - UP * look.size, ctx.measureText(p.text).width, look.size);
         }
         ctx.fillStyle = p.color;
         ctx.fillText(p.text, p.x, line.y);
