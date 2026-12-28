@@ -59,3 +59,15 @@ export function thumbnail(page: Sheet, ink: Iterable<Drawn>, width: number): HTM
   paintSheet(ctx, page, inOrder(page, ink), { x0: 0, y0: 0, x1: page.width, y1: page.height });
   return canvas;
 }
+
+/** The top corner of an empty page, close enough to tell one paper from another. */
+export function paperSample(paper: string, page: { width: number; height: number }, width: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  const across = 420, k = width / across;
+  canvas.width = width;
+  canvas.height = Math.round((width * 4) / 3);
+  const ctx = canvas.getContext('2d', { alpha: false })!;
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  paintSheet(ctx, { ...page, paper, layers: [] }, [], { x0: 0, y0: 0, x1: across, y1: (across * 4) / 3 });
+  return canvas;
+}

@@ -1,3 +1,4 @@
+import { PAPERS } from '../model/tools';
 import type { IdbStore } from '../store/idb';
 import type { Saver } from '../store/saver';
 import type { NewOp } from '../store/store';
@@ -29,4 +30,10 @@ export function recall<T>(key: string, otherwise: T): T {
   } catch {
     return otherwise;
   }
+}
+
+/** The paper last chosen for a new notebook. Quick sheets use it too. */
+export function lastPaper(): string {
+  const paper = recall('paper', 'plain');
+  return PAPERS.some(([id]) => id === paper) ? paper : 'plain';
 }

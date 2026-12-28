@@ -6,9 +6,12 @@ import type { Id, Item, Layer, Page } from './types';
 export const SURFACE_PAGE = { width: 1620, height: 2160 };
 export const PHONE_PAGE = { width: 954, height: 1696 };
 
-export function newPage(item: Id, size: { width: number; height: number }, after: Page | null): Page {
+/** What a new note's first page is like. */
+export interface PageStyle { width: number; height: number; paper?: string }
+
+export function newPage(item: Id, { width, height, paper = 'plain' }: PageStyle, after: Page | null): Page {
   const layer: Layer = { id: ulid(), name: 'Ink', visible: true };
-  return { id: ulid(), item, order: orderBetween(after?.order ?? null, null), ...size, paper: 'plain', layers: [layer] };
+  return { id: ulid(), item, order: orderBetween(after?.order ?? null, null), width, height, paper, layers: [layer] };
 }
 
 /** An item is made one field at a time, so later changes to different fields never clash. */

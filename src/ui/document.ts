@@ -9,7 +9,7 @@ import { trashedBy } from '../model/library';
 import { itemOps, PHONE_PAGE, SURFACE_PAGE } from '../model/make';
 import type { Id } from '../model/types';
 import type { Touched } from '../store/idb';
-import { recall, remember, type App } from './context';
+import { lastPaper, recall, remember, type App } from './context';
 import { askName, choose } from './dialog';
 import { button, h, icon, iconButton } from './dom';
 import { pagesView, type PagesView } from './pages';
@@ -37,7 +37,7 @@ export interface DocumentScreen {
 
 export async function documentScreen(app: App, item: Id, title: string, parent: Id | null): Promise<DocumentScreen> {
   const { phone } = app;
-  const session = await DocumentSession.open(app.store, (ops) => app.saver.save(ops), item, phone ? PHONE_PAGE : SURFACE_PAGE);
+  const session = await DocumentSession.open(app.store, (ops) => app.saver.save(ops), item, { ...(phone ? PHONE_PAGE : SURFACE_PAGE), paper: lastPaper() });
   session.index = Math.max(0, session.indexOf(recall<Id>(`page:${item}`, '')));
 
   const canvas = h('canvas', { class: 'paper' });

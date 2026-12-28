@@ -129,3 +129,6 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - Made only while no note is open, so it never slows the pen. PDFs in it are pictures of the pages.
 - Restoring gives everything a new id, in a new folder. Things that were in Trash go in a folder inside it. Deleted pages are not restored, though they are in the backup.
 - Backups can also be saved to, and restored from, a file on the device.
+
+**Paper for new notebooks**, asked for by the owner
+- The New notebook box offers every paper and starts on the last one chosen. Quick sheets use the same one. The choice is remembered on each device separately. Changing the paper inside a note does not change it.

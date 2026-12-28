@@ -37,6 +37,31 @@ async function newNote(kind = 'Notebook') {
 }
 
 await launch();
+await check('a new notebook asks for its paper, and the choice is kept for next time and for quick sheets', async () => {
+  const paperOf = () => page.evaluate(() => new Promise((r) => { const q = indexedDB.open('plainpage'); q.onsuccess = () => { const g = q.result.transaction('pages').objectStore('pages').getAll(); g.onsuccess = () => { q.result.close(); r(g.result.sort((a, b) => (a.id < b.id ? 1 : -1))[0].fields.paper.v); }; }; }));
+  const home = async () => { await page.goto(url); await page.locator('.files').waitFor(); };
+  await home();
+  await tap('New'); await tap('Notebook');
+  assert.equal(await page.getByRole('button', { name: 'Plain', exact: true }).getAttribute('aria-pressed'), 'true');
+  await tap('Ruled, wide');
+  await shot('new-notebook');
+  await tap('Create');
+  await page.waitForSelector('.document'); await settled();
+  assert.equal(await paperOf(), 'ruled-wide');
+  await tap('New page'); await settled();
+  assert.equal(await paperOf(), 'ruled-wide');
+  await home();
+  await tap('New'); await tap('Quick sheet');
+  await page.waitForSelector('.document'); await settled();
+  assert.equal(await paperOf(), 'ruled-wide');
+  await home();
+  await tap('New'); await tap('Notebook');
+  assert.equal(await page.getByRole('button', { name: 'Ruled, wide', exact: true }).getAttribute('aria-pressed'), 'true');
+  await tap('Plain'); await tap('Create');
+  await page.waitForSelector('.document'); await settled();
+  assert.equal(await paperOf(), 'plain');
+});
+
 await check('all nine pens draw, and a pen keeps its tool, thickness and colour', async () => {
   await newNote();
   await usePen('A');

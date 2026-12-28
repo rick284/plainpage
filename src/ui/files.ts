@@ -1,10 +1,10 @@
 import { ChevronLeft, FileText, Folder, FolderPlus, LayoutGrid, List, Menu, Notebook, Plus, RefreshCw, Settings, Trash2 } from 'lucide';
 import { ulid } from '../model/id';
-import { itemOps } from '../model/make';
+import { itemOps, PHONE_PAGE, SURFACE_PAGE } from '../model/make';
 import type { StoredItem } from '../model/reduce';
 import type { Id } from '../model/types';
-import { recall, remember, type App } from './context';
-import { askName, choose } from './dialog';
+import { lastPaper, recall, remember, type App } from './context';
+import { askName, askNotebook, choose } from './dialog';
 import { button, h, iconButton } from './dom';
 import { KIND_NAMES, shape } from './shapes';
 import { needsPerson, syncLine, syncText } from './sync';
@@ -56,9 +56,14 @@ export async function filesScreen(app: App, folder: Id | null): Promise<HTMLElem
   const reload = () => app.go(here ? `folder/${here.id}` : '');
 
   async function make(kind: 'notebook' | 'quick' | 'folder'): Promise<void> {
-    const title = kind === 'quick'
-      ? `${today()}, ${now()}`
-      : await askName(kind === 'folder' ? 'New folder' : 'New notebook', kind === 'folder' ? 'Folder' : `Notebook ${today()}`, 'Create');
+    let title: string | null;
+    if (kind === 'quick') title = `${today()}, ${now()}`;
+    else if (kind === 'folder') title = await askName('New folder', 'Folder', 'Create');
+    else {
+      const made = await askNotebook(`Notebook ${today()}`, lastPaper(), app.phone ? PHONE_PAGE : SURFACE_PAGE, app.phone);
+      if (made) remember('paper', made.paper);
+      title = made?.title ?? null;
+    }
     if (title === null) return;
     const id = ulid();
     app.saver.save(itemOps(id, { kind, parent, title }));

@@ -4,7 +4,7 @@ import { eraseFrom } from '../ink/erase';
 import { moved, type Change } from '../ink/select';
 import { encodePoints } from '../model/codec';
 import { ulid } from '../model/id';
-import { newPage } from '../model/make';
+import { newPage, type PageStyle } from '../model/make';
 import { orderBetween } from '../model/order';
 import type { Id, InkPoint, InputKind, Layer, Page, Stroke } from '../model/types';
 import type { NewOp, Store } from '../store/store';
@@ -48,11 +48,11 @@ export class DocumentSession {
     private readonly save: (ops: NewOp[]) => void,
     readonly item: Id,
     public pages: Page[],
-    private readonly size: { width: number; height: number },
+    private readonly size: PageStyle,
   ) {}
 
   static async open(
-    store: Store, save: (ops: NewOp[]) => void, item: Id, size: { width: number; height: number },
+    store: Store, save: (ops: NewOp[]) => void, item: Id, size: PageStyle,
   ): Promise<DocumentSession> {
     const session = new DocumentSession(store, save, item, await store.pages(item), size);
     if (session.pages.length === 0) {
