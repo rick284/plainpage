@@ -63,6 +63,61 @@ await check('a new notebook asks for its paper, and the choice is kept for next 
   assert.equal(await paperOf(), 'plain');
 });
 
+await check('page sizes: chosen for a notebook, kept for added pages, and full page shows all of it', async () => {
+  const sizes = () => page.evaluate(() => new Promise((r) => { const q = indexedDB.open('plainpage'); q.onsuccess = () => { const g = q.result.transaction('pages').objectStore('pages').getAll(); g.onsuccess = () => { q.result.close(); r(g.result.sort((a, b) => (a.id < b.id ? 1 : -1)).map((p) => [p.fields.width.v, p.fields.height.v].join())); }; }; }));
+  const home = async () => { await page.goto(url); await page.locator('.files').waitFor(); };
+  const pressed = (name) => page.getByRole('group', { name: 'Size' }).getByRole('button', { name, exact: true }).getAttribute('aria-pressed');
+  const zoom = async () => Number.parseInt(await page.locator('.zoom').textContent(), 10);
+  await home();
+  await tap('New'); await tap('Notebook');
+  assert.equal(await pressed('Notebook'), 'true');
+  await page.getByRole('group', { name: 'Size' }).getByRole('button', { name: 'A5', exact: true }).click();
+  await page.getByText('148 × 210 mm').waitFor();
+  await shot('new-notebook-sizes');
+  await tap('Create');
+  await page.waitForSelector('.document'); await settled();
+  assert.equal((await sizes())[0], '1332,1890');
+  await more('Make page longer'); await settled();
+  assert.equal((await sizes())[0], '1332,2835');
+  await tap('New page'); await settled();
+  assert.equal((await sizes())[0], '1332,1890');
+
+  await usePen('A');
+  await more('Full page');
+  const whole = await zoom();
+  assert.ok(whole > 40 && whole < 60, String(whole));
+  assert.ok(await page.getByRole('button', { name: 'Full page', exact: true }).isHidden());
+  await shot('full-page');
+  const before = (await onDisk()).shown;
+  await draw(660, 860, 60);
+  await settled();
+  assert.equal((await onDisk()).shown, before + 1, 'the foot of the page is on screen and takes ink');
+  await penAway();
+  await tap('Previous page'); await settled();
+  assert.ok(await zoom() < whole, 'the longer page is also shown whole');
+  await tap('Next page'); await settled();
+  assert.equal(await zoom(), whole);
+  await fingers([[500, 400, 680, 400], [900, 400, 720, 400]]);
+  await fingers([[500, 400, 680, 400], [900, 400, 720, 400]]);
+  await settled();
+  assert.equal(await zoom(), 25);
+  await tap('Full page'); await settled();
+  assert.equal(await zoom(), whole);
+  await page.locator('.zoom').click();
+  assert.ok(await page.locator('.zooms').isHidden());
+
+  await home();
+  await tap('New'); await tap('Quick sheet');
+  await page.waitForSelector('.document'); await settled();
+  assert.equal((await sizes())[0], '1620,2160');
+  await home();
+  await tap('New'); await tap('Notebook');
+  assert.equal(await pressed('A5'), 'true');
+  await page.getByRole('group', { name: 'Size' }).getByRole('button', { name: 'Notebook', exact: true }).click();
+  await tap('Create');
+  await page.waitForSelector('.document');
+});
+
 await check('all nine pens draw, and a pen keeps its tool, thickness and colour', async () => {
   await newNote();
   await usePen('A');

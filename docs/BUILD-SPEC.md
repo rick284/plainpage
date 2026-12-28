@@ -242,7 +242,7 @@ Order:
 
 ### 8.4 Pages and paper
 
-- Page widths: Surface 3:4 (1620 × 2160 logical units); pocket 9:16 (954 × 1696). Chosen from the creating device and stored on the page.
+- Page sizes: Notebook 3:4 (1620 × 2160 logical units), Pocket 9:16 (954 × 1696), A3, A4, A5, A6, B5, Letter, Legal and Tabloid, at 9 units to the millimetre. A new notebook starts on the size last chosen, or at first the one that suits the device. Quick sheets use the device's own. The size is stored on the page, and added pages copy the page before.
 - Any page can grow downward. A page is never reflowed to fit another device: it fits to width, then zooms.
 - Papers: plain, ruled (narrow, wide), grid, dotted, checklist, day plan, meeting. Draw them in code.
 - A new notebook asks for its paper, shown as small pictures, and starts on the last one chosen. Quick sheets use the same one. Each device remembers its own. A page added at the end copies the paper of the last page.
@@ -257,7 +257,7 @@ Each gesture also has a visible button.
 | Swipe left or right | Next or previous page |
 | Swipe left on last page | "New page" prompt |
 | One finger up or down | Scroll a long page |
-| Pinch | Zoom, 50% to 500%; tap the zoom figure to reset |
+| Pinch | Zoom, 25% to 500%, or smaller if a long page needs it; tap the zoom figure to reset, or **Full page** to see all of it |
 | Two-finger tap | Undo |
 | Three-finger tap | Redo |
 | Two fingers down from top | Drawer: recent and favourites |

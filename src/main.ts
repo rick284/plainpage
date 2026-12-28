@@ -8,7 +8,7 @@ import type { NewOp } from './store/store';
 import { Sync } from './sync/sync';
 import { Backups } from './ui/backups';
 import { documentScreen, type DocumentScreen } from './ui/document';
-import type { App } from './ui/context';
+import { deviceSize, lastSize, type App } from './ui/context';
 import { h } from './ui/dom';
 import { filesScreen } from './ui/files';
 import { settingsScreen } from './ui/settings';
@@ -70,7 +70,7 @@ async function screenFor(route: string): Promise<HTMLElement | DocumentScreen> {
   if (kind === 'folder' && id) return filesScreen(app, id);
   if (kind === 'item' && id) {
     const item = (await store.items()).find((i) => i.id === id);
-    if (item && item.kind !== 'folder') return documentScreen(app, item.id, item.title, item.parent);
+    if (item && item.kind !== 'folder') return documentScreen(app, item.id, item.title, item.parent, item.kind === 'quick' ? deviceSize(app.phone) : lastSize(app.phone));
   }
   return filesScreen(app, null);
 }

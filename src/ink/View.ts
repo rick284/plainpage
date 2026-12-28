@@ -13,7 +13,8 @@ const KEPT_TILES = 48;
 const AROUND = '#EFEBDF';
 /** Room under the page, in screen pixels, for the button that makes it longer. */
 export const FOOT = 64;
-export const LEAST_ZOOM = 0.5;
+/** Smaller still if that is what it takes to see the whole of a long page. */
+export const LEAST_ZOOM = 0.25;
 export const MOST_ZOOM = 5;
 
 interface Kept { page: Page; scale: number; ordered: readonly Drawn[]; tiles: Map<string, HTMLCanvasElement> }
@@ -51,19 +52,23 @@ export class View {
   get fit(): number { return this.#width / (this.#page?.width ?? 1); }
   get zoom(): number { return this.place.scale / this.fit; }
   get page(): Page | null { return this.#page; }
+  /** The zoom that shows the whole page. Never more than the window's width. */
+  get whole(): number { return this.#page && this.#height > 0 ? Math.min(1, this.#height / (this.#page.height * this.fit)) : 1; }
+  get isWhole(): boolean { return Math.abs(this.zoom - this.whole) < 0.005; }
 
-  /** Shows a page from its top, fitted to the window's width. */
+  /** Shows a page from its top, fitted to the window's width, or whole if the last one was. */
   show(page: Page, ink: ReadonlyMap<Id, Drawn>): void {
-    const old = this.#page;
+    const old = this.#page, whole = old !== null && this.whole < 0.995 && this.isWhole;
     if (old && this.#ordered && this.#hidden.size === 0 && this.#tileScale === this.#fitOf(old)) {
       this.#keep({ page: old, scale: this.#tileScale, ordered: this.#ordered, tiles: this.#tiles });
     }
     this.#page = page;
     this.#ink = ink;
     this.#hidden = new Set();
-    this.place = { scale: this.fit, x: 0, y: 0 };
+    this.place = { scale: this.fit * (whole ? this.whole : 1), x: 0, y: 0 };
     this.#tiles = new Map();
-    this.redraw(this.#keptFor(page, ink));
+    if (whole) this.#clamp();
+    this.redraw(this.zoom === 1 ? this.#keptFor(page, ink) : null);
   }
 
   /** Takes new settings for the page being shown, such as its paper or layers. */
@@ -75,14 +80,14 @@ export class View {
 
   resize(width: number, height: number): void {
     if (width === this.#width && height === this.#height && devicePixelRatio === this.#dpr) return;
-    const zoom = this.#width > 0 ? this.zoom : 1;
+    const zoom = this.#width > 0 ? this.zoom : 1, whole = this.#width > 0 && this.whole < 0.995 && this.isWhole;
     const top = -this.place.y / this.place.scale, left = -this.place.x / this.place.scale;
     this.#width = width;
     this.#height = height;
     this.#dpr = devicePixelRatio;
     this.canvas.width = Math.round(width * this.#dpr);
     this.canvas.height = Math.round(height * this.#dpr);
-    const scale = this.fit * zoom;
+    const scale = this.fit * (whole ? this.whole : zoom);
     this.place = { scale, x: -left * scale, y: -top * scale };
     this.#clamp();
     this.redraw();
@@ -106,7 +111,7 @@ export class View {
   /** Zooms about a point in the window. Call `settle` when the fingers lift to sharpen the ink. */
   zoomBy(factor: number, cx: number, cy: number): void {
     const { scale, x, y } = this.place;
-    const next = Math.min(MOST_ZOOM, Math.max(LEAST_ZOOM, (scale * factor) / this.fit)) * this.fit;
+    const next = Math.min(MOST_ZOOM, Math.max(Math.min(LEAST_ZOOM, this.whole), (scale * factor) / this.fit)) * this.fit;
     this.#overview ??= this.#page && thumbnail(this.#page, this.#ink.values(), 600);
     this.place = { scale: next, x: cx - ((cx - x) * next) / scale, y: cy - ((cy - y) * next) / scale };
     this.#clamp();
@@ -119,6 +124,11 @@ export class View {
 
   resetZoom(): void {
     this.zoomBy(1 / this.zoom, this.#width / 2, 0);
+    this.redraw();
+  }
+
+  showWhole(): void {
+    this.zoomBy(this.whole / this.zoom, this.#width / 2, 0);
     this.redraw();
   }
 

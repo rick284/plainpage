@@ -4,7 +4,7 @@ import { eraseFrom } from '../ink/erase';
 import { moved, type Change } from '../ink/select';
 import { encodePoints } from '../model/codec';
 import { ulid } from '../model/id';
-import { newPage, type PageStyle } from '../model/make';
+import { newPage, sizeOf, type PageStyle } from '../model/make';
 import { orderBetween } from '../model/order';
 import type { Id, InkPoint, InputKind, Layer, Page, Stroke } from '../model/types';
 import type { NewOp, Store } from '../store/store';
@@ -204,10 +204,11 @@ export class DocumentSession {
     };
   }
 
-  /** Adds a page at the end, in the same size and paper as the one before it. */
+  /** Adds a page at the end, in the same size and paper as the one before it. A lengthened page is not copied at its new length. */
   addPage(): void {
     const last = this.pages.at(-1)!;
-    const page = { ...newPage(this.item, this.size, last), paper: last.paper };
+    const { width, height, paper } = last;
+    const page = newPage(this.item, { width, height: sizeOf(last)?.height ?? height, paper }, last);
     this.#ink.set(page.id, new Map());
     this.#do([], { after: [...this.pages, page], show: page.id, forward: [{ t: 'page.put', p: page }], back: [{ t: 'page.remove', id: page.id }] });
   }

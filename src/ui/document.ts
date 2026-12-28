@@ -6,10 +6,10 @@ import { circled } from '../ink/select';
 import { IDLE, View } from '../ink/View';
 import { WebInkSurface } from '../ink/WebInkSurface';
 import { trashedBy } from '../model/library';
-import { itemOps, PHONE_PAGE, SURFACE_PAGE } from '../model/make';
+import { itemOps, sizeOf, type PageSize } from '../model/make';
 import type { Id } from '../model/types';
 import type { Touched } from '../store/idb';
-import { lastPaper, recall, remember, type App } from './context';
+import { deviceSize, lastPaper, recall, remember, type App } from './context';
 import { askName, choose } from './dialog';
 import { button, h, icon, iconButton } from './dom';
 import { pagesView, type PagesView } from './pages';
@@ -35,9 +35,9 @@ export interface DocumentScreen {
   stop(): void;
 }
 
-export async function documentScreen(app: App, item: Id, title: string, parent: Id | null): Promise<DocumentScreen> {
+export async function documentScreen(app: App, item: Id, title: string, parent: Id | null, size: PageSize): Promise<DocumentScreen> {
   const { phone } = app;
-  const session = await DocumentSession.open(app.store, (ops) => app.saver.save(ops), item, { ...(phone ? PHONE_PAGE : SURFACE_PAGE), paper: lastPaper() });
+  const session = await DocumentSession.open(app.store, (ops) => app.saver.save(ops), item, { ...size, paper: lastPaper() });
   session.index = Math.max(0, session.indexOf(recall<Id>(`page:${item}`, '')));
 
   const canvas = h('canvas', { class: 'paper' });
@@ -143,10 +143,12 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   // What is on screen
 
   const zoomed = h('button', { type: 'button', class: 'zoom', title: 'Back to 100%', onclick: () => { view.resetZoom(); moved(); } });
+  const whole = button('Full page', () => { view.showWhole(); moved(); });
+  const zooms = h('div', { class: 'zooms' }, whole, zoomed);
   const longer = button('Make page longer', act(() => lengthen()), ArrowDownToLine);
   longer.classList.add('longer');
   const note = h('div', { class: 'note', role: 'status', hidden: true });
-  stage.append(longer, zoomed, note);
+  stage.append(longer, zooms, note);
 
   let noteTimer = 0;
   function say(text: string): void {
@@ -165,7 +167,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     const foot = place.y + page.height * place.scale;
     longer.hidden = !writing || page.height >= LONGEST_PAGE || foot > stage.clientHeight - 20;
     longer.style.top = `${foot + 8}px`;
-    zoomed.hidden = Math.abs(view.zoom - 1) < 0.01;
+    zooms.hidden = Math.abs(view.zoom - 1) < 0.01;
+    whole.hidden = view.isWhole;
     zoomed.textContent = `${Math.round(view.zoom * 100)}%`;
     zoomed.setAttribute('aria-label', `Zoom ${zoomed.textContent}, reset`);
   }
@@ -276,7 +279,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
 
   function lengthen(): void {
     const { page } = session;
-    session.setPage('height', Math.min(LONGEST_PAGE, page.height + Math.round((phone ? PHONE_PAGE : SURFACE_PAGE).height / 2)));
+    session.setPage('height', Math.min(LONGEST_PAGE, page.height + Math.round((sizeOf(page) ?? deviceSize(phone)).height / 2)));
   }
 
   async function offerPage(): Promise<void> {
@@ -371,6 +374,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       { label: 'New page', value: () => session.addPage() },
       { label: 'Go to page', value: scrub },
       ...(phone ? [{ label: strip ? 'Close writing strip' : 'Writing strip', value: strip ? closeStrip : openStrip }] : []),
+      ...(view.isWhole ? [] : [{ label: 'Full page', value: () => { view.showWhole(); moved(); } }]),
       { label: 'Make page longer', value: lengthen },
       { label: 'Recent notes', value: () => void recent() },
       { label: 'Rename', value: () => void rename() },

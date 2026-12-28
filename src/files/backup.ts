@@ -6,6 +6,7 @@ import type { StoredItem } from '../model/reduce';
 import type { Envelope, Id, Item, Page, Stroke } from '../model/types';
 import type { NewOp } from '../store/store';
 import { decodeChanges, encodeChanges } from '../sync/format';
+import { printSize } from '../model/make';
 import { picturePdf, type PdfPage } from './pdf';
 import { unzip, ZipWriter } from './zip';
 
@@ -52,8 +53,7 @@ export async function makeBackup(everything: readonly Envelope[], paint: Paint, 
     const pictures: PdfPage[] = [];
     for (const page of pages) {
       const { jpeg, width, height } = await paint(page, ink.get(page.id) ?? []);
-      // As wide as A4, whatever the page's shape.
-      pictures.push({ jpeg, pixels: { width, height }, width: 595, height: (595 * page.height) / page.width });
+      pictures.push({ jpeg, pixels: { width, height }, ...printSize(page) });
     }
     const path = ['pdf', ...pathTo(item.id, items).map((i) => safe(i.title))].join('/');
     let file = `${path}.pdf`;

@@ -1,3 +1,4 @@
+import { PAGE_SIZES, type PageSize } from '../model/make';
 import { paperSample } from '../ink/drawn';
 import { PAPERS } from '../model/tools';
 import { button, h, swatch } from './dom';
@@ -40,19 +41,32 @@ export function choose<T>(title: string, options: { label: string; value: T; nod
   ]);
 }
 
-/** A name and a paper. On the phone the name is not chosen first, or the keyboard would cover the papers. */
-export async function askNotebook(name: string, paper: string, page: { width: number; height: number }, phone: boolean): Promise<{ title: string; paper: string } | null> {
+export interface NotebookChoice { title: string; paper: string; size: PageSize }
+
+/** A name, a paper and a size. On the phone the name is not chosen first, or the keyboard would cover the rest. */
+export async function askNotebook(name: string, paper: string, size: PageSize, phone: boolean): Promise<NotebookChoice | null> {
   const input = h('input', { type: 'text', value: name, 'aria-label': 'Name', autocomplete: 'off', maxlength: '200' });
-  const papers = PAPERS.map(([id, label]) => h('button', {
-    type: 'button', 'aria-pressed': String(id === paper),
-    onclick: () => {
-      paper = id;
-      papers.forEach((b, i) => b.setAttribute('aria-pressed', String(PAPERS[i]![0] === id)));
-    },
-  }, paperSample(id, page, Math.round(64 * devicePixelRatio)), label));
-  const answer = show<{ title: string; paper: string }>('New notebook', [input, h('div', { class: 'papers', role: 'group', 'aria-label': 'Paper' }, ...papers)], (close) => {
+  const mark = (buttons: HTMLElement[], chosen: number) => buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === chosen)));
+  const papers = PAPERS.map(([id, label], i) => h('button', {
+    type: 'button', onclick: () => { paper = id; mark(papers, i); },
+  }, paperSample(id, size, Math.round(64 * devicePixelRatio)), label));
+  const measure = h('span', { class: 'detail', role: 'status' });
+  const setSize = (i: number) => {
+    size = PAGE_SIZES[i]!;
+    mark(sizes, i);
+    measure.textContent = `${size.mm[0]} × ${size.mm[1]} mm`;
+  };
+  const sizes = PAGE_SIZES.map((s, i) => h('button', { type: 'button', onclick: () => setSize(i) }, s.name));
+  mark(papers, PAPERS.findIndex(([id]) => id === paper));
+  setSize(PAGE_SIZES.indexOf(size));
+  const answer = show<NotebookChoice>('New notebook', [
+    input,
+    h('div', { class: 'papers', role: 'group', 'aria-label': 'Paper' }, ...papers),
+    h('div', { class: 'size-name' }, h('h2', {}, 'Size'), measure),
+    h('div', { class: 'sizes', role: 'group', 'aria-label': 'Size' }, ...sizes),
+  ], (close) => {
     const submit = h('button', { type: 'submit', class: 'main' }, 'Create');
-    submit.addEventListener('click', () => close({ title: input.value.trim() || name, paper }));
+    submit.addEventListener('click', () => close({ title: input.value.trim() || name, paper, size }));
     return [button('Cancel', () => close(null)), submit];
   });
   if (phone) papers.find((b) => b.getAttribute('aria-pressed') === 'true')?.focus();

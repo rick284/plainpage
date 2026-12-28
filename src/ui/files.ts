@@ -1,10 +1,10 @@
 import { PAPERS } from '../model/tools';
 import { ChevronLeft, FileText, Folder, FolderPlus, LayoutGrid, List, Menu, Notebook, Plus, RefreshCw, Settings, Trash2 } from 'lucide';
 import { ulid } from '../model/id';
-import { itemOps, PHONE_PAGE, SURFACE_PAGE } from '../model/make';
+import { itemOps } from '../model/make';
 import type { StoredItem } from '../model/reduce';
 import type { Id } from '../model/types';
-import { lastPaper, recall, remember, type App } from './context';
+import { lastPaper, lastSize, recall, remember, type App } from './context';
 import { askName, askNotebook, choose } from './dialog';
 import { button, h, iconButton } from './dom';
 import { KIND_NAMES, shape } from './shapes';
@@ -61,8 +61,8 @@ export async function filesScreen(app: App, folder: Id | null): Promise<HTMLElem
     if (kind === 'quick') title = `${today()}, ${now()}`;
     else if (kind === 'folder') title = await askName('New folder', 'Folder', 'Create');
     else {
-      const made = await askNotebook(`Notebook ${today()}`, lastPaper(), app.phone ? PHONE_PAGE : SURFACE_PAGE, app.phone);
-      if (made) remember('paper', made.paper);
+      const made = await askNotebook(`Notebook ${today()}`, lastPaper(), lastSize(app.phone), app.phone);
+      if (made) { remember('paper', made.paper); remember('size', made.size.id); }
       title = made?.title ?? null;
     }
     if (title === null) return;
