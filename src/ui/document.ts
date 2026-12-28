@@ -98,6 +98,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     dropped() { busy = false; void takeIn(); },
     erase(x, y, first, reach) { session.erase(x, y, first, eraser === 'line' ? 'line' : 'part', reach); },
     eraseEnd() { busy = false; session.eraseEnd(); refresh(); void takeIn(); },
+    eraseDropped() { busy = false; session.eraseDrop(); void takeIn(); },
     lasso(loop) {
       busy = false;
       const caught = loop.length > 2 ? circled(session.visible(), loop) : [];

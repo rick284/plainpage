@@ -1,10 +1,11 @@
 // Pens, papers, layers, lasso, pages, zoom and the phone's modes. Simulated input only: it cannot pass a hardware gate.
 // Run after `npm run build`. Needs Playwright available to Node.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { encodePoints } from '../../src/model/codec.ts';
 import { ulid } from '../../src/model/id.ts';
 import {
-  check, context, count, dark, draw, fingers, finish, launch, onDisk, page, pen, PHONE, settled, shot, tap, tapPen, penAway, touch, url, usePen,
+  check, context, count, dark, draw, fingers, finish, launch, onDisk, page, pen, PHONE, settled, shot, tap, tapPen, penAway, published, touch, url, usePen,
 } from './harness.mjs';
 
 /** How many pixels of the page differ from plain paper, inside a box on screen. */
@@ -470,6 +471,87 @@ await check('phone: the eraser is as wide as a fingertip at any zoom, and a ring
   await settled();
   assert.ok(!(await ring()));
   assert.equal((await onDisk()).shown, none + 2, 'one line cut in two');
+  await context.close();
+});
+
+await check('phone: a pinch zooms the page, however slowly the second finger lands, and never marks or rubs out', async () => {
+  await launch(PHONE);
+  await page.goto(url);
+  await tap('New'); await tap('Quick sheet');
+  await page.waitForSelector('.document');
+  await usePen('A');
+  await fingers([[80, 420, 340, 420]]);
+  await settled();
+  const before = await onDisk(), looks = await dark();
+  const pinch = async (y, gap, move) => {
+    await touch('touchStart', [180, y, 0]);
+    if (move) await touch('touchMove', [180 - move, y, 0]);
+    await page.waitForTimeout(gap);
+    await touch('touchStart', [180 - move, y, 0], [240, y, 1]);
+    for (let k = 1; k <= 8; k++) await touch('touchMove', [180 - move - k * 8, y, 0], [240 + k * 8, y, 1]);
+    await touch('touchEnd');
+    await settled();
+    assert.equal(await page.evaluate(() => visualViewport.scale), 1, 'the app itself never zooms');
+  };
+  for (const tool of ['pen', 'eraser']) {
+    if (tool === 'eraser') await tap('Eraser');
+    for (const [gap, move] of [[0, 0], [50, 3], [150, 0], [200, 6]]) {
+      await pinch(420, gap, move);
+      const zoom = Number.parseInt(await page.locator('.zoom').textContent(), 10);
+      assert.ok(zoom > 200, `${tool}, ${gap} ms: ${zoom}`);
+      if (tool === 'pen' && gap === 150) await shot('phone-zoomed');
+      await page.locator('.zoom').click();
+      await settled();
+      assert.deepEqual(await onDisk(), before, `${tool}, ${gap} ms`);
+      assert.equal(await dark(), looks);
+    }
+  }
+  await pinch(785, 0, 0);
+  await pinch(896, 0, 0);
+  // A finger that has clearly begun writing is not cut short by a stray touch.
+  await usePen('A');
+  await touch('touchStart', [100, 520, 0]);
+  await touch('touchMove', [160, 520, 0]);
+  await page.waitForTimeout(150);
+  await touch('touchStart', [160, 520, 0], [300, 640, 1]);
+  await touch('touchMove', [260, 520, 0], [300, 640, 1]);
+  await touch('touchEnd');
+  await settled();
+  assert.equal((await onDisk()).shown, before.shown + 1);
+  await context.close();
+});
+
+await check('a new version starts by itself, but never while a note is open', async () => {
+  await launch(PHONE);
+  await page.goto(url);
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  const publish = (name) => {
+    published.set('/', readFileSync('dist/index.html', 'utf8').replace('<head>', `<head><meta name="edition" content="${name}">`));
+    published.set('/index.html', published.get('/'));
+    published.set('/sw.js', readFileSync('dist/sw.js', 'utf8').replace(/VERSION = "[^"]*"/, `VERSION = "${name}"`));
+  };
+  const back = () => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  const edition = (name) => page.locator(`meta[name=edition][content=${name}]`).waitFor({ state: 'attached' });
+  publish('second');
+  await back();
+  await edition('second');
+  await page.locator('.files').waitFor();
+  await tap('New'); await tap('Quick sheet');
+  await page.waitForSelector('.document');
+  const before = (await onDisk()).shown;
+  publish('third');
+  await back();
+  await page.waitForFunction(async () => (await caches.keys()).join() === 'shell-third');
+  await usePen('A');
+  await fingers([[80, 300, 340, 300]]);
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('meta[content=second]').count(), 1);
+  assert.equal((await onDisk()).shown, before + 1);
+  await page.getByRole('button', { name: /^Close / }).click();
+  await edition('third');
+  await page.locator('.files').waitFor();
+  assert.equal((await onDisk()).shown, before + 1);
+  published.clear();
   await context.close();
 });
 finish('tool');

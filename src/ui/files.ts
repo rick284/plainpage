@@ -1,3 +1,4 @@
+import { PAPERS } from '../model/tools';
 import { ChevronLeft, FileText, Folder, FolderPlus, LayoutGrid, List, Menu, Notebook, Plus, RefreshCw, Settings, Trash2 } from 'lucide';
 import { ulid } from '../model/id';
 import { itemOps, PHONE_PAGE, SURFACE_PAGE } from '../model/make';
@@ -72,8 +73,8 @@ export async function filesScreen(app: App, folder: Id | null): Promise<HTMLElem
 
   async function add(): Promise<void> {
     const kind = await choose<'notebook' | 'quick' | 'folder'>('New', [
-      { label: 'Notebook', value: 'notebook', node: Notebook },
-      { label: 'Quick sheet', value: 'quick', node: FileText },
+      { label: 'Notebook', value: 'notebook', node: Notebook, note: 'Lined, plain, grid and more' },
+      { label: 'Quick sheet', value: 'quick', node: FileText, note: PAPERS.find(([id]) => id === lastPaper())![1] },
       { label: 'Folder', value: 'folder', node: FolderPlus },
     ]);
     if (kind) await make(kind);

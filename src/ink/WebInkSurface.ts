@@ -5,7 +5,11 @@ import type { InkOptions, InkSurface, InkSurfaceEvents, Placing } from './InkSur
 import { recognise } from './shapes';
 
 const PEN_GUARD_MS = 300;
+/** Fingers landing this close together are always a pinch. */
 const SECOND_FINGER_MS = 100;
+/** Later than that it is still a pinch if the first finger has hardly moved. */
+const SLOW_PINCH_MS = 400;
+const SLOW_PINCH_MOVE = 12;
 const BARREL_BUTTON = 2;
 const ERASER_BUTTON = 32;
 /**
@@ -27,7 +31,6 @@ interface Live {
   snapped: boolean;
   /** Where the pointer came to rest, on screen. */
   rest: { x: number; y: number };
-  start: { x: number; y: number };
 }
 
 export class WebInkSurface implements InkSurface {
@@ -39,6 +42,8 @@ export class WebInkSurface implements InkSurface {
   #dpr = 1;
   #live: Live | null = null;
   #erasing: number | null = null;
+  /** The finger making the mark, until it is clear that it is not the start of a pinch. */
+  #finger: { pointer: number; x: number; y: number; at: number; far: boolean } | null = null;
   #dirty: Bounds | null = null;
   #clearTimer = 0;
   #holdTimer = 0;
@@ -146,6 +151,7 @@ export class WebInkSurface implements InkSurface {
 
   /** Starts whatever this pointer does: draw, rub out or circle. */
   #mark(e: PointerEvent, input: InputKind): void {
+    this.#finger = input === 'touch' ? { pointer: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp, far: false } : null;
     if (this.#options.mode === 'erase' || (input === 'pen' && (e.buttons & ERASER_BUTTON) !== 0)) {
       this.#erasing = e.pointerId;
       this.events.started();
@@ -159,7 +165,7 @@ export class WebInkSurface implements InkSurface {
     const at = { x: e.clientX, y: e.clientY };
     this.#live = {
       pointer: e.pointerId, input, kind: lasso ? 'lasso' : 'draw', startedAt: e.timeStamp,
-      points: [this.#toPoint(e, e.timeStamp)], snapped: false, rest: at, start: at,
+      points: [this.#toPoint(e, e.timeStamp)], snapped: false, rest: at,
     };
     this.events.started();
     this.#draw();
@@ -174,12 +180,17 @@ export class WebInkSurface implements InkSurface {
       this.#mark(e, 'touch');
       return;
     }
-    const live = this.#live;
-    if (live?.input === 'touch' && e.timeStamp - live.startedAt <= SECOND_FINGER_MS) {
+    const first = busy ? this.#finger : null, wait = first ? e.timeStamp - first.at : Infinity;
+    if (first && (wait <= SECOND_FINGER_MS || (wait <= SLOW_PINCH_MS && !first.far))) {
       // Two fingers together move the page. The first one's mark was never meant.
       this.#discard();
+      if (this.#erasing !== null) {
+        this.#erasing = null;
+        this.#clear();
+        this.events.eraseDropped();
+      }
       const box = this.host.getBoundingClientRect();
-      this.gestures.down(live.pointer, live.start.x - box.left, live.start.y - box.top, live.startedAt);
+      this.gestures.down(first.pointer, first.x - box.left, first.y - box.top, first.at);
     } else if (busy) {
       // A late second finger is a stray touch: finish the line rather than lose it.
       return;
@@ -201,6 +212,8 @@ export class WebInkSurface implements InkSurface {
       }
       return;
     }
+    const finger = this.#finger;
+    if (finger && Math.hypot(e.clientX - finger.x, e.clientY - finger.y) > SLOW_PINCH_MOVE) finger.far = true;
     const coalesced = e.getCoalescedEvents?.() ?? [];
     const samples = coalesced.length > 0 ? coalesced : [e];
     if (!live || this.#erasing === e.pointerId) {

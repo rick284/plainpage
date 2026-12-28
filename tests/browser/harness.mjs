@@ -11,11 +11,13 @@ export const { chromium } = createRequire(import.meta.url)('playwright');
 export const shots = process.env.SHOTS;
 const csp = /Content-Security-Policy = "(.*)"/.exec(readFileSync('netlify.toml', 'utf8'))[1];
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain' };
+/** Files to serve in place of the built ones, as if a newer version had been published. */
+export const published = new Map();
 export const server = createServer((req, res) => {
   const name = new URL(req.url, 'http://x').pathname;
   const path = join('dist', name === '/' ? 'index.html' : name);
   if (!existsSync(path)) return res.writeHead(404).end();
-  res.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/json', 'content-security-policy': csp }).end(readFileSync(path));
+  res.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/json', 'content-security-policy': csp }).end(published.get(name) ?? readFileSync(path));
 });
 await new Promise((r) => server.listen(0, r));
 export const url = `http://localhost:${server.address().port}`;

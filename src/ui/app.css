@@ -7,6 +7,8 @@ body {
   background: var(--paper); color: var(--ink); font: 15px/1.4 Inter, sans-serif;
   overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color: transparent;
 }
+/* Only a note's page zooms, by its own means. Otherwise a pinch that starts on a button enlarges the whole app. */
+html { touch-action: pan-x pan-y; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 h1, h2, p, ul { margin: 0; font-weight: inherit; font-size: inherit; }
@@ -17,7 +19,7 @@ a { color: inherit; }
 button {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--u);
   min-height: var(--hit); min-width: var(--hit); padding: 0 calc(2 * var(--u));
-  font: inherit; color: var(--ink); background: none; border: 0; cursor: pointer; touch-action: manipulation;
+  font: inherit; color: var(--ink); background: none; border: 0; cursor: pointer; touch-action: pan-x pan-y;
 }
 button.icon { padding: 0; }
 button.main, button[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
@@ -68,6 +70,7 @@ dialog .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; }
 .papers { display: grid; grid-template-columns: repeat(4, 1fr); margin-bottom: calc(2 * var(--u)); }
 .papers button { flex-direction: column; justify-content: flex-start; gap: 4px; min-width: 0; padding: var(--u) 0; font-size: 13px; line-height: 1.2; }
 .papers canvas { width: 64px; border: 1px solid var(--ink-2); }
+dialog button.row .detail { margin-left: auto; text-align: right; }
 dialog button.row { width: 100%; justify-content: flex-start; padding: 0 var(--u); border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; text-align: left; }
 
 .document { position: relative; height: 100%; display: flex; background: var(--surface); }

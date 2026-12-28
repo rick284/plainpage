@@ -14,7 +14,7 @@ Newest last. Only choices that add to or differ from BUILD-SPEC.md.
 - The tip is always drawn at the last reported point, so outline smoothing cannot add delay.
 - Saves use IndexedDB's `strict` durability, which waits for the disk. Chrome's default only waits for the operating system.
 - Point encoding has a flags byte and a point count after the version byte, so bad lengths can be detected.
-- A second finger landing more than 100 ms after the first is ignored, and the line under way is kept.
+- A second finger landing more than 100 ms after the first is ignored, and the line under way is kept. (Changed later: see Pinching.)
 - The test page erases whole strokes. Erasing part of a stroke is Phase 1.
 - The barrel button draws as normal on the test page and only shows in the readings. Lasso is Phase 2.
 - The 2,000 sample strokes are never saved.
@@ -138,3 +138,11 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 **Eraser size**, after the owner found it erased too little on the phone
 - It was 10 page units, under 4 pixels each side of a finger on a phone, because the page is shrunk to fit. It is now set on screen: 14 pixels each side for a finger, 10 for a pen, at any zoom. Zoom in, or use the writing strip, for finer work.
 - A ring shows what it covers while it is down.
+
+**Pinching**, after the owner asked about zoom on the phone
+- Real fingers rarely land within the spec's 100 ms. Up to 400 ms still counts as a pinch if the first finger has moved less than 12 pixels. After that the second is a stray touch and the line is kept, as before.
+- Ink the first finger rubbed out at the start of a pinch is put back. Nothing had been saved.
+- The browser's own zoom is off everywhere. A pinch starting on a button used to enlarge the whole app.
+
+**Updating**, after the owner's phone kept running an old version
+- The app looks for a new version each time it comes back on screen, and restarts into it from the list of files. It never does so while a note is open.

@@ -319,6 +319,14 @@ export class DocumentSession {
     if (remove.length > 0) this.#swap(this.page.id, remove, add);
   }
 
+  /** Nothing was saved yet, so this only puts the ink back on screen. */
+  eraseDrop(): void {
+    const erasing = this.#erasing;
+    this.#erasing = null;
+    if (!erasing || erasing.left.size === 0) return;
+    this.#swap(this.page.id, [...erasing.left.values()].flat(), [...erasing.left.keys()].map((id) => erasing.origin.get(id)!));
+  }
+
   eraseEnd(): void {
     const erasing = this.#erasing;
     this.#erasing = null;

@@ -21,6 +21,8 @@ export interface InkSurfaceEvents {
   erase(x: number, y: number, first: boolean, reach: number): void;
   /** The eraser lifted. Everything since `first` is one step. */
   eraseEnd(): void;
+  /** It was the first finger of a pinch. Put back everything since `first`. */
+  eraseDropped(): void;
   /** A loop was drawn, in page units. */
   lasso(loop: { x: number; y: number }[]): void;
 }

@@ -1,5 +1,5 @@
 import './ui/app.css';
-import { prepareOffline } from './offline';
+import { prepareOffline, whenUpdated } from './offline';
 import { IdbStore } from './store/idb';
 import { Drive } from './google/drive';
 import { copyPhase0 } from './store/phase0';
@@ -84,6 +84,16 @@ function settings(signIn: URLSearchParams): Promise<HTMLElement> {
   return settingsScreen(app, signIn);
 }
 
+/** A newer version is waiting. It starts between screens, never while a note is open or something is being chosen. */
+let newer = false;
+async function restart(): Promise<void> {
+  const free = () => !open && !location.hash.startsWith('#/settings') && !document.querySelector('dialog, [data-choosing]');
+  if (!free()) return;
+  await saver.idle();
+  if (free()) location.reload();
+}
+whenUpdated(() => { newer = true; void restart(); });
+
 let showing = 0;
 let open: DocumentScreen | null = null;
 async function show(again = false): Promise<void> {
@@ -91,6 +101,7 @@ async function show(again = false): Promise<void> {
   const scrolled = again ? root.querySelector('.items')?.scrollTop : undefined;
   // The old screen stays up until its ink is safe, so nothing unsaved is ever out of sight.
   await saver.idle();
+  if (newer && turn === showing) { location.reload(); return; }
   app.watch = null;
   try {
     const screen = await screenFor(location.hash.slice(2));

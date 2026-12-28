@@ -27,12 +27,13 @@ export async function askName(title: string, start: string, action: string): Pro
   return answer;
 }
 
-export function choose<T>(title: string, options: { label: string; value: T; node?: Parameters<typeof button>[2]; swatch?: string }[]): Promise<T | null> {
+export function choose<T>(title: string, options: { label: string; value: T; node?: Parameters<typeof button>[2]; swatch?: string; note?: string }[]): Promise<T | null> {
   return show<T>(title, [], (close) => [
     ...options.map((o) => {
       const b = button(o.label, () => close(o.value), o.node);
       b.classList.add('row');
       if (o.swatch) b.prepend(swatch(o.swatch));
+      if (o.note) b.append(h('span', { class: 'detail', 'aria-hidden': 'true' }, o.note));
       return b;
     }),
     button('Cancel', () => close(null)),
