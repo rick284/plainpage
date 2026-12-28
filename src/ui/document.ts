@@ -81,6 +81,15 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   // While a pen or eraser is down, nothing may change page: the mark would land on the wrong one.
   let busy = false;
   let selection: Selection | null = null;
+  /** Select more is on: every tap and box adds to what is chosen, or takes away from it. */
+  let gathering = false;
+  /** Shift or Ctrl is down, which does the same for as long as it is held. */
+  let keyHeld = false;
+  /** One choice is being replaced by another, not given up. */
+  let swapping = false;
+  /** Adding goes by single lines, or by words, as the choice itself was made. */
+  let byWord = true;
+  const adding = () => selection !== null && (gathering || keyHeld);
   let editor: Editor | null = null;
   let strip: Strip | null = null;
   let pages: PagesView | null = null;
@@ -119,19 +128,22 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       refresh();
       void takeIn();
     },
-    dropped() { busy = false; void takeIn(); },
+    dropped() { busy = false; if (kept.length > 0) { select(kept); kept = []; } void takeIn(); },
     erase(x, y, first, reach) { session.erase(x, y, first, eraser === 'line' ? 'line' : 'part', reach); },
     eraseEnd() { busy = false; session.eraseEnd(); refresh(); void takeIn(); },
     eraseDropped() { busy = false; session.eraseDrop(); void takeIn(); },
     boxing(add) {
-      kept = add ? [...(selection?.items ?? [])] : [];
+      kept = add || gathering ? [...(selection?.items ?? [])] : [];
       busy = true;
       closeMenu();
+      swapping = true;
       selection?.close();
+      swapping = false;
     },
     boxed(corners) {
       busy = false;
       const caught = new Set([...kept, ...circled(session.visible(), corners)]);
+      kept = [];
       if (caught.size > 0) select([...caught]); else void takeIn();
     },
     pointed: (at, add) => tapped(at, add),
@@ -163,20 +175,26 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   }
 
   /** A tap with the pointer, a finger, or on what is already chosen. */
-  function tapped(at: PointedAt, add = false): void {
+  function tapped(at: PointedAt, key = false): void {
     if (editor?.touched) return;
+    const add = key || adding();
     const { scale } = view.place, twice = second(at.client), had = selection?.items ?? [], held = selection?.covers(at.client) === true;
     const box = session.layout()?.boxes.find((b) => at.y >= b.top && at.y < b.top + b.height);
     const tick = box?.block.style === 'checkbox' && !busy ? tickBox(box) : null, near = 16 / scale;
     const ticked = tick !== null && at.x > tick.x - near && at.x < box!.x && at.y > tick.y - near;
-    const found = mode === 'point' && writing && !busy && !ticked ? thingAt(at) : null;
+    const found = (mode === 'point' || adding()) && writing && !busy && !ticked ? thingAt(at) : null;
     if (found) {
       const on = had.some((d) => d.stroke.id === found.stroke.id);
       if (add) {
-        const next = on ? had.filter((d) => d.stroke.id !== found.stroke.id) : [...had, found];
-        if (next.length > 0) select(next); else selection?.close();
+        // The second of two taps gives the rest of the word whatever the first gave its line.
+        const rest = twice && isInk(found);
+        if (rest && byWord) return;
+        const group = isInk(found) && (rest || byWord) ? wordAround(session.visible(), found) : [found], ids = new Set(group.map((d) => d.stroke.id));
+        const others = had.filter((d) => !ids.has(d.stroke.id)), next = on === rest ? [...others, ...group] : others;
+        if (rest) byWord = true;
+        if (next.length > 0) select(next, byWord); else selection?.close();
       } else if (twice && isInk(found)) select(wordAround(session.visible(), found));
-      else if (!on || had.length > 1) select([found]);
+      else if (!on || had.length > 1) select([found], !isInk(found));
       return;
     }
     if (selection) { if (!held && !add) selection.close(); return; }
@@ -261,16 +279,27 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     return { ...toPage(view.place, { x: client.x - box.left, y: client.y - box.top }), reach: (finger ? 18 : 10) / view.place.scale, client };
   };
 
-  function select(caught: Drawn[]): void {
+  function gather(on: boolean): void {
+    gathering = on;
+    refresh();
+    if (on) say('Tap things to add them or take them out. Tap Select more again when done.');
+  }
+
+  function select(caught: Drawn[], words = true): void {
+    swapping = true;
     selection?.close();
+    swapping = false;
+    byWord = words;
     selection = new Selection({
       stage, view, session, moved, say,
       copy: (list) => { clip = [...list]; },
       tapped: (at, add, finger) => { if (mode === 'point') tapped(spotAt(at, finger), add); },
       menu: (at) => pageMenu(spotAt(at)),
       convert: (list) => void toText(list),
-      closed: () => { selection = null; refresh(); void takeIn(); },
+      gather: () => gather(!gathering),
+      closed: () => { selection = null; if (!swapping) gathering = false; refresh(); if (!swapping) void takeIn(); },
     }, caught);
+    refresh();
   }
 
   // Typing
@@ -722,8 +751,9 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   function refresh(): void {
     const options: InkOptions = {
       mode: mode === 'eraser' ? (eraser === 'circle' ? 'lasso' : 'erase') : mode === 'lasso' ? 'lasso' : 'draw',
-      fingerDraws: phone, reading: !writing || mode === 'type' || mode === 'point', pointing: writing && mode === 'point',
+      fingerDraws: phone, reading: !writing || mode === 'type' || mode === 'point' || adding(), pointing: writing && (mode === 'point' || adding()),
     };
+    if (selection) { selection.adding = adding(); selection.gathering = gathering; }
     for (const s of [surface, strip]) {
       s?.setOptions(options);
       s?.setBrush(brushOf(slots[pen]));
@@ -773,6 +803,15 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     work();
   }
   document.addEventListener('keydown', key);
+  const holding = (e: KeyboardEvent | FocusEvent) => {
+    const on = e instanceof KeyboardEvent && (e.shiftKey || e.ctrlKey || e.metaKey);
+    if (on === keyHeld) return;
+    keyHeld = on;
+    if (selection && !busy) refresh();
+  };
+  document.addEventListener('keydown', holding);
+  document.addEventListener('keyup', holding);
+  window.addEventListener('blur', holding);
 
   el.append(bar.el, desk, opener);
   refresh();
@@ -800,6 +839,9 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       stopped = true;
       closeMenu();
       document.removeEventListener('keydown', key);
+      document.removeEventListener('keydown', holding);
+      document.removeEventListener('keyup', holding);
+      window.removeEventListener('blur', holding);
       selection?.close();
       closeStrip();
       pages?.stop();

@@ -248,7 +248,7 @@ With PDFs made for the test, not real ones, and a pretend Google Drive. This doe
 - 200 pages: about 2 seconds to open, page turns under 60 ms, and nothing held up for longer than 75 ms while pages were drawn.
 - Some or all pages added before or after a page, with undo. Damaged, locked and wrong files are refused with a reason.
 - The slider changes the next line, old thickness settings carry over, the dot and ring show and hide, and the Pointer chooses a placed PDF again after a pen was used, with pen, mouse and finger, and marks nothing.
-- Choosing ink by a tap, a second tap for the word, Shift, and a dragged box with pen and finger. Right-click menus on ink, page, overview and files, with deleting and undo.
+- Choosing ink by a tap, a second tap for the word, and a dragged box with pen and finger. Adding and taking out with Shift, Ctrl and Select more. Right-click menus on ink, page, overview and files, with deleting and undo.
 - A second device lists the PDF at once, fetches it only when opened, and then shows it with no connection.
 
 ## Phase 0, already tested by machine

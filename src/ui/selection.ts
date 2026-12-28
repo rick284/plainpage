@@ -1,14 +1,14 @@
 import { boxOnScreen, toPage, toScreen } from '../ink/place';
 import { boundsOf, type Bounds, union } from '../ink/brush';
 import { inOrder, isInk, paintDrawn, PAPER_COLOUR, type Drawn } from '../ink/drawn';
-import type { Change } from '../ink/select';
+import { wordAround, type Change } from '../ink/select';
 import type { View } from '../ink/View';
 import type { Layer } from '../model/types';
 import { askCrop } from './crop';
 import { askColour, choose } from './dialog';
-import { button, h } from './dom';
+import { button, h, iconButton } from './dom';
 import type { MenuEntry } from './menu';
-import { BoxSelect, ClipboardCopy, Copy, CopyPlus, Crop, FileOutput, Palette, Scissors, Trash2, Type } from 'lucide';
+import { BoxSelect, SquareDashedMousePointer, X, ClipboardCopy, Copy, CopyPlus, Crop, FileOutput, Palette, Scissors, Trash2, Type } from 'lucide';
 import type { DocumentSession } from './session';
 
 const EDGE = 40;
@@ -16,6 +16,8 @@ const LARGEST = 4096;
 /** On screen. Anything smaller could not be held between its own corners. */
 const LEAST = 64;
 const TAP = 6;
+/** With more lines than this, each is not outlined. */
+const MOST_OUTLINED = 300;
 const STILL: Change = { cx: 0, cy: 0, scale: 1, angle: 0, dx: 0, dy: 0 };
 
 /** Draws some ink on its own, `scale` pixels to a page unit. */
@@ -46,6 +48,8 @@ export interface SelectionHost {
   tapped(at: { x: number; y: number }, add: boolean, finger: boolean): void;
   /** Right clicked, or held still. */
   menu(at: { x: number; y: number }): void;
+  /** Starts or stops adding to it with every tap. */
+  gather(): void;
   closed(): void;
 }
 
@@ -53,6 +57,7 @@ export interface SelectionHost {
 export class Selection {
   readonly #box = h('div', { class: 'selection', role: 'group', 'aria-label': 'Selected' });
   readonly #menu: HTMLElement;
+  readonly #more: HTMLButtonElement;
   #change: Change = STILL;
   #area: Bounds;
   #drag: { pointer: number; kind: 'move' | 'size' | 'turn'; x: number; y: number; at: { x: number; y: number } } | null = null;
@@ -66,6 +71,7 @@ export class Selection {
     const { session } = to;
     const move = button('Move to page', () => void this.#toPage());
     move.disabled = session.pages.length < 2;
+    this.#more = button('Select more', () => to.gather());
     this.#menu = h('div', { class: 'selection-menu', role: 'toolbar', 'aria-label': 'Selected' },
       button('Cut', () => this.cut()),
       button('Copy', () => this.copy()),
@@ -74,7 +80,8 @@ export class Selection {
       ...(ink.length === 1 && ink[0]!.picture ? [button('Crop', () => void this.#crop())] : []),
       ...(ink.some(isInk) ? [button('Colour', () => void this.#colour()), button('Convert to text', () => to.convert(this.ink.filter(isInk)))] : []),
       button('Copy as image', () => void this.#image()),
-      move);
+      move, this.#more, iconButton(X, 'Deselect', () => this.close()));
+    this.#outline();
     this.#box.addEventListener('pointerdown', this.#down);
     this.#box.addEventListener('pointermove', this.#move);
     this.#box.addEventListener('pointerup', this.#up);
@@ -86,6 +93,32 @@ export class Selection {
     to.stage.append(this.#box, this.#menu);
     this.place();
   }
+
+  /** Shows apart the things it holds, so that it is plain what is in it and what only lies between. */
+  #outline(): void {
+    for (const old of this.#box.querySelectorAll('.held')) old.remove();
+    if (this.ink.length > MOST_OUTLINED) return;
+    const left = new Set(this.ink), groups: Bounds[] = [];
+    for (const d of left) {
+      const group = isInk(d) ? wordAround(left, d) : [d];
+      for (const g of group) left.delete(g);
+      groups.push(union(group.map((g) => g.bounds)));
+    }
+    if (groups.length < 2) return;
+    const a = this.#area, w = a.x1 - a.x0, high = a.y1 - a.y0;
+    for (const g of groups) {
+      const el = h('div', { class: 'held' }), pad = 3;
+      el.style.left = `${((g.x0 - pad - a.x0) / w) * 100}%`;
+      el.style.top = `${((g.y0 - pad - a.y0) / high) * 100}%`;
+      el.style.width = `${((g.x1 - g.x0 + 2 * pad) / w) * 100}%`;
+      el.style.height = `${((g.y1 - g.y0 + 2 * pad) / high) * 100}%`;
+      this.#box.prepend(el);
+    }
+  }
+
+  /** While things are added to it, taps and boxes go through to the page. */
+  set adding(on: boolean) { this.#box.classList.toggle('adding', on); }
+  set gathering(on: boolean) { this.#more.setAttribute('aria-pressed', String(on)); }
 
   get items(): readonly Drawn[] { return this.ink; }
   /** Puts its own row of buttons away while another menu is open. */
@@ -110,6 +143,8 @@ export class Selection {
       ...paste,
       { label: 'Duplicate', run: () => this.duplicate(), node: CopyPlus, keys: 'Ctrl+D' },
       'line',
+      { label: 'Select more', run: () => this.to.gather(), node: SquareDashedMousePointer, keys: 'Shift+click' },
+      { label: 'Deselect', run: () => this.close(), node: X, keys: 'Esc' },
       ...(word ? [{ label: 'Select whole word', run: word, node: BoxSelect }] : []),
       ...(some ? [{ label: 'Colour', run: () => void this.#colour(), node: Palette }, { label: 'Convert to text', run: () => convert(this.ink.filter(isInk)), node: Type }] : []),
       ...(this.ink.length === 1 && this.ink[0]!.picture ? [{ label: 'Crop', run: () => void this.#crop(), node: Crop }] : []),
@@ -160,6 +195,7 @@ export class Selection {
     this.ink = ink;
     this.#change = STILL;
     this.#area = this.#measure();
+    this.#outline();
     this.place();
   }
 

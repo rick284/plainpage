@@ -256,6 +256,49 @@ await check('choosing handwriting with the pointer: a tap, a second tap for the 
   b = await chosenBox(); assert.ok(b && b.x < 505 && b.x + b.width > 605, `finger ${JSON.stringify(b)}`);
 });
 
+await check('several things: Shift, Ctrl or Select more add words and take them out, with any tool, a pen alone or a finger', async () => {
+  await newNote(); await usePen('B'); await tapPen('B'); await tap('Ballpoint'); await page.getByLabel('Thickness').fill('45'); await page.keyboard.press('Escape');
+  for (const x of [400, 700, 1000]) for (const by of [0, 40, 80]) await draw(x + by, 400, 34);
+  await settled(); const start = await onDisk();
+  const held = () => page.locator('.held').count(), click = async (x, key) => { if (key) await page.keyboard.down(key); await page.mouse.click(x, 400); if (key) await page.keyboard.up(key); await settled(); };
+  const wide = async () => Math.round((await chosenBox())?.width ?? 0);
+  await tap('Pointer');
+  await page.mouse.dblclick(417, 400); await settled(); assert.ok(await wide() < 160); assert.equal(await held(), 0);
+  await click(1017, 'Shift'); assert.equal(await held(), 2); assert.ok(await wide() > 680);
+  // Between the two, inside the box around both.
+  await click(717, 'Control'); assert.equal(await held(), 3); await shot('several');
+  await click(1017, 'Shift'); assert.equal(await held(), 2); assert.ok(await wide() < 480, 'taken out');
+  await click(717, 'Shift'); assert.ok(await wide() < 160); await click(417, 'Shift'); assert.equal(await chosenBox(), null, 'nothing left');
+  // Lines first: a double click with Shift takes the whole word in, and again takes it out.
+  await page.waitForTimeout(400); await click(417); await page.waitForTimeout(400);
+  const twice = async (x) => { await page.keyboard.down('Shift'); await page.mouse.dblclick(x, 400); await page.keyboard.up('Shift'); await settled(); await page.waitForTimeout(400); };
+  await twice(717); assert.ok(await wide() > 380 && await wide() < 460, String(await wide()));
+  await click(717, 'Shift'); assert.ok(await wide() < 120);
+  await tap('Deselect'); assert.equal(await chosenBox(), null);
+  // A pen with no keyboard, and a box that adds.
+  await page.waitForTimeout(400); const press = async (x, y = 400) => { await pen('mousePressed', x, y); await pen('mouseReleased', x, y, 0); await settled(); };
+  await pen('mousePressed', 380, 340); await pen('mouseMoved', 550, 460); await pen('mouseReleased', 550, 460, 0); await settled();
+  await tap('Select more'); await press(1017); assert.equal(await held(), 2); await shot('select-more');
+  await pen('mousePressed', 680, 340); await pen('mouseMoved', 850, 460); await pen('mouseReleased', 850, 460, 0); await settled(); assert.equal(await held(), 3);
+  await page.waitForTimeout(400); await press(417); assert.equal(await held(), 2);
+  // Off again, it moves as before.
+  await tap('Select more'); await tap('Deselect');
+  // Chosen by lasso, and never drawn on while adding.
+  await tap('Lasso'); await pen('mousePressed', 380, 340); for (const [x, y] of [[560, 340], [560, 460], [380, 460], [380, 340]]) await pen('mouseMoved', x, y); await pen('mouseReleased', 380, 340, 0); await settled();
+  await click(717, 'Shift'); assert.equal(await held(), 2);
+  // A finger.
+  await tap('Pointer'); await penAway(); await fingers([[417, 400, 417, 400]], 0); await settled(); await tap('Select more'); await fingers([[757, 400, 757, 400]], 0); await settled(); assert.equal(await held(), 2);
+  assert.deepEqual(await onDisk(), start);
+  await page.keyboard.press('Delete'); await settled(); assert.equal((await onDisk()).shown, start.shown - 2, 'one line of each');
+  // Pages, and notes.
+  await tap('New page'); await tap('New page'); await settled(); await page.locator('.count').click();
+  await page.getByRole('button', { name: 'Page 1', exact: true }).click({ modifiers: ['Control'] }); await page.getByRole('button', { name: 'Page 3', exact: true }).click({ modifiers: ['Shift'] });
+  assert.equal(await page.locator('.thumb[aria-pressed=true]').count(), 3); await page.getByRole('button', { name: 'Page 2', exact: true }).click({ modifiers: ['Control'] }); assert.equal(await page.locator('.thumb[aria-pressed=true]').count(), 2);
+  await newNote(); await page.goto(url); const tiles = page.locator('.tile'); await tiles.nth(1).waitFor();
+  await tiles.nth(0).click({ modifiers: ['Control'] }); await tiles.nth(1).click({ modifiers: ['Shift'] }); assert.equal(await page.locator('.tile[aria-pressed=true]').count(), 2);
+  await tiles.nth(0).click({ modifiers: ['Control'] }); assert.equal(await page.locator('.tile[aria-pressed=true]').count(), 1);
+});
+
 await check('right click: on ink, on the page, on a page in the overview and on a note, with a bin in each', async () => {
   await newNote(); await usePen('B'); await draw(500, 300, 200); await draw(500, 500, 200); await settled();
   const start = (await onDisk()).shown;

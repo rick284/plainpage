@@ -245,7 +245,10 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - Thickness is a slider, from half the old Thin to twice the old Thick for each pen, with a sample line at the size it has on the page just now. Each step is the same change to the eye. Pens set before keep the thickness they had.
 - Changing to another kind of pen keeps the place on the slider, not the width. A marker as thin as a fineliner would not be a marker.
 - The Pointer puts every other tool down and never marks. With finger, pen or mouse, a tap chooses a picture or lets go of it, and a drag moves the page. Placing a picture ends with the Pointer, not the lasso.
-- With the Pointer, a tap on ink chooses that line, and a second tap the whole word. Shift or Ctrl adds to what is chosen. Ink comes before a picture it lies on.
+- With the Pointer, a tap on ink chooses that line, and a second tap the whole word. Ink comes before a picture it lies on.
+- Shift or Ctrl with a click or a box adds to what is chosen, and a click on something already chosen takes it out, with whichever tool is in use. Select more does the same without a keyboard, until tapped again. It goes by words, unless the choice began with a single line.
+- With several things chosen, each has its own outline inside the large box. While adding, the box lets clicks through to what lies between.
+- In My files and the pages view, Ctrl and click chooses one more, and Shift and click everything up to it.
 - Dragging the pen or mouse with the Pointer draws a box and chooses what is mostly inside it, replacing the page move it did at first. The page moves with a finger, the mouse wheel, or a drag with the wheel pressed. A finger drags a box after holding still.
 - A word is found by how close its lines are, measured against the usual size of the writing nearby. Arrows and underlines do not join words.
 - One finger may now take 0.7 seconds over a tap, not 0.3, because pointing is slower than writing.

@@ -1,5 +1,5 @@
 import { PAPERS } from '../model/tools';
-import { ArrowDownUp, CalendarDays, ChevronLeft, CopyPlus, FileInput, FileText, Folder, FolderInput, FolderPlus, LayoutGrid, List, Maximize2, Menu, Notebook, PencilLine, Plus, RefreshCw, Search, Settings, Star, Tag, Trash2 } from 'lucide';
+import { ArrowDownUp, CalendarDays, ChevronLeft, CopyPlus, FileInput, FileText, Folder, FolderInput, FolderPlus, LayoutGrid, List, Maximize2, Menu, Notebook, PencilLine, Plus, RefreshCw, Search, Settings, SquareCheck, Star, Tag, Trash2 } from 'lucide';
 import { todayStrip } from './calendar';
 import { ulid } from '../model/id';
 import { itemOps } from '../model/make';
@@ -161,8 +161,18 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
     reload();
   }
 
+  /** Where a run chosen with Shift begins. */
+  let from: Id | null = null;
+  function pickTo(id: Id): void {
+    const ids = [...screen.querySelectorAll<HTMLElement>('.tile')].map((t) => t.dataset['id']!), a = from ? ids.indexOf(from) : -1, b = ids.indexOf(id);
+    if (a < 0) { pick(id); return; }
+    chosen = new Set([...(chosen ?? []), ...ids.slice(Math.min(a, b), Math.max(a, b) + 1)]);
+    draw();
+  }
+
   function pick(id: Id): void {
     chosen ??= new Set();
+    from = id;
     if (!chosen.delete(id)) chosen.add(id);
     draw();
   }
@@ -179,7 +189,8 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
     openMenu(at, many ? `${list.length} chosen` : item.title, [
       ...(many ? [] : [
         { label: 'Open', run: () => app.go(item.kind === 'folder' ? `folder/${item.id}` : `item/${item.id}`), node: Maximize2 },
-        { label: 'Rename', run: on(rename), node: PencilLine }, 'line' as const,
+        { label: 'Rename', run: on(rename), node: PencilLine },
+        { label: chosen?.has(item.id) ? 'Deselect' : 'Select', run: () => pick(item.id), node: SquareCheck, keys: 'Ctrl+click' }, 'line' as const,
       ]),
       { label: 'Move', run: on(move), node: FolderInput },
       { label: 'Tag', run: on(tag), node: Tag },
@@ -222,9 +233,9 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
   }
 
   function tile(item: StoredItem): HTMLElement {
-    const open = () => (chosen ? pick(item.id) : app.go(item.kind === 'folder' ? `folder/${item.id}` : `item/${item.id}`));
+    const open = (e: Event) => ((e as MouseEvent).shiftKey ? pickTo(item.id) : chosen || (e as MouseEvent).ctrlKey || (e as MouseEvent).metaKey ? pick(item.id) : app.go(item.kind === 'folder' ? `folder/${item.id}` : `item/${item.id}`));
     const el = h('button', {
-      type: 'button', class: 'tile', onclick: open,
+      type: 'button', class: 'tile', 'data-id': item.id, onclick: open,
       ...(chosen ? { 'aria-pressed': String(chosen.has(item.id)) } : {}),
     }, pictures.get(item.id) ?? shape(item.kind), h('span', { class: 'name', title: item.title }, item.title),
     h('span', { class: 'detail' }, `${KIND_NAMES[item.kind]}, ${changedText(item.changedAt)}${item.favourite ? ', favourite' : ''}`));

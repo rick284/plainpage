@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, ChevronLeft, CopyPlus, FileOutput, Maximize2, Notebook, Plus, Trash2, Undo2 } from 'lucide';
+import { ArrowLeft, ArrowRight, ChevronLeft, CopyPlus, FileOutput, Maximize2, Notebook, Plus, SquareCheck, Trash2, Undo2 } from 'lucide';
 import { finished } from '../ink/drawn';
 import { ulid } from '../model/id';
 import { trashedBy } from '../model/library';
@@ -20,6 +20,8 @@ export interface PagesView { el: HTMLElement; draw(): void; stop(): void }
 export function pagesView(app: App, session: DocumentSession, parent: Id | null, open: (index: number) => void, undo: () => void): PagesView {
   const el = h('section', { class: 'pages', 'aria-label': 'Pages' });
   let chosen: Set<Id> | null = null;
+  /** Where a run chosen with Shift begins. */
+  let from: Id | null = null;
   let drag: { page: Id; before: Id | null } | null = null;
   // Kept while this view is open. Any change makes a new Page object, and so a new picture.
   const pictures = new Map<Page, HTMLElement>();
@@ -48,10 +50,13 @@ export function pagesView(app: App, session: DocumentSession, parent: Id | null,
     const el = h('button', {
       type: 'button', class: 'thumb', 'data-id': page.id, 'aria-label': `Page ${i + 1}`,
       ...(chosen ? { 'aria-pressed': String(chosen.has(page.id)) } : { 'aria-current': String(i === session.index) }),
-      onclick: () => {
-        if (!chosen) return open(i);
-        if (!chosen.delete(page.id)) chosen.add(page.id);
-        draw();
+      onclick: (e) => {
+        const { shiftKey, ctrlKey, metaKey } = e as MouseEvent, a = from ? session.indexOf(from) : -1;
+        if (shiftKey && a >= 0) {
+          chosen = new Set([...(chosen ?? []), ...session.pages.slice(Math.min(a, i), Math.max(a, i) + 1).map((p) => p.id)]);
+          draw();
+        } else if (chosen || shiftKey || ctrlKey || metaKey) pick(page.id);
+        else open(i);
       },
     }, pictureOf(page), h('span', { class: 'detail' }, String(i + 1)));
     dragging(el, page.id);
@@ -60,7 +65,7 @@ export function pagesView(app: App, session: DocumentSession, parent: Id | null,
       const ids = chosen?.has(page.id) && chosen.size > 1 ? new Set(chosen) : new Set([page.id]), one = ids.size === 1, last = session.pages.length - 1;
       const all = ids.size === session.pages.length;
       openMenu(at, one ? `Page ${i + 1}` : `${ids.size} pages`, [
-        ...(one ? [{ label: 'Open', run: () => open(i), node: Maximize2 }, 'line' as const] : []),
+        ...(one ? [{ label: 'Open', run: () => open(i), node: Maximize2 }, { label: chosen?.has(page.id) ? 'Deselect' : 'Select', run: () => pick(page.id), node: SquareCheck, keys: 'Ctrl+click' }, 'line' as const] : []),
         { label: 'Duplicate', run: () => { chosen = null; void session.duplicatePages(ids); }, node: CopyPlus },
         ...(one ? [
           { label: 'Move earlier', run: () => shift(-1, page.id), node: ArrowLeft, off: i === 0 },
@@ -72,6 +77,13 @@ export function pagesView(app: App, session: DocumentSession, parent: Id | null,
       ]);
     });
     return el;
+  }
+
+  function pick(id: Id): void {
+    chosen ??= new Set();
+    from = id;
+    if (!chosen.delete(id)) chosen.add(id);
+    draw();
   }
 
   /** A pen or mouse drags at once. A finger holds first, so that it can still scroll. */
