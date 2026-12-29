@@ -14,7 +14,7 @@ import { askTags } from './tags';
 import { askLink, FILES, openNew, pickFile, take, takeFromDrive } from './bring';
 import { inbox } from '../files/inbox';
 import { copyItem } from '../model/copy';
-import { needsPerson, syncLine, syncText } from './sync';
+import { connect, needsPerson, syncLine, syncText } from './sync';
 import { moveTargets, parentOf, pathTo, sortItems, trashedBy, type Sort, type SortBy } from '../model/library';
 
 const HOLD_MS = 500;
@@ -62,9 +62,17 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
   const screen = h('main', { class: 'files' });
 
   const notice = h('p', { class: 'notice', role: 'status' });
+  // Until syncing has started it says 'off', which is not yet true of a connected device.
+  let starting = (await app.store.syncState()).connected;
   app.watch = (status) => {
-    notice.hidden = !needsPerson(status);
-    if (!notice.hidden) notice.replaceChildren(h('span', {}, syncText(status)), button(status.kind === 'reconnect' ? 'Reconnect' : 'Settings', () => app.go('settings')));
+    if (status.kind !== 'off') starting = false;
+    const off = status.kind === 'off' && !starting;
+    notice.hidden = !off && !needsPerson(status);
+    if (off) {
+      const words = h('span', {}, 'Notes on this device are not syncing.');
+      const join = button('Connect', () => { join.disabled = true; void connect(app).then((problem) => { if (problem) words.textContent = problem; }).finally(() => { join.disabled = false; }); });
+      notice.replaceChildren(words, join);
+    } else if (!notice.hidden) notice.replaceChildren(h('span', {}, syncText(status)), button(status.kind === 'reconnect' ? 'Reconnect' : 'Settings', () => app.go('settings')));
   };
   app.watch(app.sync.status);
 

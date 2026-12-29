@@ -77,11 +77,23 @@ await check('connect from Settings, and notes written before are sent', async ()
 
 await check('the other device gets the note, and new ink appears on a page already open there', async () => {
   b = await device(PHONE);
-  await b.menu('Syncing is off');
-  await b.tap('Connect Google');
+  // A device that is not connected says so where the notes are listed.
+  await b.page.getByText('Notes on this device are not syncing.').waitFor();
+  await b.shot('not-syncing');
+  await b.tap('Connect');
+  await until('the words go', async () => !(await b.page.getByText('Notes on this device are not syncing.').isVisible()));
+  await b.menu(/^Synced|^Not synced/);
+  await b.page.evaluate(() => { location.hash = '#/settings'; });
   await b.page.getByText('Synced just now.').waitFor();
   await b.shot('settings-phone');
   await b.home();
+  assert.equal(await b.page.getByText('Notes on this device are not syncing.').isVisible(), false);
+  // Nor for a moment while a connected device is starting.
+  await b.page.addInitScript(() => { window.seen = false; new MutationObserver(() => { const n = document.querySelector('.notice'); if (n && !n.hidden) window.seen = true; }).observe(document, { subtree: true, childList: true, attributes: true }); });
+  await b.page.reload();
+  await b.page.getByRole('heading', { name: 'My files' }).waitFor();
+  await b.page.waitForTimeout(500);
+  assert.equal(await b.page.evaluate(() => window.seen), false);
   await b.into('Folder');
   await b.open(/^Hui ā-tau/);
   const before = await b.ink();
