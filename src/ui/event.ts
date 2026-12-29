@@ -1,12 +1,13 @@
-import { alreadyHas, canDelete, canEdit } from '../calendar/calendar';
+import { alreadyHas, canColour, canDelete, canEdit } from '../calendar/calendar';
 import { guestsOf, hasMarkup, nameOf, peopleOf, plainText, titleOf } from '../calendar/note';
+import { before as undoOf, colourOf, EVENT_COLOURS } from '../calendar/move';
 import type { CalendarEvent } from '../calendar/store';
 import { addDays, at, clock, dayOf, isDay, spanOf, timeOf, whenText, type Day } from '../calendar/times';
 import type { Changes, Tell, When } from '../google/calendar';
 import { GoogleError } from '../google/client';
 import type { App } from './context';
 import { choose, show } from './dialog';
-import { button, h } from './dom';
+import { button, h, swatch } from './dom';
 import { Meetings, openNote } from './meeting';
 
 const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
@@ -36,26 +37,83 @@ export async function eventDetails(app: App, event: CalendarEvent, inNote = fals
     about('People', names.join(', ') + (event.attendeesOmitted ? ' and others' : '')), about('Agenda', agenda), about('Calendar', calendar?.name ?? ''),
     !page && meetings.onItsWay(event) && h('p', { class: 'about' }, 'A note was made on your other device and has not arrived here yet.'),
   ].filter((e) => e instanceof HTMLElement);
-  const act = await show<'note' | 'edit' | 'attach' | 'delete'>(titleOf(event), body, (close) => {
+  const act = await show<'note' | 'edit' | 'attach' | 'delete' | 'colour'>(titleOf(event), body, (close) => {
     const note = button(page ? 'Open note' : 'Make note', () => close('note'));
     note.classList.add('main');
     return [
       outside(event.hangoutLink, 'Join call'), outside(event.htmlLink, 'Google Calendar'),
       page && calendar?.writable && button('Attach note', () => close('attach')),
       canDelete(event, calendar) && button('Delete', () => close('delete')),
+      canColour(event, calendar) && !canEdit(event, calendar) && button('Colour', () => close('colour')),
       canEdit(event, calendar) && button('Edit', () => close('edit')),
       button('Close', () => close(null)), !inNote && note,
     ].filter((e): e is HTMLElement => e instanceof HTMLElement);
   });
   if (act === 'note') await openNote(app, event);
   if (act === 'edit') await editEvent(app, event);
-  if (act === 'delete') await deleteEvent(app, event, page !== null && page !== undefined);
+  if (act === 'delete') await deleteEvent(app, event);
+  if (act === 'colour') {
+    const colour = await choose<{ id: string | null }>('Colour', coloursFor(app, event).map(([id, label, hex]) => ({ label, value: { id }, swatch: hex })));
+    if (colour) await changeEvent(app, event, { colorId: colour.id });
+  }
   if (act === 'attach' && page) await attach(app, event, page.item);
 }
 
+/** The calendar's own colour, then Google's others. */
+export const coloursFor = (app: App, event: { calendar: string }): (readonly [id: string | null, name: string, colour: string])[] =>
+  [[null, 'Calendar colour', app.calendar.calendarOf(event)?.color ?? '#5E5B54'], ...EVENT_COLOURS];
+export const shownColour = (app: App, event: CalendarEvent): string => colourOf(event) ?? app.calendar.calendarOf(event)?.color ?? 'currentColor';
+
+interface How { every: boolean; tell: Tell }
+/** Which dates to change, and whether to email anyone. Nobody is told of a colour, which only its owner sees. */
+async function askHow(event: CalendarEvent, changes: Changes): Promise<How | null> {
+  const every = event.recurringEventId ? await choose('This event repeats. Change', [{ label: 'This event', value: false }, { label: 'All events', value: true }]) : false;
+  if (every === null) return null;
+  const guests = guestsOf(event).length + (event.attendeesOmitted ? 1 : 0), quiet = Object.keys(changes).every((f) => f === 'colorId');
+  const tell = guests === 0 || quiet ? 'none' : await choose<Tell>(`${people(guests)} invited. Email them about this change?`, [
+    { label: 'Save without emailing', value: 'none' }, { label: 'Save and email them', value: 'all' }]);
+  return tell === null ? null : { every, tell };
+}
+const DAYS_REFUSED = 'All events can only move to another time on the same day. To move them to other days, use Google Calendar.';
+
+/** Saves a change made by hand on the calendar. Returns what would undo it, or null if there is nothing to undo. */
+export async function changeEvent(app: App, event: CalendarEvent, changes: Changes, how: How | null = null): Promise<(() => Promise<unknown>) | null> {
+  how ??= await askHow(event, changes);
+  if (!how) return null;
+  const { every, tell } = how;
+  for (;;) {
+    let said: string;
+    try {
+      const { kind } = await app.calendar.save(event, changes, every, tell);
+      if (kind === 'saved') {
+        // Google gives the dates of a series new names when it moves, so there is no finding this one again.
+        if (every && changes.start) return null;
+        return async () => { const now = app.calendar.events.find((e) => e.id === event.id && e.calendar === event.calendar); if (now) await changeEvent(app, now, undoOf(event, changes), { every, tell }); };
+      }
+      await choose(kind === 'days' ? DAYS_REFUSED : "This event changed in Google first, so Google's version was kept.", []);
+      return null;
+    } catch (error) {
+      const code = error instanceof GoogleError ? error.code : '';
+      said = code === 'offline' ? 'Offline, or Google did not answer. The event may not have changed.' : problem(error);
+    }
+    if (!(await choose(said, [{ label: 'Try again', value: true }]))) return null;
+  }
+}
+
+/** The same again, without the people invited to it. */
+export async function duplicateEvent(app: App, event: CalendarEvent): Promise<void> {
+  const id = app.calendar.newId(), { start, end, summary, location, description, colorId } = event;
+  const copy: Changes = { summary: summary ?? '', start: start!, end: end!, ...(location ? { location } : {}), ...(description ? { description } : {}), ...(colorId ? { colorId } : {}) };
+  for (;;) {
+    try { await app.calendar.create(event.calendar, id, copy); return; } catch (error) {
+      if (!(await choose(error instanceof GoogleError && error.code === 'offline' ? 'Offline, or Google did not answer. The copy may not have been made.' : problem(error), [{ label: 'Try again', value: true }]))) return;
+    }
+  }
+}
+
 /** Asks what to delete, and whether to email anyone, before anything happens. */
-async function deleteEvent(app: App, event: CalendarEvent, hasNote: boolean): Promise<void> {
-  const name = titleOf(event), kept = hasNote ? ' Its note is kept.' : '';
+export async function deleteEvent(app: App, event: CalendarEvent): Promise<void> {
+  const name = titleOf(event), kept = (await Meetings.read(app)).pageFor(event) ? ' Its note is kept.' : '';
   const every = event.recurringEventId ? await choose(`"${name}" repeats. Delete`, [{ label: 'This event', value: false }, { label: 'All events, past ones too', value: true }]) : false;
   if (every === null) return;
   const guests = guestsOf(event).length + (event.attendeesOmitted ? 1 : 0), which = every ? `every "${name}"` : `"${name}"`;
@@ -104,13 +162,13 @@ async function attach(app: App, event: CalendarEvent, item: string): Promise<voi
   await box;
 }
 
-interface Answers { summary: string; allDay: boolean; from: Day; start: string; to: Day; end: string; location: string; description: string }
+interface Answers { summary: string; allDay: boolean; from: Day; start: string; to: Day; end: string; location: string; description: string; colour: string | null }
 
 function answersFor(event: CalendarEvent): Answers {
   const s = spanOf(event), last = s.allDay ? addDays(dayOf(s.end), -1) : dayOf(s.end);
   return {
     summary: event.summary ?? '', allDay: s.allDay, from: dayOf(s.start), start: s.allDay ? '09:00' : timeOf(s.start), to: last < dayOf(s.start) ? dayOf(s.start) : last,
-    end: s.allDay ? '10:00' : timeOf(s.end), location: event.location ?? '', description: plainText(event.description ?? ''),
+    end: s.allDay ? '10:00' : timeOf(s.end), location: event.location ?? '', description: plainText(event.description ?? ''), colour: event.colorId ?? null,
   };
 }
 function whenOf(a: Answers, zones: { start?: string | undefined; end?: string | undefined }): { start: When; end: When } {
@@ -122,13 +180,17 @@ function whenOf(a: Answers, zones: { start?: string | undefined; end?: string | 
   };
 }
 
-function form(a: Answers) {
+function form(a: Answers, colours: ReturnType<typeof coloursFor>) {
   const field = (name: string, type: string, value: string) => h('input', { type, value, 'aria-label': name, autocomplete: 'off', required: type !== 'text' });
   const title = field('Title', 'text', a.summary), from = field('Starts on', 'date', a.from), start = field('Starts at', 'time', a.start);
   const to = field('Ends on', 'date', a.to), end = field('Ends at', 'time', a.end), place = field('Place', 'text', a.location);
   const agenda = h('textarea', { 'aria-label': 'Agenda', rows: '4' });
   agenda.value = a.description;
   title.placeholder = 'Title';
+  let colour = a.colour;
+  const swatches = colours.map(([id, name, hex]) => h('button', { type: 'button', 'aria-label': name, title: name, onclick: () => { colour = id; mark(); } }, swatch(hex)));
+  const mark = () => swatches.forEach((b, i) => b.setAttribute('aria-pressed', String(colours[i]![0] === colour)));
+  mark();
   const allDay = h('input', { type: 'checkbox' });
   allDay.checked = a.allDay;
   const times = () => { start.hidden = end.hidden = allDay.checked; };
@@ -152,12 +214,13 @@ function form(a: Answers) {
       title, h('label', { class: 'other' }, allDay, 'All day'),
       h('div', { class: 'times' }, h('span', {}, 'From'), from, start, h('span', {}, 'To'), to, end),
       h('label', { class: 'field' }, h('h3', {}, 'Place'), place), h('label', { class: 'field' }, h('h3', {}, 'Agenda'), agenda),
+      h('div', { class: 'field' }, h('h3', {}, 'Colour'), h('div', { class: 'event-colours', role: 'group', 'aria-label': 'Colour' }, ...swatches)),
     ],
     /** What was entered, or what is wrong with it. */
     read(): Answers | string {
       const got: Answers = {
         summary: title.value.trim(), allDay: allDay.checked, from: from.value, start: start.value, to: to.value, end: end.value,
-        location: place.value.trim(), description: agenda.value.trim(),
+        location: place.value.trim(), description: agenda.value.trim(), colour,
       };
       if (!isDay(got.from) || !isDay(got.to) || (!got.allDay && (!got.start || !got.end))) return 'Choose when it starts and ends.';
       if (got.allDay ? got.to < got.from : at(got.to, got.end) < at(got.from, got.start)) return 'It ends before it starts.';
@@ -167,8 +230,8 @@ function form(a: Answers) {
 }
 
 /** Opens a form that stays, with everything typed, until it is saved or cancelled. */
-function openForm(title: string, start: Answers, extra: HTMLElement[], save: (answers: Answers, say: (text: string) => void) => Promise<boolean>): Promise<true | null> {
-  const f = form(start), said = h('p', { role: 'alert', hidden: true });
+function openForm(title: string, start: Answers, colours: ReturnType<typeof coloursFor>, extra: HTMLElement[], save: (answers: Answers, say: (text: string) => void) => Promise<boolean>): Promise<true | null> {
+  const f = form(start, colours), said = h('p', { role: 'alert', hidden: true });
   const say = (text: string) => { said.textContent = text; said.hidden = !text; };
   return show<true>(title, [...f.fields, ...extra, said], (close) => {
     const go = h('button', { type: 'submit', class: 'main' }, 'Save');
@@ -190,33 +253,31 @@ function openForm(title: string, start: Answers, extra: HTMLElement[], save: (an
 export async function editEvent(app: App, original: CalendarEvent): Promise<void> {
   let event = original, before = answersFor(event);
   // An answer lost on the way back: the same choices are used, so nobody is asked, or emailed, twice.
-  let asked: { every: boolean; tell: Tell } | null = null, waitingFor = '';
+  let asked: How | null = null, waitingFor = '';
   const note = hasMarkup(event.description ?? '') ? [h('p', { class: 'detail' }, 'Changing the agenda here removes its bold, lists and links.')] : [];
-  await openForm('Edit event', before, note, async (now, say) => {
+  await openForm('Edit event', before, coloursFor(app, event), note, async (now, say) => {
     const changes: Changes = {};
     for (const f of ['summary', 'location', 'description'] as const) if (now[f] !== before[f]) changes[f] = now[f];
     if ((['allDay', 'from', 'to'] as const).some((f) => now[f] !== before[f]) || (!now.allDay && (now.start !== before.start || now.end !== before.end))) {
       Object.assign(changes, whenOf(now, { start: event.start?.timeZone, end: event.end?.timeZone }));
     }
+    if (now.colour !== before.colour) changes.colorId = now.colour;
     if (Object.keys(changes).length === 0) return true;
     if (!asked || waitingFor !== JSON.stringify(changes)) {
-      const every = event.recurringEventId ? await choose('This event repeats. Change', [{ label: 'This event', value: false }, { label: 'All events', value: true }]) : false;
-      if (every === null) return false;
-      const guests = guestsOf(event).length + (event.attendeesOmitted ? 1 : 0);
-      const tell = guests === 0 ? 'none' : await choose<Tell>(`${people(guests)} invited. Email them about this change?`, [
-        { label: 'Save without emailing', value: 'none' }, { label: 'Save and email them', value: 'all' }]);
-      if (tell === null) return false;
-      asked = { every, tell };
+      asked = await askHow(event, changes);
+      if (!asked) return false;
       waitingFor = JSON.stringify(changes);
     }
     const outcome = await app.calendar.save(event, changes, asked.every, asked.tell);
     asked = null;
-    if (outcome.kind === 'days') { say('All events can only move to another time on the same day. To move them to other days, use Google Calendar.'); return false; }
+    if (outcome.kind === 'days') { say(DAYS_REFUSED); return false; }
     if (outcome.kind === 'saved') return true;
     // Google wins. Says what was not saved, and starts again from Google's version.
     const names: Record<string, string> = { summary: `title "${now.summary}"`, location: `place "${now.location}"`, description: 'agenda' };
+    const colour = 'colorId' in changes && (outcome.event.colorId ?? null) !== now.colour;
     const lost = Object.keys(changes).filter((f) => f in names && !alreadyHas(outcome.event, { [f]: now[f as 'summary'] })).map((f) => names[f]!);
     if (changes.start) lost.push(`time, ${now.allDay ? now.from : `${now.from} ${clock(at(now.from, now.start))}`}`);
+    if (colour) lost.push('colour');
     event = outcome.event;
     before = answersFor(event);
     await choose(`This event changed in Google first, so Google's version was kept. Not saved: ${lost.join(', ')}.`, []);
@@ -224,19 +285,18 @@ export async function editEvent(app: App, original: CalendarEvent): Promise<void
   });
 }
 
-export async function newEvent(app: App, day: Day, time: string | null): Promise<void> {
+export async function newEvent(app: App, day: Day, time: string | null, { length = 60, allDay = false } = {}): Promise<void> {
   const mine = app.calendar.calendars.filter((c) => c.writable && c.shown);
   if (mine.length === 0) { await choose('None of the calendars shown can be added to. Choose one under Calendars.', []); return; }
-  const start = time ?? '09:00', hours = Number(start.slice(0, 2));
-  const until = new Date(+at(day, start) + 3600_000);
+  const start = time ?? '09:00', until = new Date(+at(day, start) + length * 60_000);
   const list = h('select', { 'aria-label': 'Calendar' }, ...mine.map((c) => h('option', { value: c.id, selected: c.primary }, c.name)));
   const id = app.calendar.newId();
   await openForm('New event', {
-    summary: '', allDay: false, from: day, start, to: hours >= 23 ? addDays(day, 1) : day, end: timeOf(until), location: '', description: '',
-  }, mine.length > 1 ? [h('label', { class: 'field' }, h('h3', {}, 'Calendar'), list)] : [], async (a) => {
+    summary: '', allDay, from: day, start, to: allDay ? day : dayOf(until), end: timeOf(until), location: '', description: '', colour: null,
+  }, coloursFor(app, { calendar: (mine.find((c) => c.primary) ?? mine[0]!).id }), mine.length > 1 ? [h('label', { class: 'field' }, h('h3', {}, 'Calendar'), list)] : [], async (a) => {
     const { start: from, end } = whenOf(a, {});
     await app.calendar.create(list.value, id, {
-      summary: a.summary, start: from, end, ...(a.location ? { location: a.location } : {}), ...(a.description ? { description: a.description } : {}),
+      summary: a.summary, start: from, end, ...(a.location ? { location: a.location } : {}), ...(a.description ? { description: a.description } : {}), ...(a.colour ? { colorId: a.colour } : {}),
     });
     return true;
   });

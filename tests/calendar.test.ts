@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { Calendar, canDelete, canEdit, NOTE_MARK } from '../src/calendar/calendar';
+import { before, dragged, timesFor } from '../src/calendar/move';
 import { headingFor, wrap } from '../src/calendar/note';
 import { CalendarStore } from '../src/calendar/store';
 import { addDays, at, boxes, dayOf, isDay, nextToday, onDay, spanOf, weekOf } from '../src/calendar/times';
@@ -177,6 +178,30 @@ test('deleting: one date or all, never one that changed first, and a lost answer
   const info = { id: ME, name: '', color: '', writable: true, primary: true, shown: true, token: null, loadedAt: 1 };
   const theirs = { ...old, organizer: { email: 'x@example.com' }, guestsCanModify: true };
   expect([canEdit(theirs, info), canDelete(theirs, info), canDelete(old, info), canDelete(old, { ...info, writable: false })]).toEqual([true, false, true, false]);
+});
+
+test('dragging keeps the length, goes by the clock on the wall, and never turns an event inside out', () => {
+  const e = { id: 'a', etag: '', ...timed('2026-09-26', '09:00', '10:30') }, times = (d: { start: Date; end: Date }) => [d.start, d.end].map((x) => `${dayOf(x)} ${x.getHours()}:${String(x.getMinutes()).padStart(2, '0')}`);
+  // Over the change to summer time.
+  expect(times(dragged(e, 'all', 1, 45))).toEqual(['2026-09-27 9:45', '2026-09-27 11:15']);
+  expect(times(dragged(e, 'bottom', 0, 30))).toEqual(['2026-09-26 9:00', '2026-09-26 11:00']);
+  expect(times(dragged(e, 'bottom', 0, -300))).toEqual(['2026-09-26 9:00', '2026-09-26 9:15']);
+  expect(times(dragged(e, 'top', 0, 300))).toEqual(['2026-09-26 10:15', '2026-09-26 10:30']);
+  const to = timesFor(e, dragged(e, 'all', 0, 60));
+  expect(to.start).toEqual({ dateTime: at('2026-09-26', '10:00').toISOString(), date: null, timeZone: 'Pacific/Auckland' });
+  expect(before(e, { ...to, colorId: '5' })).toEqual({ start: { ...e.start, date: null }, end: { ...e.end, date: null }, colorId: null });
+});
+
+test('a copy of the calendar made before colours were asked for is fetched again whole', async () => {
+  google.put(ME, { id: 'a', summary: 'A', colorId: '5', ...timed('2026-12-28', '09:00', '10:00') });
+  await calendar.refresh();
+  await calendar.store.change((s) => { for (const c of s.calendars) delete c.parts; });
+  await calendar.store.put({ ...named('A'), colorId: undefined } as never);
+  await calendar.refresh();
+  expect(named('A').colorId).toBe('5');
+  // Set back to the calendar's own.
+  expect((await calendar.save(named('A'), { colorId: null }, false, 'none')).kind).toBe('saved');
+  expect(named('A').colorId ?? null).toBeNull();
 });
 
 test('a note made offline is marked on the event later, on the series, emailing nobody', async () => {

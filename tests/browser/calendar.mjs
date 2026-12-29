@@ -190,6 +190,7 @@ await check('repeating: this event, or all events', async () => {
 
 await check('a new event, by tapping the day; the end cannot come before the start', async () => {
   await a.go('calendar/2026-12-30');
+  await until('one day', async () => (await a.page.locator('.column').count()) === 1);
   const box = await a.page.locator('.column').boundingBox();
   await a.page.mouse.click(box.x + 200, box.y + 11 * 48 + 10);
   assert.equal(await a.dialog.getByLabel('Starts at').inputValue(), '11:00');
@@ -215,6 +216,101 @@ await check('attach a PDF of the note, warned about guests first, emailing nobod
   assert.ok(file.fileUrl.includes(cloud.live('export')[0].id));
   assert.deepEqual(google.emails, []);
   await a.tap('Close');
+});
+
+const held = (id) => { const e = google.find(ME, id), at = (w) => new Date(w.dateTime).toTimeString().slice(0, 5); return `${new Date(e.start.dateTime).toDateString()} ${at(e.start)}-${at(e.end)}`; };
+/** Drags with a mouse, by so many pixels. */
+async function pull(d, where, dx, dy) {
+  const [x, y] = where;
+  await d.page.mouse.move(x, y); await d.page.mouse.down();
+  for (let i = 1; i <= 8; i++) await d.page.mouse.move(x + (dx * i) / 8, y + (dy * i) / 8);
+  return () => d.page.mouse.up();
+}
+/** Where to take hold of an event, once the screen has stopped scrolling to its hour. */
+async function spot(d, name, part = 0.5) {
+  let b, was;
+  await until(`${name} in view`, async () => { was = b; b = await d.event(name).boundingBox({ timeout: 1000 }).catch(() => null); await d.page.waitForTimeout(40); return b && was && b.y === was.y; });
+  return [b.x + 60, b.y + b.height * part];
+}
+
+await check('dragging moves and stretches an event, with a way back, and a click still opens it', async () => {
+  google.put(ME, { id: 'dragme', summary: 'Drag me', ...time('2026-12-31', '09:00', '10:00') });
+  await a.go('calendar/2026-12-31'); await a.wake(); await a.event('Drag me').waitFor();
+  let drop = await pull(a, await spot(a, 'Drag me'), 0, 72);
+  await a.shot('dragging');
+  await drop();
+  await until('moved', () => held('dragme') === 'Thu Dec 31 2026 10:30-11:30');
+  await a.page.getByText('is now Thu').waitFor();
+  assert.equal(await a.dialog.count(), 0);
+  await a.shot('moved');
+  drop = await pull(a, await spot(a, 'Drag me', 0.97), 0, 36); await drop();
+  await until('stretched', () => held('dragme') === 'Thu Dec 31 2026 10:30-12:15');
+  await a.tap('Undo');
+  await until('undone', () => held('dragme') === 'Thu Dec 31 2026 10:30-11:30');
+  drop = await pull(a, await spot(a, 'Drag me', 0.03), 0, -24); await drop();
+  await until('stretched up', () => held('dragme') === 'Thu Dec 31 2026 10:00-11:30');
+  // Escape drops it where it was.
+  drop = await pull(a, await spot(a, 'Drag me'), 0, 96); await a.page.keyboard.press('Escape'); await drop();
+  await a.page.waitForTimeout(150);
+  assert.equal(held('dragme'), 'Thu Dec 31 2026 10:00-11:30');
+  assert.equal(await a.dialog.count(), 0);
+  await a.page.waitForTimeout(350);
+  await a.event('Drag me').click(); await a.dialog.getByText('Drag me').waitFor(); await a.tap('Close');
+  // To another day.
+  await a.view('Week');
+  await until('the week', async () => (await a.page.locator('.column').count()) === 7);
+  const wide = (await a.page.locator('.column').first().boundingBox()).width;
+  drop = await pull(a, await spot(a, 'Drag me'), wide, 0); await drop();
+  await until('another day', () => held('dragme') === 'Fri Jan 01 2027 10:00-11:30');
+  await a.page.getByText('is now Fri').waitFor();
+  await a.page.keyboard.press('Control+z');
+  await until('back', () => held('dragme') === 'Thu Dec 31 2026 10:00-11:30');
+  await a.view('Day');
+});
+
+await check('dragging over empty time makes an event that long; guests and repeats are asked about first', async () => {
+  await until('one day', async () => (await a.page.locator('.column').count()) === 1);
+  const box = await a.page.locator('.column').boundingBox();
+  const drop = await pull(a, [box.x + 300, box.y + 13 * 48 + 2], 0, 90); await a.shot('drawing'); await drop();
+  await a.dialog.getByLabel('Title').waitFor();
+  assert.deepEqual([await a.dialog.getByLabel('Starts at').inputValue(), await a.dialog.getByLabel('Ends at').inputValue()], ['13:00', '15:00']);
+  await a.dialog.getByLabel('Title').fill('Drawn'); await a.dialog.getByRole('button', { name: 'Basil' }).click();
+  await a.shot('form-colour');
+  await a.tap('Save'); await a.event('Drawn').waitFor();
+  assert.equal(google.all(ME).find((e) => e.summary === 'Drawn').colorId, '10');
+  await a.go('calendar/2026-12-28');
+  const was = held('site');
+  const let2 = await pull(a, await spot(a, 'Final'), 0, 48); await let2();
+  await a.page.getByText('2 people invited. Email them').waitFor();
+  await a.tap('Cancel'); await a.page.waitForTimeout(150);
+  assert.equal(held('site'), was);
+  assert.equal(await a.page.locator('.ghost, .leaving').count(), 0);
+});
+
+await check('a right click has a menu for events and for empty time, with colours', async () => {
+  await a.event('Final').click({ button: 'right' });
+  await a.shot('menu');
+  await a.page.getByRole('menuitemcheckbox', { name: 'Tomato' }).click();
+  await until('coloured', () => google.find(ME, 'site').colorId === '11');
+  await until('shown', async () => (await a.event('Final').evaluate((e) => getComputedStyle(e).borderLeftColor)) === 'rgb(213, 0, 0)');
+  assert.deepEqual(google.emails, []);
+  await a.tap('Undo');
+  await until('plain again', () => (google.find(ME, 'site').colorId ?? null) === null);
+  await a.event('Boxing Day observed').click({ button: 'right' });
+  assert.deepEqual(await a.page.getByRole('menuitem').allTextContents(), ['Details', 'Note']);
+  await a.page.keyboard.press('Escape');
+  await until('one day', async () => (await a.page.locator('.column').count()) === 1);
+  const box = await a.page.locator('.column').boundingBox();
+  await a.page.mouse.click(box.x + 300, box.y + 14 * 48 + 30, { button: 'right' });
+  await a.shot('menu-empty');
+  await a.page.getByRole('menuitem', { name: 'New event at 14:30' }).click();
+  assert.equal(await a.dialog.getByLabel('Starts at').inputValue(), '14:30');
+  await a.tap('Cancel');
+  await a.go('calendar/2026-12-31');
+  await a.event('Drag me').click({ button: 'right' }); await a.page.getByRole('menuitem', { name: 'Duplicate' }).click();
+  await until('two', async () => (await a.page.locator('.event', { hasText: 'Drag me' }).count()) === 2);
+  await a.event('Drag me').first().click({ button: 'right' }); await a.page.getByRole('menuitem', { name: 'Delete' }).click(); await a.tap('Delete event');
+  await until('one', async () => (await a.page.locator('.event', { hasText: 'Drag me' }).count()) === 1);
 });
 
 await check('delete asks first, can be backed out of, and keeps the note', async () => {
@@ -273,6 +369,38 @@ await check('phone: agenda first, the same note opens there, and offline still s
   await b.page.getByText('Offline. Showing your calendar as it was at').waitFor();
   await b.event('Final').waitFor();
   online = true;
+});
+
+await check('phone: a finger scrolls the day; held still first it moves an event, or opens the menu', async () => {
+  const c = await device(PHONE);
+  await connect(c);
+  google.put(ME, { id: 'finger', summary: 'Finger', ...time('2026-12-28', '14:00', '15:00') });
+  await c.go('calendar/2026-12-28'); await c.view('Day'); await c.wake(); await c.event('Finger').waitFor();
+  await spot(c, 'Finger');
+  await c.page.evaluate(() => { document.querySelector('.scroll').scrollTop = 6 * 48; });
+  const cdp = await c.page.context().newCDPSession(c.page), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const scrolled = () => c.page.evaluate(() => document.querySelector('.scroll').scrollTop);
+  let [x, y] = await spot(c, 'Finger');
+  const before = await scrolled();
+  await touch('touchStart', x, y); for (let i = 1; i <= 8; i++) await touch('touchMove', x, y - i * 12); await touch('touchEnd');
+  await c.page.waitForTimeout(500);
+  assert.ok((await scrolled()) > before + 40, 'scrolls');
+  assert.equal(held('finger'), 'Mon Dec 28 2026 14:00-15:00');
+  [x, y] = await spot(c, 'Finger');
+  await touch('touchStart', x, y); await c.page.waitForTimeout(550);
+  const still = await scrolled();
+  for (let i = 1; i <= 8; i++) await touch('touchMove', x, y + i * 6);
+  assert.equal(await scrolled(), still);
+  await touch('touchEnd');
+  await until('moved by finger', () => held('finger') === 'Mon Dec 28 2026 15:00-16:00');
+  await c.page.getByText('is now').waitFor();
+  await c.shot('phone-moved');
+  await c.page.waitForTimeout(350);
+  [x, y] = await spot(c, 'Finger');
+  await touch('touchStart', x, y); await c.page.waitForTimeout(550); await touch('touchEnd');
+  await c.page.getByRole('menuitem', { name: 'Delete' }).waitFor();
+  await c.shot('phone-menu');
+  await c.page.keyboard.press('Escape');
 });
 
 await check('disconnecting takes the calendar off this device', async () => {

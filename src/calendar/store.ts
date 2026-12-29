@@ -5,6 +5,8 @@ export interface CalendarInfo {
   id: string; name: string; color: string; writable: boolean; primary: boolean; shown: boolean;
   /** Where Google left off, and when this copy was last fetched whole. Zero when nothing is held. */
   token: string | null; loadedAt: number;
+  /** Which parts of events this copy was fetched with. */
+  parts?: number;
 }
 /** A note's id waiting to be written on its event in Google. */
 export interface Link { calendar: string; event: string; note: string }

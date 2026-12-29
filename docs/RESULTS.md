@@ -255,6 +255,7 @@ Built in the spec's order. **PDF, photos, Word, Google Docs, slides, sheets, web
 | Signing in with Google works on both devices | Owner, 29 December: Surface and phone both connected |
 | The calendar shows real events; adding, moving and editing work | Owner, 29 December: synced, can add, move and edit |
 | Deleting an event works, and asks first | |
+| Dragging events with the mouse, the pen and a finger; the right-click and held-finger menu; colours show in Google Calendar | |
 | Pinching and turning work with the pen in use | Failed twice, 29 December: jumpy, sometimes nothing. Rules replaced, to be tried again |
 | Each side of a selection stretches | |
 | Typed words stand on the lines, also on a page that was plain first | |

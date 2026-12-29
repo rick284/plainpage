@@ -114,6 +114,18 @@ dialog button.row { width: 100%; justify-content: flex-start; padding: 0 var(--u
 .event { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0; min-width: 0; min-height: 0; padding: 2px var(--u); overflow: hidden; text-align: left; line-height: 1.25; background: var(--paper); border: 1px solid var(--ink-2); border-left: 4px solid; }
 .column .event { position: absolute; }
 .event span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
+/* Moving and stretching by hand. */
+.calendar { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.by-pen .column, .by-pen .head { touch-action: none; }
+.column .movable::before, .column .movable::after { content: ''; position: absolute; left: 0; right: 0; height: 8px; max-height: 25%; cursor: ns-resize; }
+.column .movable::before { top: 0; }
+.column .movable::after { bottom: 0; }
+.event.leaving { opacity: 0.4; }
+.column .ghost { left: 0; width: 100%; }
+.event.ghost { pointer-events: none; z-index: 1; border-color: var(--ink); }
+.notice.after { border-bottom: 0; border-top: 1px solid var(--rule); }
+.event-colours { display: grid; grid-template-columns: repeat(6, 1fr); }
+.event-colours button { min-width: 0; padding: 0; }
 .now { position: absolute; left: 0; right: 0; height: 2px; background: var(--ink); pointer-events: none; }
 .agenda { padding: 0 calc(2 * var(--u)) calc(2 * var(--u)); }
 .agenda h2 { margin: calc(3 * var(--u)) 0 var(--u); }

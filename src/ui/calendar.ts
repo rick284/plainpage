@@ -1,12 +1,15 @@
-import { ChevronLeft, ChevronRight, Plus } from 'lucide';
-import { DAYS_AHEAD, DAYS_BACK } from '../calendar/calendar';
+import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Copy, NotebookPen, Pencil, Plus, Text, Trash2 } from 'lucide';
+import { canColour, canDelete, canEdit, DAYS_AHEAD, DAYS_BACK } from '../calendar/calendar';
+import { daysLater, timesFor } from '../calendar/move';
 import { titleOf } from '../calendar/note';
 import type { CalendarEvent } from '../calendar/store';
 import { addDays, boxes, clock, dayOf, isDay, nextToday, onDay, spanOf, startOf, weekOf, type Day } from '../calendar/times';
 import { recall, remember, type App } from './context';
 import { choose, show } from './dialog';
 import { button, h, iconButton } from './dom';
-import { eventDetails, newEvent } from './event';
+import { CalendarDrag, type Held } from './drag';
+import { changeEvent, coloursFor, deleteEvent, duplicateEvent, editEvent, eventDetails, newEvent, shownColour } from './event';
+import { openMenu, type MenuEntry, type MenuItem } from './menu';
 import { openNote } from './meeting';
 
 type ViewKind = 'day' | 'week' | 'agenda';
@@ -23,9 +26,13 @@ export async function calendarScreen(app: App, asked: string | undefined): Promi
   const saved = recall<ViewKind>('calendar', kinds[0]!);
   let kind = kinds.includes(saved) ? saved : kinds[0]!;
   const title = h('h1', { class: 'title' }), said = h('p', { class: 'notice', role: 'status' }), body = h('div', { class: 'days' });
+  const after = h('p', { class: 'notice after', role: 'status', hidden: true });
+  const chips = new WeakMap<HTMLElement, Held>();
+  let undo: (() => void) | null = null;
 
   function go(to: Day): void {
     day = to;
+    offerUndo(null);
     // Coming back from a note returns to the same day.
     history.replaceState(null, '', `#/calendar/${day}`);
     draw(true);
@@ -37,14 +44,68 @@ export async function calendarScreen(app: App, asked: string | undefined): Promi
     const el = h('button', { type: 'button', class: 'event', onclick: (ev) => { ev.stopPropagation(); open(e); } },
       h('span', { class: 'name' }, titleOf(e)), h('span', { class: 'detail' }, s.allDay ? 'All day' : from, e.location ? `, ${e.location}` : ''));
     // A narrow line of the calendar's colour, never a slab.
-    el.style.borderLeftColor = calendar.calendarOf(e)?.color ?? 'currentColor';
+    el.style.borderLeftColor = shownColour(app, e);
+    chips.set(el, { event: e, day: on });
+    if (canEdit(e, calendar.calendarOf(e))) el.classList.add('movable');
     return el;
   }
+
+  /** The half hour at a height on a day. */
+  function halfHour(column: HTMLElement, y: number): string {
+    const half = Math.min(47, Math.max(0, Math.floor((y - column.getBoundingClientRect().top) / (HOUR / 2))));
+    return `${String(Math.floor(half / 2)).padStart(2, '0')}:${half % 2 ? '30' : '00'}`;
+  }
+
+  /** Says what was done, with a way back. */
+  function offerUndo(back: (() => Promise<unknown>) | null, what = ''): void {
+    undo = back && (() => { offerUndo(null); void back(); });
+    after.hidden = !undo;
+    after.replaceChildren(...(undo ? [h('span', {}, what), button('Undo', () => undo?.())] : []));
+  }
+  async function change(e: CalendarEvent, changes: Parameters<typeof changeEvent>[2], what: string): Promise<void> {
+    offerUndo(null);
+    offerUndo(await changeEvent(app, e, changes), what);
+  }
+
+  /** What a right click, or a finger held still, offers. */
+  function menu(at: { x: number; y: number }, el: HTMLElement): void {
+    if (calendar.status === 'off') return;
+    const chip = el.closest<HTMLElement>('.event'), held = chip && chips.get(chip), column = el.closest<HTMLElement>('.column');
+    if (held) {
+      const { event: e } = held, info = calendar.calendarOf(e), own = canEdit(e, info);
+      const row = coloursFor(app, e).map(([id, label, colour]): MenuItem => ({ label, swatch: colour, on: (e.colorId ?? null) === id, run: () => void change(e, { colorId: id }, `Colour of "${titleOf(e)}" changed.`) }));
+      const entries: (MenuEntry | false)[] = [
+        { label: 'Details', node: Text, run: () => open(e) },
+        own && { label: 'Edit', node: Pencil, run: () => void editEvent(app, e) },
+        { label: 'Note', node: NotebookPen, run: () => void openNote(app, e) },
+        'line', ...(canColour(e, info) ? [{ row: row.slice(0, 6) }, { row: row.slice(6) }, 'line' as const] : []),
+        !!info?.writable && { label: 'Duplicate', node: Copy, run: () => void duplicateEvent(app, e) },
+        canDelete(e, info) && { label: 'Delete', node: Trash2, run: () => void deleteEvent(app, e) },
+      ];
+      openMenu(at, titleOf(e), entries.filter((x): x is MenuEntry => x !== false));
+      return;
+    }
+    const on = column?.dataset['day'] ?? el.closest<HTMLElement>('.head')?.dataset['day'] ?? day, time = column ? halfHour(column, at.y) : null;
+    openMenu(at, 'Calendar', [
+      { label: time ? `New event at ${Number(time.slice(0, 2))}${time.slice(2)}` : 'New event', node: Plus, run: () => add(on, time) },
+      { label: 'New all-day event', node: CalendarPlus, run: () => void newEvent(app, on, null, { allDay: true }) },
+      'line', { label: 'Today', node: CalendarDays, run: () => go(dayOf(new Date())) },
+      ...kinds.map((k): MenuItem => ({ label: NAMES[k], on: k === kind, run: () => { setKind(k); draw(true); } })),
+    ]);
+  }
+
+  const drag = new CalendarDrag(body, HOUR, {
+    heldBy: (el) => chips.get(el), mayMove: (e) => canEdit(e, calendar.calendarOf(e)), menu,
+    moved: (e, to) => change(e, timesFor(e, to), `"${titleOf(e)}" is now ${words(dayOf(to.start), { weekday: 'short', day: 'numeric', month: 'short' })}, ${clock(to.start)} to ${clock(to.end)}.`),
+    movedDays: (e, days) => change(e, daysLater(e, days), `"${titleOf(e)}" was moved.`),
+    drawn: async (on, from, length) => { if (calendar.status !== 'off') await newEvent(app, on, `${String(Math.floor(from / 60)).padStart(2, '0')}:${String(from % 60).padStart(2, '0')}`, { length }); },
+    done: () => draw(false),
+  });
 
   function hours(days: Day[]): HTMLElement {
     const now = new Date(), heads = days.length > 1;
     const column = (d: Day) => {
-      const el = h('div', { class: 'column', 'aria-label': words(d, { weekday: 'long', day: 'numeric', month: 'long' }), role: 'group' },
+      const el = h('div', { class: 'column', 'data-day': d, 'aria-label': words(d, { weekday: 'long', day: 'numeric', month: 'long' }), role: 'group' },
         ...boxes(calendar.events, d).map((b) => {
           const el = chip(b.event, d);
           Object.assign(el.style, { top: `${(b.top * HOUR) / 60}px`, height: `${(b.height * HOUR) / 60}px`, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` });
@@ -52,8 +113,7 @@ export async function calendarScreen(app: App, asked: string | undefined): Promi
         }),
         d === dayOf(now) && (() => { const line = h('div', { class: 'now' }); line.style.top = `${((now.getHours() * 60 + now.getMinutes()) * HOUR) / 60}px`; return line; })());
       el.addEventListener('click', (e) => {
-        const half = Math.min(47, Math.max(0, Math.floor((e.clientY - el.getBoundingClientRect().top) / (HOUR / 2))));
-        add(d, `${String(Math.floor(half / 2)).padStart(2, '0')}:${half % 2 ? '30' : '00'}`);
+        add(d, halfHour(el, e.clientY));
       });
       return el;
     };
@@ -62,7 +122,7 @@ export async function calendarScreen(app: App, asked: string | undefined): Promi
       ...Array.from({ length: 23 }, (_, i) => { const l = h('div', { class: 'hour' }); l.style.top = `${(i + 1) * HOUR}px`; return l; }),
       h('div', { class: 'gutter', 'aria-hidden': 'true' }, ...Array.from({ length: 23 }, (_, i) => { const t = h('span', { class: 'detail' }, `${i + 1}:00`); t.style.top = `${(i + 1) * HOUR}px`; return t; })),
       ...days.map(column));
-    const top = h('div', { class: 'heads' }, h('div', { class: 'gutter' }), ...days.map((d, i) => h('div', { class: 'head' },
+    const top = h('div', { class: 'heads' }, h('div', { class: 'gutter' }), ...days.map((d, i) => h('div', { class: 'head', 'data-day': d },
       heads && h('button', { type: 'button', 'aria-pressed': String(d === dayOf(now)), 'aria-label': words(d, { weekday: 'long', day: 'numeric', month: 'long' }), onclick: () => { setKind('day'); go(d); } }, words(d, { weekday: 'short', day: 'numeric' })),
       ...allDay[i]!.map((e) => chip(e, d)))));
     top.hidden = !heads && allDay[0]!.length === 0;
@@ -80,6 +140,8 @@ export async function calendarScreen(app: App, asked: string | undefined): Promi
   }
 
   function draw(fresh: boolean): void {
+    // Nothing changes under a hand that is dragging.
+    if (drag.busy && !fresh) return;
     if (fresh) length = AGENDA_DAYS;
     const scrolled = body.querySelector('.scroll')?.scrollTop;
     const week = weekOf(day), today = dayOf(new Date());
@@ -127,11 +189,19 @@ export async function calendarScreen(app: App, asked: string | undefined): Promi
   calendar.watch = () => draw(false);
   draw(true);
   void calendar.refresh();
-  return h('main', { class: 'calendar' },
+  const main = h('main', { class: 'calendar' },
     h('header', { class: 'bar' }, iconButton(ChevronLeft, 'Back', () => app.go('')), title,
       iconButton(ChevronLeft, 'Earlier', () => move(-1)), iconButton(ChevronRight, 'Later', () => move(1))),
-    said, body,
+    said, body, after,
     h('footer', { class: 'bar' }, button('Today', () => go(dayOf(new Date()))), viewButton, button('Calendars', () => void chooseCalendars()), h('span', { class: 'title' }), newButton));
+  const keys = (e: KeyboardEvent): void => {
+    if (!main.isConnected) { document.removeEventListener('keydown', keys); return; }
+    if (e.key.toLowerCase() !== 'z' || !(e.ctrlKey || e.metaKey) || e.shiftKey || !undo || document.querySelector('dialog')) return;
+    e.preventDefault();
+    undo();
+  };
+  document.addEventListener('keydown', keys);
+  return main;
 }
 
 /** The next event today, on My files. Not there when there is none. */

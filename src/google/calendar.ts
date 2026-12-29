@@ -12,6 +12,8 @@ export interface GoogleEvent {
   status?: string;
   summary?: string;
   description?: string;
+  /** Missing when it has the colour of its calendar. */
+  colorId?: string;
   location?: string;
   start?: When;
   end?: When;
@@ -27,12 +29,12 @@ export interface GoogleEvent {
   extendedProperties?: { private?: Record<string, string> };
 }
 export interface GoogleCalendar { id: string; summary?: string; summaryOverride?: string; backgroundColor?: string; accessRole?: string; selected?: boolean; primary?: boolean }
-export type Changes = Partial<Pick<GoogleEvent, 'summary' | 'description' | 'location' | 'start' | 'end' | 'attachments' | 'extendedProperties'>>;
+export type Changes = Partial<Pick<GoogleEvent, 'summary' | 'description' | 'location' | 'start' | 'end' | 'attachments' | 'extendedProperties'>> & { colorId?: string | null };
 /** Who Google emails about a change. Nobody, unless the person has just said so. */
 export type Tell = 'none' | 'all';
 
 const API = 'https://www.googleapis.com/calendar/v3';
-const EVENT = 'id,etag,status,summary,description,location,start,end,attendees(email,displayName,self,organizer,resource,responseStatus),attendeesOmitted,'
+const EVENT = 'id,etag,status,summary,description,location,colorId,start,end,attendees(email,displayName,self,organizer,resource,responseStatus),attendeesOmitted,'
   + 'organizer(self,email,displayName),guestsCanModify,recurringEventId,eventType,hangoutLink,htmlLink,attachments,extendedProperties/private';
 const JSON_TYPE = { 'content-type': 'application/json; charset=UTF-8' };
 

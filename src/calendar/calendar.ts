@@ -6,6 +6,8 @@ import { addDays, dayOf, spanOf, startOf } from './times';
 export const DAYS_BACK = 30, DAYS_AHEAD = 180;
 /** The dates held move on with a fresh copy this often. */
 const WHOLE_MS = 7 * 24 * 3600 * 1000;
+/** Goes up when more is asked of Google about each event, so that a copy made before is fetched again. */
+const PARTS = 2;
 export const NOTE_MARK = 'plainpageNote';
 
 export type CalendarStatus = 'off' | 'ok' | 'offline' | 'reconnect' | 'trouble';
@@ -21,7 +23,8 @@ const sameWhen = (a: When | undefined, b: When | undefined) => (b?.date ? a?.dat
 /** Whether an event already says what was being saved. True when an earlier try arrived but its answer was lost. */
 export function alreadyHas(event: GoogleEvent, c: Changes): boolean {
   return (['summary', 'description', 'location'] as const).every((f) => c[f] === undefined || (event[f] ?? '') === c[f])
-    && (['start', 'end'] as const).every((f) => c[f] === undefined || sameWhen(event[f], c[f]));
+    && (['start', 'end'] as const).every((f) => c[f] === undefined || sameWhen(event[f], c[f]))
+    && (c.colorId === undefined || (event.colorId ?? null) === c.colorId);
 }
 
 /** Whether Google would let this event be changed from here. */
@@ -29,6 +32,9 @@ export function canEdit(event: CalendarEvent, calendar: CalendarInfo | undefined
   if (!calendar?.writable || (event.eventType ?? 'default') !== 'default') return false;
   return !event.organizer || !!event.organizer.self || !!event.guestsCanModify;
 }
+
+/** A colour is only for oneself, so events one was invited to can have one too. */
+export const canColour = (event: CalendarEvent, calendar: CalendarInfo | undefined): boolean => !!calendar?.writable && (event.eventType ?? 'default') === 'default';
 
 /** Only events of one's own. Removing somebody else's would only hide it here, or answer their invitation. */
 export function canDelete(event: CalendarEvent, calendar: CalendarInfo | undefined): boolean {
@@ -100,7 +106,7 @@ export class Calendar {
           return {
             id: c.id, name: c.summaryOverride ?? c.summary ?? c.id, color: /^#[0-9a-f]{6}$/i.test(c.backgroundColor ?? '') ? c.backgroundColor! : '#5E5B54',
             writable: c.accessRole === 'owner' || c.accessRole === 'writer', primary: !!c.primary,
-            shown: old?.shown ?? (!!c.selected || !!c.primary), token: old?.token ?? null, loadedAt: old?.loadedAt ?? 0,
+            shown: old?.shown ?? (!!c.selected || !!c.primary), token: old?.parts === PARTS ? old.token : null, loadedAt: old?.loadedAt ?? 0, parts: PARTS,
           };
         });
       });

@@ -164,6 +164,10 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - Anyone invited means a question before each save. Closing the question saves nothing. New events have no guests, because inviting people is not offered.
 - All events can change words and times, but cannot move to other days or become all-day. That is done in Google Calendar.
 - Delete was added when the owner asked for it. It always asks first, asks before emailing guests, and stops if the event changed in Google since it was looked at. Only one's own events offer it. The note made for an event is kept.
+- Events are dragged in steps of 15 minutes: the middle moves, the top or bottom stretches, and empty time makes a new one. A finger must rest first, so that it can still scroll; resting and lifting opens the menu a right click does. The owner asked for all of this.
+- A dragged change offers Undo in a line at the foot of the calendar, except one made to all dates of a repeating event, whose dates Google then renames.
+- Event colours are Google's own eleven, since it keeps no others. They show as the narrow line, never a slab. Nobody is emailed about a colour. They can be set on events one was invited to.
+- When the app asks Google for more about each event, `PARTS` in `calendar.ts` goes up, so that the copy held is fetched again whole.
 - Which calendars show is chosen on the calendar screen, separately on each device.
 
 **Meeting notes**
