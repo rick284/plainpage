@@ -92,7 +92,7 @@ export function pagesFrom({ asset, sizes }: Brought, item: Id, numbers: readonly
   let order = after;
   return numbers.map((page) => {
     order = orderBetween(order, before);
-    return { id: ulid(), item, order, ...sizes[page - 1]!, paper: 'plain', layers: [{ id: ulid(), name: 'Ink', visible: true }], background: { file: asset.sha256, page, rotate: 0 } };
+    return { id: ulid(), item, order, ...sizes[page - 1]!, paper: 'plain', textWidth: 'full', layers: [{ id: ulid(), name: 'Ink', visible: true }], background: { file: asset.sha256, page, rotate: 0 } };
   });
 }
 

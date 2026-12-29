@@ -1,6 +1,6 @@
 import { ulid } from './id';
 import { orderBetween } from './order';
-import type { Id, Item, Layer, Page } from './types';
+import type { Id, Item, Layer, Page, TextWidth } from './types';
 
 export interface PageSize { id: string; name: string; width: number; height: number; mm: readonly [number, number] }
 
@@ -42,11 +42,12 @@ export function printSize(page: { width: number; height: number }): { width: num
 }
 
 /** What a new note's first page is like. */
-export interface PageStyle { width: number; height: number; paper?: string }
+export interface PageStyle { width: number; height: number; paper?: string; textWidth?: TextWidth }
 
-export function newPage(item: Id, { width, height, paper = 'plain' }: PageStyle, after: Page | null): Page {
+/** Words run right across a new page, unless a column was chosen for the page before it. */
+export function newPage(item: Id, { width, height, paper = 'plain', textWidth }: PageStyle, after: Page | null): Page {
   const layer: Layer = { id: ulid(), name: 'Ink', visible: true };
-  return { id: ulid(), item, order: orderBetween(after?.order ?? null, null), width, height, paper, layers: [layer] };
+  return { id: ulid(), item, order: orderBetween(after?.order ?? null, null), width, height, paper, textWidth: textWidth ?? after?.textWidth ?? 'full', layers: [layer] };
 }
 
 /** An item is made one field at a time, so later changes to different fields never clash. */

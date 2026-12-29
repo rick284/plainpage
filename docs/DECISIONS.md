@@ -338,3 +338,10 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - It is checked when the note opens, after each sync while it is open (at most every 15 seconds), and when it is closed. A note that is not open is not checked.
 - A new Doc has its one tab named Plainpage. In a Doc that has one already, the next is "Plainpage 2". A copy of a note, or one restored from a backup, is not linked.
 - My files says when a device is not syncing (asked for by the owner), after the phone had never been connected and nothing had said so.
+
+## Text width (30 December)
+
+- Typed words were held to about 68 letters a line on every page (`BUILD-SPEC.md` 4), which is less than half of an A3 page. The owner asked for the choice: **Full page** or **Column**, in Page setup.
+- New pages are Full page. One added after a page where Column was chosen is a column too.
+- Pages from before keep their column until changed, because their lines would break in other places and leave underlines and circles beside the wrong words. A page's `textWidth` is empty until then.
+- Page setup changes the width only when one of the two is tapped, so changing the lines or margin of all pages never moves words by surprise. A page whose words then need more room is made longer, in the same step for Undo.

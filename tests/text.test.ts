@@ -1,12 +1,13 @@
 import * as fc from 'fast-check';
 import { expect, test } from 'vitest';
 import { copyItem } from '../src/model/copy';
+import { newPage, PAGE_SIZES } from '../src/model/make';
 import type { StoredBlock, StoredItem, StoredPage } from '../src/model/reduce';
 import type { Stroke } from '../src/model/types';
 import { marked, partsOf } from '../src/recognise/read';
 import { Index, plain } from '../src/search/search';
 import { draftsFrom, numbered, numbersOf, relook, sortBlocks, textOf } from '../src/text/blocks';
-import { layoutText, lookOf, startOf } from '../src/text/layout';
+import { edges, layoutText, lookOf, startOf } from '../src/text/layout';
 
 const item = (id: string, more: Partial<StoredItem> = {}) => ({ id, kind: 'notebook', title: id, parent: null, tags: [], changedAt: 1, ...more }) as unknown as StoredItem;
 const page = (id: string, of: string, order: string, more: Partial<StoredPage> = {}) => ({ id, item: of, order, width: 1620, height: 2160, paper: 'plain', layers: [], changedAt: 1, ...more }) as unknown as StoredPage;
@@ -132,4 +133,18 @@ test('a tall page is cut between lines of writing, covering all of it', () => {
   const parts = partsOf(ink);
   expect(parts.length).toBe(3);
   for (let i = 0; i < 40; i++) expect(parts.some((p) => p.y0 <= i * 100 && p.y1 >= i * 100 + 60)).toBe(true);
+});
+
+test('words run across a new page. One from before there was a choice keeps its lines, and a column is passed on', () => {
+  const a3 = PAGE_SIZES.find((s) => s.name === 'A3')!, long = [block('b', 'p', 'word '.repeat(120))];
+  const old = { ...newPage('i', { ...a3, paper: 'margin-standard' }, null) };
+  delete old.textWidth;
+  const fresh = newPage('i', { ...a3, paper: 'margin-standard' }, old);
+  expect(fresh.textWidth).toBe('full');
+  expect(edges(old)).toEqual({ left: 249, width: 992 });
+  // As far from the right edge as every margin is.
+  expect(edges(fresh)).toEqual({ left: 249, width: a3.width - 249 - 96 });
+  // The same words on the same list, so what was laid out before is not used again.
+  expect(layoutText(fresh, long)!.boxes[0]!.lines.length).toBeLessThan(layoutText(old, long)!.boxes[0]!.lines.length / 2);
+  expect(newPage('i', a3, { ...old, textWidth: 'column' }).textWidth).toBe('column');
 });

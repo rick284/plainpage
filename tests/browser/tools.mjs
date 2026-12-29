@@ -448,6 +448,32 @@ await check('page setup: lines, margin and size from the menus, for one page or 
   await page.getByText(/This page kept its size/).waitFor();
 });
 
+await check('page setup: words run across an A3 page or down a column, and Undo puts it back', async () => {
+  await newNote();
+  await more('Page setup'); await tap('A3'); await tap('Standard'); await tap('Margin line'); await tap('Apply'); await settled();
+  await tap('Full page'); await settled();
+  await tap('Type');
+  await page.keyboard.type(`${'Steel arrives on Monday and the crane is booked for the day after. '.repeat(9)}`); await page.keyboard.press('Enter'); await page.keyboard.type('Second');
+  await page.keyboard.press('Escape'); await settled();
+  // How far across there are words, as a share of the page.
+  const reach = () => page.evaluate(() => { const c = document.querySelector('.paper'), g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data; let left = c.width, right = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 250) { const x = (i / 4) % c.width; left = Math.min(left, x); right = Math.max(right, x); } return right - left; });
+  const wide = await reach();
+  await shot('text-wide');
+  await more('Page setup');
+  assert.equal(await page.getByRole('group', { name: 'Text width' }).getByRole('button', { name: 'Full page' }).getAttribute('aria-pressed'), 'true');
+  await shot('text-width-setup');
+  await tap('Column'); await tap('Apply'); await settled();
+  await shot('text-column');
+  const column = await reach();
+  assert.ok(wide > column * 2.1 && wide < column * 2.5, `${wide} and ${column}`);
+  await tap('New page'); await settled();
+  await more('Page setup');
+  assert.equal(await page.getByRole('group', { name: 'Text width' }).getByRole('button', { name: 'Column' }).getAttribute('aria-pressed'), 'true');
+  await tap('Cancel');
+  await tap('Undo'); await tap('Undo'); await settled();
+  assert.ok(Math.abs(await reach() - wide) < 3);
+});
+
 await check('page setup: a planner has the hours and dates asked for, and each page added goes on from the last', async () => {
   const papers = () => page.evaluate(() => new Promise((resolve) => {
     const q = indexedDB.open('plainpage');

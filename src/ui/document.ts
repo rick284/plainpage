@@ -670,7 +670,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     if ('pages' in got) return bring(got.pages);
     const where = await choose<'before' | 'after'>('Where should the words go?', [{ label: 'New pages, after this one', value: 'after' }, { label: 'New pages, before this one', value: 'before' }]);
     if (!where || stopped) return;
-    const { page } = session, made = overPages(item, { width: page.width, height: sizeOf(page)?.height ?? page.height, paper: page.background ? 'plain' : page.paper }, got.words);
+    const { page } = session, made = overPages(item, { width: page.width, height: sizeOf(page)?.height ?? page.height, paper: page.background ? 'plain' : page.paper, ...(page.textWidth ? { textWidth: page.textWidth } : {}) }, got.words);
     session.insertPages((after, before) => { let order = after; return made.map((m) => ({ ...m.page, order: (order = orderBetween(order, before)) })); }, where === 'before', made.flatMap((m) => m.blocks));
     if (got.note) say(got.note);
   }

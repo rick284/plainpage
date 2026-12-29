@@ -22,7 +22,7 @@ const UNDER = 0.07, THROUGH = -0.24, THICK = 0.05;
 const MEASURE = 31;
 export const INDENT = 1.5;
 
-type Sheet = Pick<Page, 'width' | 'height' | 'paper' | 'heading' | 'textTop'>;
+type Sheet = Pick<Page, 'width' | 'height' | 'paper' | 'heading' | 'textTop' | 'textWidth'>;
 export type Measure = (text: string, font: string) => number;
 interface Piece { text: string; x: number; font: string; color: string; size: number; mark?: string; underline?: boolean; strike?: boolean; /** How far above the others it stands. */ rise?: number; /** Added to each space, to fill the line. */ space?: number }
 interface Line { y: number; pieces: Piece[] }
@@ -132,7 +132,8 @@ export function edges(page: Sheet): { left: number; width: number } {
   const margin = marginOf(page.width);
   // Words keep clear of the line down a page with a margin.
   const left = page.paper.startsWith('margin') ? marginLine(page.width) + 24 : Math.round(margin + (page.paper === 'checklist' ? 64 : /^(day|week)/.test(page.paper) ? 128 : 0));
-  return { left, width: Math.min(page.width - left - margin, MEASURE * baseSize(page)) };
+  const most = page.width - left - margin;
+  return { left, width: page.textWidth === 'full' ? most : Math.min(most, MEASURE * baseSize(page)) };
 }
 
 /** The first line at or below `y` that sits on the paper's own lines. */
@@ -237,7 +238,7 @@ let kept = new WeakMap<readonly StoredBlock[], { key: string; layout: TextLayout
 /** Where each paragraph goes. Null when there are none. The same list on the same page gives the same object. */
 export function layoutText(page: Sheet, blocks: readonly StoredBlock[], find: Measure = measure): TextLayout | null {
   if (blocks.length === 0) return null;
-  const key = [page.width, page.paper, page.textTop, page.heading?.height].join();
+  const key = [page.width, page.paper, page.textTop, page.textWidth, page.heading?.height].join();
   const known = kept.get(blocks);
   if (known?.key === key) return known.layout;
   const { left, width } = edges(page), boxes: TextBox[] = [];

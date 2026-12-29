@@ -49,6 +49,9 @@ export interface DocLink {
 
 export interface Layer { id: Id; name: string; visible: boolean }
 
+/** Right across to the margin, or a column of about 68 letters. */
+export type TextWidth = 'full' | 'column';
+
 export interface Page {
   id: Id;
   item: Id;
@@ -63,6 +66,8 @@ export interface Page {
   heading?: Heading;
   /** Where typed text begins, when it is not at the usual place: below ink that was there first. */
   textTop?: number;
+  /** How far across typed words run. Pages from before there was a choice have none, and keep their column. */
+  textWidth?: TextWidth;
   /** Handwriting on this page, turned into text and checked. The ink stays the master. */
   reading?: Reading;
 }
