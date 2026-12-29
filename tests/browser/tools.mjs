@@ -388,9 +388,82 @@ await check('holding still turns a rough circle into a neat one, and a quick one
   assert.ok(spread < 16, String(spread));
 });
 
+await check('page setup: lines, margin and size from the menus, for one page or all, never losing ink', async () => {
+  await newNote();
+  await usePen('B'); await draw(300, 200); await penAway();
+  await tap('New page'); await settled(); await draw(300, 200); await penAway();
+  const pagesNow = () => page.evaluate(() => new Promise((resolve) => {
+    const q = indexedDB.open('plainpage');
+    q.onsuccess = () => { const g = q.result.transaction('pages').objectStore('pages').getAll(); g.onsuccess = () => { q.result.close(); resolve(JSON.stringify(g.result)); }; };
+  }));
+  await more('Page setup');
+  await tap('Standard'); await tap('Margin line'); await tap('All 2 pages');
+  await shot('page-setup');
+  await tap('Apply'); await settled();
+  assert.equal((await pagesNow()).split('margin-standard').length - 1 >= 2, true);
+  assert.ok(await inked(200, 300, 900, 500) > 400);
+  await shot('margin-standard');
+  // One step back for all of them.
+  await tap('Undo'); await settled();
+  assert.equal(await inked(500, 400, 600, 300), 0);
+  // From a right click, this page only, on its side. The line stays where it was.
+  await page.mouse.click(700, 600, { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Page setup' }).click();
+  await tap('A4'); await tap('Landscape'); await tap('Apply'); await settled();
+  assert.match(await pagesNow(), /2674/);
+  await tap('Undo'); await settled();
+  // Too small for what is on it.
+  await draw(1100, 500, 120); await penAway();
+  await more('Page setup'); await tap('A6'); await tap('Apply');
+  await page.getByText(/This page kept its size/).waitFor();
+});
+
+await check('a hand on the page: what it moved before the pen came is put back, and a palm never moves it', async () => {
+  await newNote();
+  await more('Page setup'); await tap('Wide'); await tap('Apply'); await settled();
+  await usePen('B'); await draw(400, 300); await penAway();
+  const look = () => page.evaluate(() => { const c = document.querySelector('.paper'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.reduce((h, v, i) => (h * 31 + v * (i % 97)) % 1000000007, 7); });
+  const fake = (steps) => page.evaluate(async (list) => {
+    const host = document.querySelector('.page');
+    host.setPointerCapture = () => {};
+    for (const [type, id, pointerType, x, y, wait = 0, size = 20] of list) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      host.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType, clientX: x, clientY: y, buttons: /up|leave|cancel/.test(type) ? 0 : 1, pressure: 0.5, width: size, height: size, bubbles: true }));
+    }
+  }, steps);
+  const slide = (id, x, y, to, size) => [['pointerdown', id, 'touch', x, y, 0, size], ...[1, 2, 3].map((k) => ['pointermove', id, 'touch', x, y + ((to - y) * k) / 3, 20, size])];
+  const before = await look();
+  // Two parts of a hand land, move and spread. Then the pen hovers.
+  await fake([...slide(30, 700, 700, 560), ['pointerdown', 31, 'touch', 860, 760], ['pointermove', 31, 'touch', 980, 640, 20], ['pointermove', 30, 'touch', 600, 500, 20], ['pointermove', 31, 'touch', 1000, 600, 20]]);
+  assert.notEqual(await look(), before);
+  await fake([['pointermove', 9, 'pen', 500, 500]]);
+  assert.equal(await look(), before);
+  await fake([['pointerup', 30, 'touch', 600, 500], ['pointerup', 31, 'touch', 1000, 600], ['pointerleave', 9, 'pen', 500, 500]]);
+  // Moments after the pen lifts, one touch is the hand. Two fingers set down together still move the page.
+  await fake([...slide(32, 700, 700, 560).map((s, i) => (i === 0 ? [...s.slice(0, 5), 400, 20] : s)), ['pointerup', 32, 'touch', 700, 560]]);
+  assert.equal(await look(), before);
+  // Lifted just before the pen came.
+  await fake([...slide(33, 700, 700, 560).map((s, i) => (i === 0 ? [...s.slice(0, 5), 1000, 20] : s)), ['pointerup', 33, 'touch', 700, 560], ['pointermove', 9, 'pen', 500, 500, 60], ['pointerleave', 9, 'pen', 500, 500]]);
+  assert.equal(await look(), before);
+  // As wide as a palm, long after the pen, or growing into one. And one that Windows takes back.
+  await fake([['pointermove', 99, 'mouse', 5, 5, 1000], ...slide(34, 700, 700, 560, 120), ['pointerup', 34, 'touch', 700, 560], ...slide(35, 700, 700, 560), ['pointermove', 35, 'touch', 700, 540, 20, 110], ['pointerup', 35, 'touch', 700, 540], ...slide(36, 700, 700, 560), ['pointercancel', 36, 'touch', 700, 560]]);
+  assert.equal(await look(), before);
+  // A finger meant to move the page still does.
+  await fake([...slide(37, 700, 700, 560), ['pointerup', 37, 'touch', 700, 560]]);
+  assert.notEqual(await look(), before);
+  await more('Ignore fingers while writing');
+  const still = await look();
+  await fake([...slide(38, 700, 560, 700), ['pointerup', 38, 'touch', 700, 700]]);
+  assert.equal(await look(), still);
+  await tap('Pointer');
+  await fake([...slide(39, 700, 560, 700), ['pointerup', 39, 'touch', 700, 700]]);
+  assert.notEqual(await look(), still);
+  await more('Let fingers move the page');
+});
+
 await check('papers, layers and a longer page', async () => {
   await newNote();
-  for (const name of ['Ruled, narrow', 'Ruled, wide', 'Margin, narrow', 'Margin, wide', 'Grid', 'Dotted', 'Checklist', 'Day plan', 'Meeting']) {
+  for (const name of ['Ruled, narrow', 'Ruled, standard', 'Ruled, wide', 'Margin, standard', 'Margin, narrow', 'Margin, wide', 'Grid', 'Dotted', 'Checklist', 'Day plan', 'Meeting']) {
     await tap('Layers and paper');
     await tap(name);
     assert.ok(await inked(200, 100, 900, 700) > 400, name);
@@ -600,6 +673,8 @@ await check('turning: any amount, ink lands under the pen, circling works there,
   const label = async () => Number.parseInt(await page.getByTitle('Straighten').textContent(), 10);
   const turned = await label();
   assert.ok(turned > 25 && turned <= 41, String(turned));
+  // Nobody writes sooner than this after turning a page.
+  await page.waitForTimeout(450);
   const left = (await page.locator('.stage').boundingBox()).x;
   await draw(600, 400, 200); await settled();
   const lands = await inkAt();

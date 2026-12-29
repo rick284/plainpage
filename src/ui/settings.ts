@@ -119,7 +119,7 @@ export async function settingsScreen(app: App, signIn: URLSearchParams): Promise
       line('Phase 0 tests', h('ul', {}, link('/ink.html', 'Ink test'), link('/google.html', 'Google test'))),
       line('Licences', h('ul', {},
         link('/licences/inter.txt', 'Inter'), link('/licences/newsreader.txt', 'Newsreader'), link('/licences/caveat.txt', 'Caveat'), link('/licences/jetbrains-mono.txt', 'JetBrains Mono'),
-        link('/licences/pdfjs.txt', 'PDF.js'), link('/licences/pdf-lib.txt', 'pdf-lib'), link('/licences/foxit-fonts.txt', 'Foxit fonts'), link('/licences/liberation-fonts.txt', 'Liberation fonts'), link('/licences/lucide.txt', 'Lucide icons'))),
+        link('/licences/pdfjs.txt', 'PDF.js'), link('/licences/pdf-lib.txt', 'pdf-lib'), link('/licences/mammoth.txt', 'mammoth'), link('/licences/docx.txt', 'docx'), link('/licences/readability.txt', 'Readability'), link('/licences/foxit-fonts.txt', 'Foxit fonts'), link('/licences/liberation-fonts.txt', 'Liberation fonts'), link('/licences/lucide.txt', 'Lucide icons'))),
       h('p', { class: 'detail' }, `Built ${__BUILD__}`)));
 }
 

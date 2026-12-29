@@ -13,6 +13,14 @@ const SLOW_PINCH_MS = 400;
 const SLOW_PINCH_MOVE = 20;
 /** A pen held near keeps reporting. Silent for this long, it has gone, whether or not the device said so. */
 const PEN_SILENT_MS = 1500;
+/** So soon after the pen lifts away, one touch is the hand that holds it. Two fingers set down together still count. */
+const HAND_MS = 800;
+const TOGETHER_MS = 200;
+const TOGETHER_APART = 60;
+/** The page moved this little before the pen came: that was the hand landing. */
+const HAND_FIRST_MS = 400;
+/** Wider than any fingertip, on screen. Only asked where a pen is used. */
+const PALM = 80;
 const BARREL_BUTTON = 2;
 const ERASER_BUTTON = 32;
 /**
@@ -70,6 +78,10 @@ export class WebInkSurface implements InkSurface {
   #penNear = false;
   #penLeftAt = -Infinity;
   #penSeenAt = -Infinity;
+  /** A pen is used on this device, so a hand may rest on the page. */
+  penKnown = false;
+  /** A touch too soon after the pen to act on by itself. */
+  #early: { pointer: number; x: number; y: number; at: number } | null = null;
 
   constructor(
     private readonly host: HTMLElement,
@@ -172,6 +184,36 @@ export class WebInkSurface implements InkSurface {
     return this.#penDown || (this.#penNear && now - this.#penSeenAt < PEN_SILENT_MS) || now - this.#penLeftAt < PEN_GUARD_MS;
   }
 
+  /** Any sign of the pen. A hand often lands first, so whatever that moved is put back. */
+  #penHere(e: PointerEvent): void {
+    const fresh = !this.#penGuard(e.timeStamp);
+    this.#penNear = true;
+    this.#penSeenAt = e.timeStamp;
+    this.#early = null;
+    if (!this.penKnown) { this.penKnown = true; this.events.penFound?.(); }
+    if (this.#pointer !== null) return;
+    if (this.gestures.active) this.gestures.cancel(false);
+    else if (fresh && e.timeStamp - this.gestures.endedAt < HAND_FIRST_MS) this.gestures.takeBack();
+  }
+
+  #isPalm(e: PointerEvent): boolean { return this.penKnown && Math.max(e.width, e.height) > PALM; }
+
+  /** Whether a touch is the hand that holds the pen. */
+  #isHand(e: PointerEvent): boolean {
+    const { fingerDraws, reading, still } = this.#options, marking = !reading && !fingerDraws;
+    if (this.#isPalm(e) || (marking && still)) return true;
+    const first = this.#early;
+    this.#early = null;
+    if (!marking || this.gestures.active || e.timeStamp - this.#penLeftAt >= HAND_MS) return false;
+    const box = this.host.getBoundingClientRect();
+    if (first && e.timeStamp - first.at <= TOGETHER_MS && Math.hypot(e.clientX - first.x, e.clientY - first.y) >= TOGETHER_APART) {
+      this.gestures.down(first.pointer, first.x - box.left, first.y - box.top, first.at);
+      return false;
+    }
+    this.#early = { pointer: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp };
+    return true;
+  }
+
   #down = (e: PointerEvent): void => {
     e.preventDefault();
     const input = e.pointerType as InputKind;
@@ -180,11 +222,8 @@ export class WebInkSurface implements InkSurface {
       return;
     }
     if (input === 'pen') {
+      this.#penHere(e);
       this.#penDown = true;
-      this.#penNear = true;
-      this.#penSeenAt = e.timeStamp;
-      // Fingers already down give way to the pen.
-      if (this.#pointer === null) this.gestures.cancel();
       // The pen wins over a finger mark already under way.
       if (this.#live?.input === 'touch') this.#discard();
     }
@@ -284,7 +323,7 @@ export class WebInkSurface implements InkSurface {
   }
 
   #touchDown(e: PointerEvent): void {
-    if (this.#penGuard(e.timeStamp)) return;
+    if (this.#penGuard(e.timeStamp) || this.#isHand(e)) return;
     this.host.setPointerCapture(e.pointerId);
     const busy = this.#live !== null || this.#erasing !== null;
     if (!busy && !this.gestures.active && this.#options.fingerDraws && !this.#options.reading && this.#onPage(e)) {
@@ -318,11 +357,9 @@ export class WebInkSurface implements InkSurface {
   #move = (e: PointerEvent): void => {
     this.#over = e.pointerType === 'touch' ? null : this.#onHost(e);
     this.#showTip();
-    if (e.pointerType === 'pen') {
-      this.#penNear = true;
-      this.#penSeenAt = e.timeStamp;
-      if (this.#pointer === null) this.gestures.cancel();
-    }
+    if (e.pointerType === 'pen') this.#penHere(e);
+    // A hand often touches with one small part first, then settles.
+    else if (e.pointerType === 'touch' && this.gestures.active && this.#isPalm(e)) { clearTimeout(this.#menuTimer); this.gestures.cancel(false); return; }
     if (this.#pointer === e.pointerId) {
       const at = this.#onHost(e);
       this.gestures.move(e.pointerId, at.x, at.y, e.timeStamp);
@@ -372,6 +409,7 @@ export class WebInkSurface implements InkSurface {
   }
 
   #up = (e: PointerEvent): void => {
+    if (this.#early?.pointer === e.pointerId) this.#early = null;
     this.#release(e);
     if (this.#pointer === e.pointerId) {
       this.#pointer = null;
@@ -422,7 +460,8 @@ export class WebInkSurface implements InkSurface {
     if (this.#pointer === e.pointerId) this.#pointer = null;
     if (this.#point?.pointer === e.pointerId) this.#point = null;
     clearTimeout(this.#menuTimer);
-    this.gestures.cancel();
+    // Windows takes touches back when it sees that they were a hand.
+    this.gestures.cancel(e.pointerType !== 'touch');
     if (this.#erasing === e.pointerId) {
       this.#erasing = null;
       this.#clear();

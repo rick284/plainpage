@@ -1,6 +1,6 @@
 import { recall, remember } from './context';
 import { askColour } from './dialog';
-import { Eye, EyeOff, Trash2, Palette } from 'lucide';
+import { Eye, EyeOff, Trash2, Palette, SlidersHorizontal } from 'lucide';
 import { colourName, COLOURS, PAPERS, stepOf, TOOLS, widthAt, widthText } from '../model/tools';
 import type { Tool } from '../model/types';
 import { button, h, iconButton, swatch } from './dom';
@@ -129,7 +129,7 @@ export function eraserPanel(kind: EraserKind, change: (kind: EraserKind) => void
   ];
 }
 
-export function sheetPanel(session: DocumentSession): HTMLElement[] {
+export function sheetPanel(session: DocumentSession, setup: () => void): HTMLElement[] {
   const { layers, paper } = session.page, active = session.layer.id;
   const shown = layers.filter((l) => l.visible).length;
   return [
@@ -144,5 +144,6 @@ export function sheetPanel(session: DocumentSession): HTMLElement[] {
     }), button('Add layer', () => session.addLayer())),
     h('h2', {}, 'Paper'),
     h('div', { class: 'choices' }, ...PAPERS.map(([id, name]) => pressed(button(name, () => { if (id !== paper) session.setPage('paper', id); }), id === paper))),
+    h('div', { class: 'rows' }, button('Page setup: margin, size and more', setup, SlidersHorizontal)),
   ];
 }

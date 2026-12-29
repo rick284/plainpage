@@ -1,6 +1,10 @@
 import { tidyAngle } from './place';
 
 export interface GestureEvents {
+  /** The first finger has landed. */
+  begin?(): void;
+  /** It was a hand coming to rest, not a gesture. Put the page back as it was at `begin`. */
+  takeBack?(): void;
   move(dx: number, dy: number): void;
   zoom(factor: number, x: number, y: number): void;
   /** Turned about a point, in radians. */
@@ -65,6 +69,7 @@ export class Gestures {
     if (this.#fingers.size === 0) {
       const { width, height } = this.size();
       this.#startedAt = time;
+      this.events.begin?.();
       this.#most = 0;
       this.#isTap = true;
       this.#taken = false;
@@ -125,6 +130,8 @@ export class Gestures {
     this.events.move(dx, dy);
   }
 
+  /** When a brief movement of the page last ended. One that took longer was meant, whatever follows. */
+  endedAt = -Infinity;
   up(id: number, time: number): void {
     const finger = this.#fingers.get(id);
     if (!finger) return;
@@ -145,14 +152,21 @@ export class Gestures {
       const direction = x < 0 ? 'next' : 'previous';
       if (this.#swipes[direction]) this.events.swipe(direction);
     }
+    this.endedAt = this.#isTap || this.#taken || took > SWIPE_MS ? -Infinity : time;
     this.events.end();
   }
 
-  cancel(): void {
+  /** `meant` is false when the fingers turn out to be a hand coming to rest. */
+  cancel(meant = true): void {
     if (this.#fingers.size === 0) return;
     this.#fingers.clear();
     this.#moved.clear();
-    this.events.end();
+    if (meant || this.#isTap) this.events.end(); else this.takeBack();
+  }
+
+  takeBack(): void {
+    this.endedAt = -Infinity;
+    this.events.takeBack?.();
   }
 
   #take(action: () => void): void {

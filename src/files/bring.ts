@@ -16,7 +16,7 @@ const THUMB = 200;
 /** Something to tell the person, in plain words. */
 export class Refused extends Error {}
 
-export interface Brought { asset: Asset; /** The size of each page, in page units. */ sizes: { width: number; height: number }[] }
+export interface Brought { asset: Asset; /** The Word file or the like that it was made from. */ from?: Asset; /** The size of each page, in page units. */ sizes: { width: number; height: number }[] }
 
 export function pageSize({ width, height }: { width: number; height: number }): { width: number; height: number } {
   const w = Math.round(Math.min(WIDEST, Math.max(NARROWEST, width * PER_POINT)));
@@ -44,14 +44,28 @@ export function kindOf(bytes: Uint8Array): string | null {
   return null;
 }
 
+export function checkSize(bytes: number, name: string): void {
+  if (bytes > MOST_BYTES) throw new Refused(`${name} is ${sizeText(bytes)}. The most a file can be is ${sizeText(MOST_BYTES)}.`);
+}
+
+/** Puts a file of any kind safely on this device, as it is. */
+export async function store(shelf: Shelf, file: Blob, name: string, mime: string, origin: Asset['origin']): Promise<Asset> {
+  checkSize(file.size, name);
+  const bytes = new Uint8Array(await file.arrayBuffer()), sha256 = await shaOf(bytes);
+  if (!(await shelf.has(sha256))) await shelf.put(sha256, new Blob([bytes as BlobPart], { type: mime }));
+  return { sha256, mime, name, bytes: bytes.length, origin };
+}
+
+export const assetOps = ({ asset, from }: Brought): NewOp[] => [...(from ? [{ t: 'asset.put' as const, a: from }] : []), { t: 'asset.put', a: asset }];
+
 /** Checks a file, reads its pages and puts it safely on this device. Nothing refers to it yet. */
-export async function bringIn(shelf: Shelf, file: Blob, name: string, origin: Asset['origin']): Promise<Brought> {
-  if (file.size > MOST_BYTES) throw new Refused(`${name} is ${sizeText(file.size)}. The most a file can be is ${sizeText(MOST_BYTES)}.`);
+export async function bringIn(shelf: Shelf, file: Blob, name: string, origin: Asset['origin'], from?: Asset): Promise<Brought> {
+  checkSize(file.size, name);
   const bytes = new Uint8Array(await file.arrayBuffer()), mime = kindOf(bytes);
   if (!mime) throw new Refused(`${name} is not a PDF or a photo.`);
-  const sizes = mime === 'application/pdf' ? await pagesIn(bytes, name) : [await photoIn(new Blob([bytes as BlobPart], { type: mime }), name)], sha256 = await shaOf(bytes);
-  if (!(await shelf.has(sha256))) await shelf.put(sha256, new Blob([bytes as BlobPart], { type: mime }));
-  return { asset: { sha256, mime, name, bytes: bytes.length, origin }, sizes };
+  const sizes = mime === 'application/pdf' ? await pagesIn(bytes, name) : [await photoIn(new Blob([bytes as BlobPart], { type: mime }), name)];
+  const asset = await store(shelf, new Blob([bytes as BlobPart]), name, mime, origin);
+  return { asset: { ...asset, ...(from ? { derivedFrom: from.sha256 } : {}) }, ...(from ? { from } : {}), sizes };
 }
 
 async function photoIn(blob: Blob, name: string): Promise<{ width: number; height: number }> {
@@ -86,7 +100,7 @@ export function pagesFrom({ asset, sizes }: Brought, item: Id, numbers: readonly
 export function documentOf(brought: Brought, parent: Id | null, numbers: readonly number[]): { id: Id; ops: NewOp[] } {
   const id = ulid(), title = brought.asset.name.replace(/\.[a-z0-9]{1,5}$/i, '').trim() || 'PDF';
   const pages = pagesFrom(brought, id, numbers);
-  return { id, ops: [{ t: 'asset.put', a: brought.asset }, ...itemOps(id, { kind: 'pdf', parent, title }), ...pages.map((p): NewOp => ({ t: 'page.put', p }))] };
+  return { id, ops: [...assetOps(brought), ...itemOps(id, { kind: 'pdf', parent, title }), ...pages.map((p): NewOp => ({ t: 'page.put', p }))] };
 }
 
 /** "1-3, 7" as page numbers, in that order. Null when it makes no sense. */
@@ -121,6 +135,7 @@ export async function describe(shelf: Shelf, sha: string): Promise<void> {
     await shelf.putAbout({ sha, pages: 1, text: [''], thumb: await small(sized(await openPhoto(blob), THUMB)) });
     return;
   }
+  if (blob.type !== 'application/pdf') { await shelf.putAbout({ sha, pages: 0, text: [], thumb: null }); return; }
   const pdf = await Pdf.open(new Uint8Array(await blob.arrayBuffer()));
   try {
     const text: string[] = [];

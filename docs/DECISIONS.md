@@ -256,3 +256,23 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - The right button never marks, whatever tool is in use. While typing, the browser's own menu stays, because it holds spelling and paste.
 - The menu's own keys work too: Ctrl with X, C, V, D and A, and Delete.
 - On the phone the lasso moved into More to make room. Nine buttons do not fit at 48 pixels, the smallest tap target.
+
+**Page setup and a resting hand**, asked for by the owner, 29 December 2026
+- Page setup sets lines, margin, size and which way up, for one page, those chosen, or all, as one step to undo. It is in More, the right-click menu, Layers and paper, and the pages view.
+- Lines gained Standard, 7.1 mm, between Narrow (6.2) and Wide (8.9). The margin line now also goes with plain, grid and dotted paper. Page names stay single words such as `margin-standard`, so older notes need no change.
+- A smaller size is refused where ink, a picture or a printed heading would end up past the edge. Pages made from a file keep the file's size. A page too long for the new size is made longer.
+- With "all pages", the size changes only if a size was tapped, so a new margin does not also resize pages.
+- A hand often lands before the pen is near enough to be seen. When the pen then comes, whatever the hand did to the page is put back. The same goes for a movement shorter than 0.6 seconds that ended up to 0.4 seconds before the pen came, and for touches Windows itself takes back.
+- For 0.8 seconds after the pen leaves, one finger does nothing. Two set down together still move the page.
+- Where a pen has been used, a touch wider than 80 pixels is a palm.
+- More has "Ignore fingers while writing", for anyone who would rather the page never moved by touch. The Pointer still lets fingers move it.
+
+**Word, Google Docs, slides and sheets**
+- Dependencies: `mammoth` reads the words of a Word file, `docx` writes one, `@mozilla/readability` finds the article in a web page. The first two are fetched only when used.
+- "Use the text" and "Word" need no Google. Only turning a file into pages does.
+- The HTML that mammoth gives is parsed off screen and turned into our own paragraphs. It is never shown.
+- A temporary copy in Drive is marked as ours and temporary, and deleted for good after use. One left behind by a crash goes at the next conversion, once an hour old. Nothing without that mark can be deleted.
+- Send makes a new file every time, so "never replace a file changed since" always holds. The device's own downloads add the number.
+- In a Word file or Google Doc, ink is a picture placed after the paragraph it starts beside. A page made from a file goes in whole, as a picture.
+- Google's file chooser needs Google's own scripts. It runs in a frame, on a page from our server with its own rules, so the app's page still loads no script but its own. It needs an API key, `GOOGLE_PICKER_KEY`, which only the signed-in owner's browser is given.
+- The security rules now also allow `docs.googleapis.com` and frames from our own site.

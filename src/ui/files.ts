@@ -1,5 +1,5 @@
 import { PAPERS } from '../model/tools';
-import { ArrowDownUp, CalendarDays, ChevronLeft, CopyPlus, FileInput, FileText, Folder, FolderInput, FolderPlus, LayoutGrid, List, Maximize2, Menu, Notebook, PencilLine, Plus, RefreshCw, Search, Settings, SquareCheck, Star, Tag, Trash2 } from 'lucide';
+import { ArrowDownUp, CalendarDays, ChevronLeft, Cloud, CopyPlus, FileInput, FileText, Folder, FolderInput, FolderPlus, LayoutGrid, List, Maximize2, Menu, Notebook, PencilLine, Plus, RefreshCw, Search, Settings, SquareCheck, Star, Tag, Trash2 } from 'lucide';
 import { todayStrip } from './calendar';
 import { ulid } from '../model/id';
 import { itemOps } from '../model/make';
@@ -11,7 +11,7 @@ import { button, h, iconButton } from './dom';
 import { onRightClick, openMenu } from './menu';
 import { KIND_NAMES, shape } from './shapes';
 import { askTags } from './tags';
-import { newDocument, PDF, PHOTO, pickFile, take } from './bring';
+import { FILES, openNew, pickFile, take, takeFromDrive } from './bring';
 import { copyItem } from '../model/copy';
 import { needsPerson, syncLine, syncText } from './sync';
 import { moveTargets, parentOf, pathTo, sortItems, trashedBy, type Sort, type SortBy } from '../model/library';
@@ -47,7 +47,7 @@ function onHold(el: HTMLElement, held: () => void): void {
 export interface Gathered { route: string; title: string; back: string; empty: string; match(item: StoredItem): boolean }
 export const NOTEBOOKS: Gathered = { route: 'notebooks', title: 'Notebooks', back: '', empty: 'No notebooks yet.', match: (i) => i.kind === 'notebook' };
 export const FAVOURITES: Gathered = { route: 'favourites', title: 'Favourites', back: '', empty: 'No favourites yet. Hold a note, then tap Favourite.', match: (i) => i.favourite === true };
-export const PDFS: Gathered = { route: 'pdfs', title: 'PDFs', back: '', empty: 'No PDFs yet. Tap + New in My files, then PDF or photo.', match: (i) => i.kind === 'pdf' };
+export const PDFS: Gathered = { route: 'pdfs', title: 'PDFs', back: '', empty: 'No PDFs yet. Tap + New in My files, then File from this device.', match: (i) => i.kind === 'pdf' };
 export const tagged = (tag: string): Gathered => ({ route: `tag/${encodeURIComponent(tag)}`, title: tag, back: 'tags', empty: 'Nothing has this tag now.', match: (i) => (i.tags ?? []).includes(tag) });
 
 export async function filesScreen(app: App, folder: Id | null, gathered: Gathered | null = null): Promise<HTMLElement> {
@@ -88,15 +88,17 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
   }
 
   async function add(): Promise<void> {
-    const kind = await choose<'notebook' | 'quick' | 'folder' | 'file'>('New', [
+    const kind = await choose<'notebook' | 'quick' | 'folder' | 'file' | 'drive'>('New', [
       { label: 'Notebook', value: 'notebook', node: Notebook, note: 'Lined, plain, grid and more' },
       { label: 'Quick sheet', value: 'quick', node: FileText, note: PAPERS.find(([id]) => id === lastPaper())![1] },
       { label: 'Folder', value: 'folder', node: FolderPlus },
-      { label: 'PDF or photo', value: 'file', node: FileInput, note: 'From this device' },
+      { label: 'File from this device', value: 'file', node: FileInput, note: 'PDF, photo, Word and more' },
+      { label: 'File from Google Drive', value: 'drive', node: Cloud },
     ]);
-    if (kind === 'file') {
-      const file = await pickFile(`${PDF},${PHOTO}`), brought = file && (await take(app, file));
-      if (brought) await newDocument(app, brought, parent);
+    if (kind === 'file' || kind === 'drive') {
+      const file = kind === 'file' ? await pickFile(FILES) : null;
+      const got = kind === 'drive' ? await takeFromDrive(app) : file && (await take(app, file));
+      if (got) await openNew(app, got, parent);
       void app.files.run();
     } else if (kind) await make(kind);
   }

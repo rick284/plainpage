@@ -7,7 +7,7 @@ const MARGIN = 96;
 const RED = '#D29C94';
 
 /** Spacing of printed lines, for anything that must land on them. */
-export const LINE_STEPS: Readonly<Record<string, number>> = { 'ruled-narrow': 56, 'ruled-wide': 80, 'margin-narrow': 56, 'margin-wide': 80, grid: 54, dotted: 54, checklist: 80, meeting: 72 };
+export const LINE_STEPS: Readonly<Record<string, number>> = { 'ruled-narrow': 56, 'ruled-standard': 64, 'ruled-wide': 80, 'margin-narrow': 56, 'margin-standard': 64, 'margin-wide': 80, grid: 54, dotted: 54, 'margin-grid': 54, 'margin-dotted': 54, checklist: 80, meeting: 72 };
 
 export const marginOf = (width: number) => (width < 1200 ? MARGIN / 2 : MARGIN);
 /** Where the line down the left of a page with a margin falls: 25 mm in, or 14 mm on a pocket page. */
@@ -49,6 +49,15 @@ export function drawPaper(ctx: CanvasRenderingContext2D, paper: string, width: n
   // The pocket page is narrower, so its lines sit closer to the edge.
   const margin = marginOf(width);
   ctx.save();
+  if (paper.startsWith('margin-')) {
+    ctx.beginPath();
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 2.5;
+    ctx.moveTo(marginLine(width), 0);
+    ctx.lineTo(marginLine(width), height);
+    ctx.stroke();
+    if (/plain|grid|dotted/.test(paper)) paper = paper.slice('margin-'.length);
+  }
   ctx.strokeStyle = RULE;
   ctx.fillStyle = TEXT;
   ctx.lineWidth = 1.5;
@@ -63,15 +72,9 @@ export function drawPaper(ctx: CanvasRenderingContext2D, paper: string, width: n
   const label = (text: string, x: number, y: number) => { if (y > area.y0 - 40 && y < area.y1 + 40) ctx.fillText(text, x, y); };
 
   switch (paper) {
-    case 'ruled-narrow': case 'ruled-wide': case 'margin-narrow': case 'margin-wide': {
+    case 'ruled-narrow': case 'ruled-standard': case 'ruled-wide': case 'margin-narrow': case 'margin-standard': case 'margin-wide': {
       const step = LINE_STEPS[paper]!;
       for (let y = step * 2; y < height; y += step) across(y);
-      if (paper.startsWith('ruled')) break;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.strokeStyle = RED;
-      ctx.lineWidth = 2.5;
-      down(marginLine(width));
       break;
     }
     case 'grid':

@@ -96,7 +96,7 @@ export async function usePen(letter) {
 /** Lifts the pen right away from the page, and waits out the palm guard. */
 export async function penAway() {
   await pen('mouseMoved', 20, 20);
-  await page.waitForTimeout(350);
+  await page.waitForTimeout(850);
 }
 export const touch = (type, ...points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y, id]) => ({ x, y, id })) });
 /** Moves fingers in straight lines. Each is [x0, y0, x1, y1]. */

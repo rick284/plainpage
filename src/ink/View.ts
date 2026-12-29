@@ -31,6 +31,8 @@ const NEAR_MIDDLE = 40;
  * Shows one page in a window that can move and zoom. Ink is drawn once into square tiles, and
  * moving the page only copies tiles, so a full page costs the pen nothing.
  */
+export interface Held { page: Id | null; place: Place; free: boolean }
+
 export class View {
   /** Screen pixels for each page unit, and where the page's corner sits in the window. */
   place: Place = { scale: 1, x: 0, y: 0, angle: 0 };
@@ -130,6 +132,16 @@ export class View {
 
   /** From now until it is put back, the page can be moved past its edges. */
   loosen(): void { this.#free = true; }
+
+  /** Where the page lies now, to be put back if what moves it next was not meant. */
+  hold(): Held { return { page: this.#page?.id ?? null, place: this.place, free: this.#free }; }
+  putBack({ page, place, free }: Held): void {
+    if (page !== (this.#page?.id ?? null)) return;
+    this.place = place;
+    this.#free = free;
+    this.#handling = true;
+    this.settle();
+  }
 
   /** Puts a spot on the page at a spot in the window. */
   #pin(on: { x: number; y: number }, at: { x: number; y: number }): void {

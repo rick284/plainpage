@@ -224,7 +224,7 @@ await check('a PDF drawn on here opens there with its ink, unchanged, and the ph
   doc.addPage([595, 842]).drawRectangle({ x: 100, y: 642, width: 100, height: 100 });
   const bytes = Buffer.from(await doc.save());
   await a.home(); await a.tap('New');
-  const [chooser] = await Promise.all([a.page.waitForEvent('filechooser'), a.tap('PDF or photo')]);
+  const [chooser] = await Promise.all([a.page.waitForEvent('filechooser'), a.page.getByRole('button', { name: 'File from this device' }).click()]);
   await chooser.setFiles({ name: 'Bracket.pdf', mimeType: 'application/pdf', buffer: bytes });
   await a.page.waitForSelector('.document'); await a.page.waitForTimeout(500);
   await a.line(700, 500);

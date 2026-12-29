@@ -1,4 +1,5 @@
-import { ArrowLeft, ArrowRight, ChevronLeft, CopyPlus, FileOutput, Maximize2, Notebook, Plus, SquareCheck, Trash2, Undo2 } from 'lucide';
+import { ArrowLeft, ArrowRight, ChevronLeft, CopyPlus, FileOutput, Maximize2, Notebook, Plus, SquareCheck, Trash2, Undo2, SlidersHorizontal } from 'lucide';
+import { pageSetup } from './setup';
 import { finished } from '../ink/drawn';
 import { ulid } from '../model/id';
 import { trashedBy } from '../model/library';
@@ -71,6 +72,7 @@ export function pagesView(app: App, session: DocumentSession, parent: Id | null,
           { label: 'Move earlier', run: () => shift(-1, page.id), node: ArrowLeft, off: i === 0 },
           { label: 'Move later', run: () => shift(1, page.id), node: ArrowRight, off: i === last },
         ] : []),
+        { label: 'Page setup', run: () => void setup(ids), node: SlidersHorizontal },
         { label: 'Move to another note', run: () => void moveOut(ids), node: FileOutput, off: all },
         'line',
         { label: one ? 'Delete page' : `Delete ${ids.size} pages`, run: () => { chosen = null; session.removePages(ids); }, node: Trash2, off: all },
@@ -139,6 +141,13 @@ export function pagesView(app: App, session: DocumentSession, parent: Id | null,
   // Once a page is picked up, the finger moves it and no longer scrolls.
   el.addEventListener('touchmove', (e) => { if (drag) e.preventDefault(); }, { passive: false });
 
+  async function setup(ids: ReadonlySet<Id>): Promise<void> {
+    const said = await pageSetup(session, ids);
+    pictures.clear();
+    draw();
+    if (said) await choose(said, []);
+  }
+
   async function moveOut(ids: ReadonlySet<Id>): Promise<void> {
     const items = await app.store.items(), all = new Map(items.map((i) => [i.id, i]));
     const targets = items.filter((i) => i.id !== session.item && !trashedBy(i, all) && (i.kind === 'notebook' || i.kind === 'quick'));
@@ -178,6 +187,7 @@ export function pagesView(app: App, session: DocumentSession, parent: Id | null,
         limit(button('Earlier', () => shift(-1)), at < 1),
         limit(button('Later', () => shift(1)), at < 0 || at === ids.size - 1),
         limit(button('Duplicate', () => { const c = chosen!; chosen = null; void session.duplicatePages(c); }), !some),
+        limit(button('Page setup', () => void setup(chosen!)), !some),
         limit(button('Move', () => void moveOut(chosen!)), !some || all),
         limit(button('Delete', () => { const c = chosen!; chosen = null; session.removePages(c); }, Trash2), !some || all),
       ] : [h('span', { class: 'title' }), button('New page', () => session.addPage(), Plus)])));

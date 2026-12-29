@@ -12,12 +12,16 @@ export interface InkOptions {
   reading: boolean;
   /** Taps choose things. The pen and mouse also drag a box around them, and a finger does after holding still. */
   pointing: boolean;
+  /** Fingers do nothing at all while a pen or eraser is in use. */
+  still?: boolean;
 }
 
 /** A spot in page units, how near counts as touching it, and where it is in the window. */
 export interface PointedAt { x: number; y: number; reach: number; client: { x: number; y: number } }
 
 export interface InkSurfaceEvents {
+  /** The first sign of a pen on this device. */
+  penFound?(): void;
   started(): void;
   /** The pen lifted. Called before anything else happens to the stroke. */
   stroke(points: InkPoint[], input: InputKind): void;

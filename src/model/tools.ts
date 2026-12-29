@@ -62,7 +62,21 @@ export function colourName(color: string): string {
 }
 
 export const PAPERS = [
-  ['plain', 'Plain'], ['ruled-narrow', 'Ruled, narrow'], ['ruled-wide', 'Ruled, wide'],
-  ['margin-narrow', 'Margin, narrow'], ['margin-wide', 'Margin, wide'], ['grid', 'Grid'],
+  ['plain', 'Plain'], ['ruled-narrow', 'Ruled, narrow'], ['ruled-standard', 'Ruled, standard'], ['ruled-wide', 'Ruled, wide'],
+  ['grid', 'Grid'], ['margin-narrow', 'Margin, narrow'], ['margin-standard', 'Margin, standard'], ['margin-wide', 'Margin, wide'],
   ['dotted', 'Dotted'], ['checklist', 'Checklist'], ['day', 'Day plan'], ['meeting', 'Meeting'],
 ] as const;
+
+/** What is printed on a page, and whether a line runs down its left side. Kept as one name, as pages always have been. */
+export const LINES = [
+  ['plain', 'None'], ['narrow', 'Narrow'], ['standard', 'Standard'], ['wide', 'Wide'], ['grid', 'Grid'], ['dotted', 'Dotted'],
+  ['checklist', 'Checklist'], ['day', 'Day plan'], ['meeting', 'Meeting'],
+] as const;
+const RULED = ['narrow', 'standard', 'wide'], WITH_MARGIN = [...RULED, 'plain', 'grid', 'dotted'];
+export const canHaveMargin = (lines: string) => WITH_MARGIN.includes(lines);
+export function splitPaper(paper: string): { lines: string; margin: boolean } {
+  const [, kind, lines] = /^(ruled|margin)-(.+)$/.exec(paper) ?? [];
+  return { lines: lines ?? paper, margin: kind === 'margin' };
+}
+export const joinPaper = (lines: string, margin: boolean): string =>
+  (margin && canHaveMargin(lines) ? `margin-${lines}` : RULED.includes(lines) ? `ruled-${lines}` : lines);

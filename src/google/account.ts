@@ -8,6 +8,9 @@ export class Account {
 
   forget(): void { this.#token = null; }
 
+  /** For Google's own file chooser, which signs in for itself. */
+  token(): Promise<string> { return this.#access(); }
+
   async #access(): Promise<string> {
     if (this.#token && this.#token.until > Date.now()) return this.#token.text;
     const { accessToken, expiresIn } = await getAccess();
@@ -16,7 +19,7 @@ export class Account {
   }
 
   /** Throws a GoogleError whose code says what to do about it, such as 'offline', 'busy' or 'drive 404'. */
-  async ask(service: 'drive' | 'calendar', url: string, init: RequestInit = {}, wait = WAIT_MS, again = true): Promise<Response> {
+  async ask(service: 'drive' | 'calendar' | 'docs', url: string, init: RequestInit = {}, wait = WAIT_MS, again = true): Promise<Response> {
     const headers = new Headers(init.headers);
     headers.set('authorization', `Bearer ${await this.#access()}`);
     let reply: Response;
@@ -33,6 +36,7 @@ export class Account {
     const body = (await reply.json().catch(() => null)) as { error?: { errors?: { reason?: string }[] } } | null;
     const reason = body?.error?.errors?.[0]?.reason ?? '';
     if (reason === 'storageQuotaExceeded') throw new GoogleError('full');
+    if (reason === 'exportSizeLimitExceeded') throw new GoogleError('too-big');
     if (reply.status === 429 || reply.status >= 500 || /rateLimit|quotaExceeded/i.test(reason)) throw new GoogleError('busy');
     throw new GoogleError(`${service} ${reply.status}`);
   }

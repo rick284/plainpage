@@ -213,6 +213,14 @@ export class DocumentSession {
     this.#do([], this.#changed(field, value));
   }
 
+  /** Changes settings of several pages as one step. */
+  setPages(changes: ReadonlyMap<Id, Partial<Page>>): void {
+    const ops = (from: (p: Page, field: keyof Page) => unknown) => this.pages.flatMap((p) => Object.keys(changes.get(p.id) ?? {}).map((f): NewOp => ({ t: 'page.set', id: p.id, field: f, value: from(p, f as keyof Page) })));
+    const forward = ops((p, f) => changes.get(p.id)![f]);
+    if (forward.length === 0) return;
+    this.#do([], { after: this.pages.map((p) => ({ ...p, ...changes.get(p.id) })), show: this.page.id, forward, back: ops((p, f) => p[f]) });
+  }
+
   #changed<K extends keyof Page>(field: K, value: Page[K]) {
     const page = this.page, old = page[field];
     return {
@@ -232,7 +240,7 @@ export class DocumentSession {
   }
 
   /** Puts pages in beside the one being shown. `make` is told the places they go between. */
-  insertPages(make: (after: string | null, before: string | null) => Page[], before: boolean): void {
+  insertPages(make: (after: string | null, before: string | null) => Page[], before: boolean, words: readonly Block[] = []): void {
     const at = this.index + (before ? 0 : 1), low = this.pages[at - 1]?.order ?? null, high = this.pages[at]?.order ?? null;
     // Two devices can give neighbours the same key. Then there is no room between them, and all are numbered afresh.
     const room = low === null || high === null || low < high;
@@ -243,12 +251,12 @@ export class DocumentSession {
       pages = after.slice(at, at + pages.length);
     }
     if (pages.length === 0) return;
-    for (const p of pages) this.#blank(p.id);
+    for (const p of pages) { this.#blank(p.id); this.#text.set(p.id, sortBlocks(words.filter((b) => b.page === p.id))); }
     const old = new Map(this.pages.map((p) => [p.id, p.order])), moved = after.filter((p) => old.has(p.id) && old.get(p.id) !== p.order);
     const orders = (order: (p: Page) => string) => moved.map((p): NewOp => ({ t: 'page.set', id: p.id, field: 'order', value: order(p) }));
     this.#do([], {
       after, show: pages[0]!.id,
-      forward: [...pages.map((p): NewOp => ({ t: 'page.put', p })), ...orders((p) => p.order)],
+      forward: [...pages.map((p): NewOp => ({ t: 'page.put', p })), ...words.map((b): NewOp => ({ t: 'block.put', b })), ...orders((p) => p.order)],
       back: [...pages.map((p): NewOp => ({ t: 'page.remove', id: p.id })), ...orders((p) => old.get(p.id)!)],
     });
   }

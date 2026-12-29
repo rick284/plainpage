@@ -1,6 +1,6 @@
 import { behind } from '../ink/behind';
 import { followWords, type Printed } from '../ink/follow';
-import { ArrowDownToLine, BoxSelect, Camera, ChevronLeft, ChevronRight, ClipboardPaste, CopyPlus, Ellipsis, Eraser, FileText, Image, Lasso, Layers, Menu, MousePointer2, Paperclip, Plus, Redo2, Send, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
+import { ArrowDownToLine, BoxSelect, Camera, ChevronLeft, ChevronRight, ClipboardPaste, Cloud, CopyPlus, Ellipsis, Eraser, FileText, Image, Lasso, Layers, Menu, MousePointer2, Paperclip, Plus, Redo2, Send, SlidersHorizontal, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
 import { isInk, type Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
 import type { InkOptions, InkSurfaceEvents, PointedAt } from '../ink/InkSurface';
@@ -13,9 +13,12 @@ import { trashedBy } from '../model/library';
 import { itemOps, sizeOf, type PageSize } from '../model/make';
 import type { Id, Item } from '../model/types';
 import type { Touched } from '../store/idb';
-import { choosePages, during, handOver, layOut, PDF, PHOTO, pickFile, put, take, type Brought } from './bring';
-import { pagesFrom } from '../files/bring';
-import { flatPdf } from '../files/flat';
+import { choosePages, FILES, layOut, PHOTO, pickFile, put, take, takeFromDrive, type Brought, type Got } from './bring';
+import { assetOps, pagesFrom } from '../files/bring';
+import { sendAs } from './send';
+import { pageSetup } from './setup';
+import { overPages } from '../text/pages';
+import { orderBetween } from '../model/order';
 import { deviceSize, lastPaper, recall, remember, type App } from './context';
 import { askName, choose } from './dialog';
 import { button, h, icon, iconButton } from './dom';
@@ -119,6 +122,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   let printed: { page: Id | null; words: readonly Printed[] } = { page: null, words: [] };
 
   const ink: InkSurfaceEvents = {
+    penFound: () => remember('pen', true),
     started() { busy = true; selection?.close(); },
     stroke(points, input) {
       busy = false;
@@ -226,11 +230,12 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     openMenu(at.client, 'Page', [
       pasting,
       { label: 'Select all', run: selectAll, node: BoxSelect, keys: 'Ctrl+A', off: session.visible().length === 0 },
-      { label: 'Insert photo or PDF', run: () => void insert(), node: Paperclip },
+      { label: 'Insert photo or file', run: () => void insert(), node: Paperclip },
       'line',
       { label: 'Undo', run: () => void step('undo'), node: Undo2, off: !session.canUndo },
       { label: 'Redo', run: () => void step('redo'), node: Redo2, off: !session.canRedo },
       'line',
+      { label: 'Page setup', run: () => void setup(), node: SlidersHorizontal },
       { label: 'New page', run: act(() => session.addPage()), node: Plus },
       { label: 'Duplicate page', run: act(() => void session.duplicatePages(new Set([session.page.id]))), node: CopyPlus },
       { label: 'Delete page', run: act(deletePage), node: Trash2, off: session.pages.length < 2 },
@@ -244,13 +249,26 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     select(all);
   }
 
+  /** Lines, margin, size and which way up, for this page or all of them. */
+  async function setup(): Promise<void> {
+    if (busy) return;
+    selection?.close();
+    closeEditor();
+    panel.close();
+    const said = await pageSetup(session, null);
+    if (said) say(said);
+  }
+
   function deletePage(): void {
     if (session.pages.length < 2) { say('A note keeps at least one page. To delete the note, use its menu in My files.'); return; }
     session.removePages(new Set([session.page.id]));
     say('Page deleted. Undo brings it back.');
   }
 
+  let before = view.hold();
   const gestures = new Gestures({
+    begin() { before = view.hold(); },
+    takeBack() { view.putBack(before); moved(); },
     move(dx, dy) { view.moveBy(dx, dy); moved(); },
     zoom(factor, x, y) { view.zoomBy(factor, x, y); moved(); },
     // Words are typed on a straight page.
@@ -273,6 +291,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     canMove: (dx) => view.canMove(dx),
   }, () => ({ width: stage.clientWidth, height: stage.clientHeight }));
   const surface = new WebInkSurface(host, ink, gestures, brushOf(slots[pen]));
+  surface.penKnown = recall('pen', false);
 
   const spotAt = (client: { x: number; y: number }, finger = false): PointedAt => {
     const box = stage.getBoundingClientRect();
@@ -578,22 +597,33 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     selection?.close();
     editor?.flush();
     panel.close();
-    const what = await choose<'photo' | 'camera' | 'pdf'>('Insert', [
+    const what = await choose<'photo' | 'camera' | 'file' | 'drive'>('Insert', [
       { label: 'Photo', value: 'photo', node: Image },
       ...(phone ? [{ label: 'Take a photo', value: 'camera' as const, node: Camera }] : []),
-      { label: 'PDF', value: 'pdf', node: FileText, note: 'One page, some or all' },
+      { label: 'File', value: 'file', node: FileText, note: 'PDF, Word and more' },
+      { label: 'From Google Drive', value: 'drive', node: Cloud },
     ]);
     if (!what) return;
-    const file = await pickFile(what === 'pdf' ? PDF : PHOTO, what === 'camera'), brought = file && (await take(app, file, what === 'camera' ? 'camera' : 'device'));
-    if (brought && !stopped) await bring(brought);
+    const file = what === 'drive' ? null : await pickFile(what === 'file' ? FILES : PHOTO, what === 'camera');
+    const got = what === 'drive' ? await takeFromDrive(app) : file && (await take(app, file, { kind: what === 'camera' ? 'camera' : 'device', fetchedAt: Date.now() }));
+    if (got && !stopped) await add(got);
     void app.files.run();
+  }
+
+  async function add(got: Got): Promise<void> {
+    if ('pages' in got) return bring(got.pages);
+    const where = await choose<'before' | 'after'>('Where should the words go?', [{ label: 'New pages, after this one', value: 'after' }, { label: 'New pages, before this one', value: 'before' }]);
+    if (!where || stopped) return;
+    const { page } = session, made = overPages(item, { width: page.width, height: sizeOf(page)?.height ?? page.height, paper: page.background ? 'plain' : page.paper }, got.words);
+    session.insertPages((after, before) => { let order = after; return made.map((m) => ({ ...m.page, order: (order = orderBetween(order, before)) })); }, where === 'before', made.flatMap((m) => m.blocks));
+    if (got.note) say(got.note);
   }
 
   async function bring(brought: Brought): Promise<void> {
     const numbers = await choosePages(app, brought);
     const where = numbers && !stopped && (await put(brought, numbers));
     if (!numbers || !where || stopped) return;
-    app.saver.save([{ t: 'asset.put', a: brought.asset }]);
+    app.saver.save(assetOps(brought));
     if (where !== 'here') { session.insertPages((after, before) => pagesFrom(brought, session.item, numbers, after, before), where === 'before'); return; }
     const { page } = session, seen = boxOnPage(view.place, { x0: 0, y0: 0, x1: stage.clientWidth, y1: stage.clientHeight });
     const pictures = layOut(brought, numbers, { x0: Math.max(0, seen.x0), y0: Math.max(0, seen.y0), x1: Math.min(page.width, seen.x1), y1: Math.min(page.height, seen.y1) });
@@ -604,16 +634,12 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     say('Drag to move, pull a corner to resize. Tap beside it when done.');
   }
 
-  /** The whole note as one PDF, with the ink on the pages. */
   async function send(): Promise<void> {
     if (busy) return;
     editor?.flush();
     async function* each() { for (const page of session.pages) { const { ink, text } = await session.glance(page); yield { page, ink: [...ink], text }; } }
-    try {
-      const pdf = await during('Making the PDF', flatPdf(title, each(), (sha) => app.files.get(sha)));
-      const how = await handOver(new File([pdf], `${title.replace(/[<>:"/\\|?*]/g, '-')}.pdf`, { type: 'application/pdf' }));
-      if (how === 'saved') say('Saved with your downloads.');
-    } catch { say('The PDF could not be made. Nothing was changed. If a page has not arrived from Google Drive yet, try again once it has.'); }
+    const said = await sendAs(app, title, each);
+    if (said) say(said);
   }
 
   function openPages(): void {
@@ -688,6 +714,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       ...(clip.length > 0 ? [{ label: 'Paste', value: () => paste() }] : []),
       { label: 'New page', value: () => session.addPage(), node: Plus },
       ...(session.pages.length > 1 ? [{ label: 'Delete page', value: deletePage, node: Trash2 }] : []),
+      { label: 'Page setup', value: () => void setup(), node: SlidersHorizontal },
       { label: 'Go to page', value: scrub },
       ...(phone ? [{ label: strip ? 'Close writing strip' : 'Writing strip', value: strip ? closeStrip : openStrip }] : []),
       ...(view.isWhole ? [] : [{ label: 'Full page', value: () => { view.showWhole(); moved(); } }]),
@@ -700,6 +727,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       { label: 'Rename', value: () => void rename() },
       { label: 'Tags', value: () => void tag() },
       { label: favourite ? 'Remove from favourites' : 'Add to favourites', value: () => app.saver.save(itemOps(item, { favourite: !favourite })) },
+      ...(phone ? [] : [{ label: recall('still', false) ? 'Let fingers move the page' : 'Ignore fingers while writing', value: () => { remember('still', !recall('still', false)); refresh(); say(recall('still', false) ? 'Fingers and your hand now do nothing while a pen or eraser is chosen. With the Pointer, fingers still move the page.' : 'Fingers move the page again.'); } }]),
       { label: 'Move toolbar', value: () => void moveBar() },
       { label: 'Hide toolbar', value: () => { closeStrip(); barOpen = false; if (!phone) remember('bar', false); refresh(); } },
     ];
@@ -723,7 +751,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     back: iconButton(ChevronLeft, 'Previous page', act(() => void showPage(session.index - 1))),
     count: h('button', { type: 'button', class: 'icon count', onclick: act(openPages) }),
     forward: iconButton(ChevronRight, 'Next page', act(nextPage)),
-    sheet: iconButton(Layers, 'Layers and paper', () => { if (!busy) panel.toggle(anchor(tools.sheet), 'Layers and paper', () => sheetPanel(session)); }),
+    sheet: iconButton(Layers, 'Layers and paper', () => { if (!busy) panel.toggle(anchor(tools.sheet), 'Layers and paper', () => sheetPanel(session, () => { panel.close(); void setup(); })); }),
     more: iconButton(Ellipsis, 'More', () => { if (!busy) void more(); }),
   };
   const entry = (b: HTMLElement, name: string, fold?: number): ToolItem => ({ el: b, name, run: () => b.click(), ...(fold === undefined ? {} : { fold }) });
@@ -751,7 +779,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   function refresh(): void {
     const options: InkOptions = {
       mode: mode === 'eraser' ? (eraser === 'circle' ? 'lasso' : 'erase') : mode === 'lasso' ? 'lasso' : 'draw',
-      fingerDraws: phone, reading: !writing || mode === 'type' || mode === 'point' || adding(), pointing: writing && (mode === 'point' || adding()),
+      fingerDraws: phone, reading: !writing || mode === 'type' || mode === 'point' || adding(), pointing: writing && (mode === 'point' || adding()), still: !phone && recall('still', false),
     };
     if (selection) { selection.adding = adding(); selection.gathering = gathering; }
     for (const s of [surface, strip]) {

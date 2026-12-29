@@ -29,7 +29,7 @@ The tests are in the app under Menu, Settings, or at `/ink.html` and `/google.ht
 ## 4. Google (once, on a computer)
 
 1. Make a **new** Google Cloud project, signed in as the account whose Drive and Calendar you will use.
-2. Enable the **Google Drive API** and **Google Calendar API**. Docs and Picker can wait until Phase 6.
+2. Enable the **Google Drive API**, **Google Calendar API**, **Google Docs API** and **Google Picker API**.
 3. In the Google Auth Platform, choose **Personal** as the audience. The choice is permanent. If it is not offered, stop and tell Claude what you see.
 4. Under Data access, add `openid`, `drive.file`, `calendar.events` and `calendar.calendarlist.readonly`.
 5. Create a client of type **Web application**. Add this authorised redirect address, with your own site name:
@@ -42,6 +42,7 @@ The tests are in the app under Menu, Settings, or at `/ink.html` and `/google.ht
    | `GOOGLE_CLIENT_SECRET` | From Google |
    | `TOKEN_KEY` | 32 random bytes, base64 |
    | `SESSION_KEY` | A different 32 random bytes, base64 |
+   | `GOOGLE_PICKER_KEY` | An API key from Google, for choosing files in Drive. Limit it to the Google Picker API, and to the website `https://plain-page.netlify.app/*` |
 
    To make each key, run this in PowerShell, once per key:
    `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`

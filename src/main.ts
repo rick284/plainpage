@@ -78,7 +78,7 @@ const backdrops = new Backdrops((sha) => files.get(sha), /Android/i.test(navigat
 putBehind(backdrops);
 
 const app: App = {
-  store, saver, sync, backups, calendar, shelf, files, fresh: null, watch: null, persisted: null, offlineReady: null,
+  store, saver, sync, drive, backups, calendar, shelf, files, fresh: null, watch: null, persisted: null, offlineReady: null,
   phone: /Android/i.test(navigator.userAgent),
   go(route) {
     if (location.hash === `#/${route}`) void show();

@@ -2,7 +2,7 @@ import { Account, WAIT_MS } from './account';
 import { GoogleError } from './client';
 
 /** What the app asks of Drive. Files are found by the marks the app puts on them, never by name or place. */
-export type Kind = 'folder' | 'changes' | 'backup' | 'readme' | 'export' | 'file';
+export type Kind = 'folder' | 'changes' | 'backup' | 'readme' | 'export' | 'file' | 'temp';
 export interface DriveFile {
   id: string;
   name: string;
@@ -20,10 +20,13 @@ export interface NewFile {
   parent?: string;
   mime: string;
 }
+/** A file the person has chosen, or one Drive has just made for us. */
+export interface Found { id: string; name: string; mimeType: string; modifiedTime: string; size?: string; webViewLink?: string; trashed?: boolean }
 
 const API = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const FOLDER = 'application/vnd.google-apps.folder';
+const FOUND = 'id,name,mimeType,modifiedTime,size,webViewLink,trashed';
 const FIELDS = 'id,name,modifiedTime,createdTime,trashed,size,appProperties';
 /** Browsers let a small request finish after the app is closed. */
 const KEEPALIVE = 50_000;
@@ -114,10 +117,48 @@ export class Drive {
         method: 'POST', body: this.#about(file),
         headers: { 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-type': file.mime, 'x-upload-content-length': String(content.size) },
       });
-      const to = start.headers.get('location');
-      if (!to || new URL(to).origin !== 'https://www.googleapis.com') throw new GoogleError('drive upload');
-      await this.#ask(to, { method: 'PUT', headers: { 'content-type': file.mime }, body: content }, 30 * WAIT_MS);
+      await this.#ask(this.#session(start), { method: 'PUT', headers: { 'content-type': file.mime }, body: content }, 30 * WAIT_MS);
     });
+  }
+
+  /**
+   * Sends a file for Google to turn into one of its own kinds. Google chooses the ID, so a repeat
+   * after a lost reply makes a second one. Nothing is ever replaced.
+   */
+  async turnInto(as: string, file: Omit<NewFile, 'id'>, content: Blob): Promise<Found> {
+    const start = await this.#ask(`${UPLOAD}?uploadType=resumable&fields=${FOUND}`, {
+      method: 'POST', headers: { 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-type': file.mime, 'x-upload-content-length': String(content.size) },
+      body: JSON.stringify({ name: file.name, mimeType: as, appProperties: { plainpage: file.kind, ...file.marks }, ...(file.parent ? { parents: [file.parent] } : {}) }),
+    });
+    return (await (await this.#ask(this.#session(start), { method: 'PUT', headers: { 'content-type': file.mime }, body: content }, 10 * WAIT_MS)).json()) as Found;
+  }
+
+  /** Google's own kinds have no file to fetch, so they are written out as another kind. At most 10 MB. */
+  async exported(id: string, mime: string): Promise<Blob> {
+    const reply = await this.#ask(`${API}/${encodeURIComponent(id)}/export?${new URLSearchParams({ mimeType: mime })}`, {}, 5 * WAIT_MS);
+    try { return new Blob([await reply.arrayBuffer()], { type: mime }); } catch { throw new GoogleError('offline'); }
+  }
+
+  /** Any file this app may see. Null when it is gone. */
+  async look(id: string): Promise<Found | null> {
+    try { return (await (await this.#ask(`${API}/${encodeURIComponent(id)}?supportsAllDrives=true&fields=${FOUND}`)).json()) as Found; } catch (error) {
+      if (error instanceof GoogleError && error.code === 'drive 404') return null;
+      throw error;
+    }
+  }
+
+  /** For good, without the bin. Only for temporary copies this app made. */
+  async removeTemp(id: string): Promise<void> {
+    const file = await this.get(id);
+    if (file?.appProperties?.['plainpage'] === 'temp') await this.#ask(`${API}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  token(): Promise<string> { return this.account.token(); }
+
+  #session(start: Response): string {
+    const to = start.headers.get('location');
+    if (!to || new URL(to).origin !== 'https://www.googleapis.com') throw new GoogleError('drive upload');
+    return to;
   }
 
   /** To Drive's bin, where it stays for 30 days. */

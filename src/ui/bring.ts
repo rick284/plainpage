@@ -1,14 +1,24 @@
 import type { Bounds } from '../ink/brush';
 import type { Id, Placed } from '../model/types';
-import { bringIn, describe, documentOf, numbersText, pageNumbers, Refused, type Brought } from '../files/bring';
+import { bringIn, checkSize, describe, documentOf, kindOf, numbersText, pageNumbers, Refused, store, type Brought } from '../files/bring';
+import { DOC, OFFICE_FILES, officeOf, OWN, pagesOf, whyNot, type Office } from '../files/office';
+import type { Found } from '../google/drive';
+import type { Asset } from '../model/types';
+import { ulid } from '../model/id';
+import { itemOps } from '../model/make';
+import { wordsOf } from '../text/html';
+import { overPages } from '../text/pages';
+import type { Draft } from '../text/blocks';
 import { Pdf } from '../files/pdfs';
-import type { App } from './context';
+import { deviceSize, lastPaper, type App } from './context';
 import { choose, show } from './dialog';
 import { button, h } from './dom';
+import { fetched, fromDrive } from './drive';
 
 export type { Brought };
 export const PDF = 'application/pdf,.pdf';
 export const PHOTO = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif';
+export const FILES = `${PDF},${PHOTO},${OFFICE_FILES}`;
 /** More than this on one page would be too small to use. */
 const MOST_HERE = 12;
 
@@ -31,18 +41,86 @@ export async function during<T>(title: string, work: Promise<T>): Promise<T> {
   try { return await work; } finally { clearTimeout(timer); dialog.remove(); }
 }
 
-/** Checks a file and keeps it on this device. Says why if it cannot. */
-export async function take(app: App, file: File, kind: 'device' | 'camera' = 'device'): Promise<Brought | null> {
-  try {
-    const brought = await during(`Bringing in ${file.name}`, bringIn(app.shelf, file, file.name, { kind, fetchedAt: Date.now() }));
-    void describe(app.shelf, brought.asset.sha256).catch(() => {});
-    return brought;
-  } catch (error) {
-    const full = error instanceof DOMException && error.name === 'QuotaExceededError';
-    await choose(error instanceof Refused ? error.message : full ? 'There is not enough room on this device for that file.' : 'That file could not be brought in. Nothing was changed.', []);
-    return null;
-  }
+/** Pages to draw on, or words to type among. */
+export type Got = { pages: Brought } | { words: Draft[]; title: string; note: string };
+
+/** Says why something could not be brought in. */
+async function explain(error: unknown, link?: string): Promise<null> {
+  const full = error instanceof DOMException && error.name === 'QuotaExceededError', google = whyNot(error, link);
+  const text = error instanceof Refused ? error.message : full ? 'There is not enough room on this device for that file.' : google ?? 'That file could not be brought in. Nothing was changed.';
+  const open = await choose(text, google && link ? [{ label: 'Open in Google', value: true }] : []);
+  if (open) window.open(link, '_blank', 'noopener');
+  return null;
 }
+
+const SPLITS = 'Wide sheets are cut across several pages. To keep an area whole, save it as a PDF in the sheet and bring that in.';
+/** Whether to draw on the file as it looks, or take its words. Null when neither. */
+async function askHow(name: string, words: boolean, sheet: boolean): Promise<'pages' | 'words' | null> {
+  if (!words) return !sheet || (await choose(SPLITS, [{ label: 'Go on', value: true }])) ? 'pages' : null;
+  return choose(name, [
+    { label: 'Write on it', value: 'pages', note: 'Looks the same' },
+    { label: 'Use the text', value: 'words', note: 'Typed words to change' },
+  ]);
+}
+
+async function readWords(file: Blob, name: string): Promise<Got> {
+  const { drafts, simpler, pictures } = await wordsOf(file).catch(() => { throw new Refused(`${name} is damaged or has a password, so its words could not be read.`); });
+  if (drafts.length === 0) throw new Refused(`There are no words in ${name}. Choose Write on it instead.`);
+  const lost = [simpler && 'Tables and nested lists became plain lines.', pictures > 0 && 'Pictures were left out.'].filter(Boolean).join(' ');
+  return { words: drafts, title: name.replace(/\.[a-z0-9]{1,5}$/i, ''), note: lost };
+}
+
+/** Checks a file of any kind the app can use, and keeps it on this device. Says why if it cannot. */
+export async function take(app: App, file: File, origin: Asset['origin'] = { kind: 'device', fetchedAt: Date.now() }, how: 'pages' | 'words' | null = null): Promise<Got | null> {
+  try {
+    checkSize(file.size, file.name);
+    const start = new Uint8Array(await file.slice(0, 2048).arrayBuffer()), office = kindOf(start) ? null : officeOf(start, file.name);
+    if (!office) {
+      const pages = await during(`Bringing in ${file.name}`, bringIn(app.shelf, file, file.name, origin));
+      void describe(app.shelf, pages.asset.sha256).catch(() => {});
+      return { pages };
+    }
+    how ??= await askHow(file.name, /\.docx$/i.test(file.name), office.what === 'Excel');
+    if (how === 'words') return await during(`Reading ${file.name}`, readWords(file, file.name));
+    return how && { pages: await during(`Google is turning ${file.name} into pages`, asPages(app, file, office, origin)) };
+  } catch (error) { return explain(error); }
+}
+
+/** The file itself is kept untouched beside the pages made from it. */
+async function asPages(app: App, file: File, office: Office, origin: Asset['origin']): Promise<Brought> {
+  const pdf = await pagesOf(app.drive, file, file.name, office);
+  const original = await store(app.shelf, file, file.name, office.mime, origin);
+  const pages = await bringIn(app.shelf, pdf, file.name, origin, original);
+  void describe(app.shelf, pages.asset.sha256).catch(() => {});
+  return pages;
+}
+
+/** A file chosen in Google Drive. The one in Drive is only ever read. */
+export async function takeFromDrive(app: App, chosen?: Found): Promise<Got | null> {
+  const file = chosen ?? await fromDrive(app);
+  if (!file) return null;
+  const own = OWN[file.mimeType], origin: Asset['origin'] = { kind: 'drive', ref: file.id, fetchedAt: Date.now() };
+  try {
+    checkSize(Number(file.size ?? 0), file.name);
+    if (!own && /^application\/vnd\.google-apps\./.test(file.mimeType)) throw new Refused(`${file.name} is a kind of Google file that has no pages to draw on.`);
+    const how = own ? await askHow(file.name, file.mimeType === DOC, own === 'Google Sheet') : 'pages';
+    if (!how) return null;
+    const got = await during(`Fetching ${file.name}`, fetched(app, file, how));
+    return await take(app, got, origin, own ? how : null);
+  } catch (error) { return explain(error, file.webViewLink); }
+}
+
+/** Typed words as a notebook of their own. */
+export async function newFromWords(app: App, { words, title, note }: Extract<Got, { words: unknown }>, parent: Id | null): Promise<void> {
+  const id = ulid(), size = deviceSize(app.phone);
+  app.saver.save([...itemOps(id, { kind: 'notebook', parent, title }), ...overPages(id, { ...size, paper: lastPaper() }, words).flatMap(({ page, blocks }) => [{ t: 'page.put' as const, p: page }, ...blocks.map((b) => ({ t: 'block.put' as const, b }))])]);
+  await app.saver.idle();
+  if (note) await choose(note, []);
+  app.go(`item/${id}`);
+}
+
+/** Opens what was brought in as a document of its own. */
+export const openNew = (app: App, got: Got, parent: Id | null): Promise<void> => ('pages' in got ? newDocument(app, got.pages, parent) : newFromWords(app, got, parent));
 
 /** Pictures of every page to tap, and a line to write their numbers in. Each keeps up with the other. */
 function pagePicker(app: App, { asset, sizes }: Brought): { body: HTMLElement[]; use: (close: (numbers: number[]) => void) => HTMLButtonElement; stop: () => void } {

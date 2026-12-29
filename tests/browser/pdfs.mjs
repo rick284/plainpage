@@ -28,9 +28,10 @@ const choosePdf = async (press, name, buffer) => {
 const fromHome = async (name, buffer, pages = 1) => {
   await page.goto(url); await page.locator('.files').waitFor();
   await tap('New');
-  await choosePdf(() => page.getByRole('button', { name: 'PDF or photo', exact: true }).click(), name, buffer);
+  await choosePdf(() => page.getByRole('button', { name: 'File from this device' }).click(), name, buffer);
   if (pages > 1) await tap('All pages');
 };
+const sendPdf = async () => { await tap('Send'); await page.getByRole('dialog').getByRole('button', { name: /^PDF/ }).click(); };
 const opened = async () => { await page.waitForSelector('.document'); await settled(); };
 /** Edges of what is dark in a box of the screen, in screen pixels. */
 const darkBox = (color = false) => page.evaluate((color) => {
@@ -85,7 +86,7 @@ await check('ink goes on the page, the eraser leaves the page alone, and Send gi
   await pen('mousePressed', left + 150 * k, 110 * k); await pen('mouseMoved', left + 150 * k, 190 * k); await pen('mouseReleased', left + 150 * k, 190 * k, 0); await settled();
   assert.deepEqual(await darkBox(), square);
   await penAway();
-  const [saved] = await Promise.all([page.waitForEvent('download'), tap('Send')]);
+  const [saved] = await Promise.all([page.waitForEvent('download'), sendPdf()]);
   assert.equal(saved.suggestedFilename(), 'Marked.pdf');
   const back = readFileSync(await saved.path()), doc = await PDFDocument.load(back);
   assert.equal(doc.getPageCount(), 3);
@@ -112,7 +113,7 @@ await check('ink goes on the page, the eraser leaves the page alone, and Send gi
 await check('pages go into a notebook before or after this one, all or some, as one step', async () => {
   await page.goto(url); await tap('New'); await tap('Notebook'); await tap('Create'); await opened();
   const bytes = await make([{ text: 'Alpha' }, { text: 'Bravo' }, { text: 'Charlie' }, { text: 'Delta' }]);
-  const insert = async () => { await tap('Insert'); await choosePdf(() => page.getByRole('button', { name: 'PDF', exact: true }).click(), 'Four.pdf', bytes); };
+  const insert = async () => { await tap('Insert'); await choosePdf(() => page.getByRole('button', { name: /^File/ }).click(), 'Four.pdf', bytes); };
   await insert();
   await page.getByLabel('Pages to add').fill('9');
   assert.ok(await page.getByRole('button', { name: 'Choose a page' }).isDisabled());
@@ -132,7 +133,7 @@ await check('pages go into a notebook before or after this one, all or some, as 
 await check('one page out of a PDF: tapped by its picture, into a notebook or as a document of its own', async () => {
   const bytes = await make([{ text: 'Alpha' }, { text: 'Bravo' }, { text: 'Charlie' }, { text: 'Delta' }]);
   await page.goto(url); await tap('New'); await tap('Notebook'); await tap('Create'); await opened();
-  await tap('Insert'); await choosePdf(() => page.getByRole('button', { name: 'PDF', exact: true }).click(), 'Four.pdf', bytes);
+  await tap('Insert'); await choosePdf(() => page.getByRole('button', { name: /^File/ }).click(), 'Four.pdf', bytes);
   assert.match(await page.locator('dialog [role=status]').textContent(), /Tap the ones you want/);
   await tap('Page 3');
   await page.waitForFunction(() => [...document.querySelectorAll('.picks canvas')].every((c) => c.width === 180));
@@ -165,7 +166,7 @@ const photo = async () => {
   const exif = Buffer.from('ffe1002245786966000049492a000800000001001201030001000000060000000000000000', 'hex'); exif.writeUInt16BE(exif.length - 2, 2);
   return Buffer.concat([bytes.subarray(0, 2), exif, bytes.subarray(2)]);
 };
-const insertFile = async (kind, name, buffer) => { await tap('Insert'); await choosePdf(() => page.getByRole('button', { name: kind, exact: true }).click(), name, buffer); };
+const insertFile = async (kind, name, buffer) => { await tap('Insert'); await choosePdf(() => page.getByRole('button', { name: kind === 'PDF' ? /^File/ : kind, exact: kind !== 'PDF' }).click(), name, buffer); };
 
 await check('a PDF page goes on the page being written on: moved, resized, cropped, drawn over, undone, and sent', async () => {
   const bytes = await make([{ text: 'Alpha' }, { text: 'Bravo' }, { text: 'Charlie' }]);
@@ -213,7 +214,7 @@ await check('a PDF page goes on the page being written on: moved, resized, cropp
   assert.equal((await placed()).length, 1);
   await penAway();
   // Send has it, where it was.
-  const [saved] = await Promise.all([page.waitForEvent('download'), tap('Send')]);
+  const [saved] = await Promise.all([page.waitForEvent('download'), sendPdf()]);
   assert.equal((await PDFDocument.load(readFileSync(await saved.path()))).getPageCount(), 1);
   const steps = async (name, n) => { for (let i = 0; i < n; i++) { await tap(name); await settled(); } };
   await steps('Undo', 5); near((await coloured('white')).x0, first.x0, 2, 'undone to where it began');
@@ -244,7 +245,7 @@ await check('a photo is the right way up, on a page, on a PDF page and sent, and
   await fromHome('Under.pdf', await make([{ turn: 90 }])); await opened();
   await insertFile('Photo', 'Site.jpg', jpeg); await tap('On this page'); await page.waitForTimeout(600);
   const here = [await coloured('red'), await coloured('blue')];
-  const [saved] = await Promise.all([page.waitForEvent('download'), tap('Send')]);
+  const [saved] = await Promise.all([page.waitForEvent('download'), sendPdf()]);
   await fromHome('Back.pdf', readFileSync(await saved.path())); await opened(); await page.waitForTimeout(700); await shot('photo-sent');
   for (const [i, kind] of ['red', 'blue'].entries()) { const now = await coloured(kind); for (const side of ['x0', 'y0', 'x1', 'y1']) near(now[side], here[i][side], 3, `${kind} ${side}`); }
   await page.goto(url); await tap('New'); await tap('Quick sheet'); await opened(); await usePen('B');
@@ -328,7 +329,7 @@ await check('phone: the button to use a page is in view, and the page lands on t
   await launch(PHONE);
   await page.goto(url); await tap('New'); await tap('Quick sheet'); await opened(); await usePen('A');
   await tap('More'); await tap('Insert');
-  await choosePdf(() => page.getByRole('button', { name: 'PDF', exact: true }).click(), 'Long.pdf', await make(Array.from({ length: 30 }, (_, i) => ({ text: `Sheet ${i + 1}` }))));
+  await choosePdf(() => page.getByRole('button', { name: /^File/ }).click(), 'Long.pdf', await make(Array.from({ length: 30 }, (_, i) => ({ text: `Sheet ${i + 1}` }))));
   const go = page.locator('dialog button.main'); await page.waitForTimeout(600);
   const seen = async () => { const b = await go.boundingBox(), { height } = page.viewportSize(); return b && b.y >= 0 && b.y + b.height <= height; };
   assert.ok(await seen()); await tap('Page 5'); assert.equal(await go.textContent(), 'Use page 5'); await shot('phone-picks'); assert.ok(await seen());

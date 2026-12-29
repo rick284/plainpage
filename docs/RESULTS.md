@@ -209,7 +209,7 @@ With a pretend reader. This does not count towards the gate: no real handwriting
 
 ## Phase 6: bringing in and sending out
 
-Built in the spec's order. **PDF and photos are built.** Docs and Word, web pages, slides and sheets, cards and capture are not.
+Built in the spec's order. **PDF, photos, Word, Google Docs, slides and sheets are built.** Linking a note to a tab in a Google Doc, web pages, cards and capture are not.
 
 **Gate:** the checks below. The rest of the gate is added as each part is built.
 
@@ -237,6 +237,28 @@ Built in the spec's order. **PDF and photos are built.** Docs and Word, web page
 | A second tap chooses a real handwritten word, and no more or less | |
 | Right click, the pen's side button and holding still open the menu | |
 | The Pointer chooses a placed PDF again with a finger, and with the pen | |
+
+| Word, Docs, slides and sheets, on the real devices | Result |
+|---|---|
+| The words of five real Word files come in | |
+| Five real Word files and five Google Docs are drawn on and come back (needs Google) | |
+| Two slide files and two sheets are drawn on (needs Google) | |
+| A file is chosen in Google Drive (needs Google and `GOOGLE_PICKER_KEY`) | |
+| A note sent as Word opens in Word, and as a Google Doc in Docs | |
+
+| Asked for by the owner, on the Surface | Result |
+|---|---|
+| Resting a hand and then writing does not move or zoom the page | |
+| Page setup changes lines, margin and size | |
+
+### Tested by machine, 29 December 2026
+
+Against a pretend Google, with files made for the test. This does not count towards the gate.
+
+- Words of a Word file: title, bold, bullets, numbers, a table as plain lines, macrons, over several pages, with undo.
+- Written on: the original kept byte for byte, the temporary copy deleted, the PDF sent back with the right pages. A 10 MB refusal, no connection, a damaged file and no sign-in each say why.
+- Sent as Word: words, headings, lists and page breaks are words, and ink is a picture. Not opened in Word itself.
+- A hand that moves and spreads before the pen comes, one that lifts just before, a wide touch, one that grows wide, and one Windows takes back: the page ends up exactly as it was. The touches were made up, so the real width of a palm on the Surface is untested.
 
 ### Tested by machine, 28 December 2026
 
