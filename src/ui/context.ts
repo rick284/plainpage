@@ -1,6 +1,7 @@
 import type { Id } from '../model/types';
 import type { Calendar } from '../calendar/calendar';
 import { ALL_SIZES, PHONE_PAGE, SURFACE_PAGE, type PageSize } from '../model/make';
+import { fromToday, kindOf } from '../model/planner';
 import { PAPERS } from '../model/tools';
 import type { Shelf } from '../files/shelf';
 import type { FileSync } from '../sync/files';
@@ -48,7 +49,7 @@ export function recall<T>(key: string, otherwise: T): T {
 /** The paper last chosen for a new notebook. Quick sheets use it too. */
 export function lastPaper(): string {
   const paper = recall('paper', 'plain');
-  return PAPERS.some(([id]) => id === paper) ? paper : 'plain';
+  return typeof paper === 'string' && PAPERS.some(([id]) => id === kindOf(paper)) ? fromToday(paper) : 'plain';
 }
 
 /** The size last chosen for a new notebook, or else the one that suits this device. */

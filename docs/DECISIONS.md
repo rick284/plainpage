@@ -302,4 +302,15 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - Seven fonts were added under the SIL Open Font Licence: Carlito, Arimo, Tinos, Caladea, Gelasio, EB Garamond and Cousine. Microsoft's own fonts may not be handed out. All but EB Garamond are made to the same widths as Calibri, Arial, Times New Roman, Cambria, Georgia and Courier New, and a Word file names those. About 2 MB, kept with the app for use offline and loaded when first used.
 - Sizes are set by rules in a style sheet the app builds, because the security rules stop words carrying their own styles.
 - A right click on words opens the app's own menu. Shift with a right click opens the browser's, for spelling. The phone keeps its own, which also moves the ends of what is chosen.
-- Left out for now: justified text, superscript, indents, more highlighter colours, and pasting with its formatting.
+- Left out for now: pasting with its formatting.
+- Raised and lowered letters are 0.62 of the size, and stand where a browser puts them, so words do not move when typing ends.
+- Up to eight steps in from the left, each about 5 mm. Tab and Shift+Tab, or Backspace at the start of a line. Numbered lists count for each step.
+- Twelve highlighter colours for typed words, six soft and six bright. The button uses the last one chosen.
+
+## Planners (29 December, asked for by the owner)
+
+- Day, 5-day week, 7-day week, month and year. How one is set up is kept in the name of its paper, as `week5-6-17@2026-12-28`, so nothing about how notes are saved has changed. A day plan made before is still `day`, and is drawn exactly as it was.
+- Hours run from any hour to any later one. Dates may be left off. Weeks begin on Monday.
+- A page added after a dated one is the next day, week, month or year that the note has no page for. Set up for all pages, they count on from the page being shown.
+- Changing the hours changes only what is printed. Ink stays where it was written.
+- Typed words run across the page and not inside the boxes, so planners are best written on by hand. Events from Google Calendar are not printed on them.

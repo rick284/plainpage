@@ -1,7 +1,7 @@
 import { Check, type IconNode } from 'lucide';
-import { h, icon } from './dom';
+import { h, icon, swatch } from './dom';
 
-export interface MenuItem { label: string; run(): void; node?: IconNode; /** The keys that do the same. */ keys?: string; off?: boolean; /** Whether it is the one in use. */ on?: boolean; /** A class that shows the name in its own font. */ look?: string }
+export interface MenuItem { label: string; run(): void; node?: IconNode; /** The keys that do the same. */ keys?: string; off?: boolean; /** Whether it is the one in use. */ on?: boolean; /** A class that shows the name in its own font. */ look?: string; /** A colour shown in place of an icon. */ swatch?: string }
 /** Buttons side by side, showing only their icons. */
 export interface MenuRow { row: readonly MenuItem[] }
 /** A line keeps groups apart. */
@@ -35,7 +35,7 @@ export function openMenu(at: { x: number; y: number }, name: string, entries: re
   const wide = innerWidth, resized = (): void => { if (!typing || innerWidth !== wide) close(); };
   const button = (e: MenuItem, row = false): HTMLElement => {
     const b = h('button', { type: 'button', role: e.on === undefined ? 'menuitem' : 'menuitemcheckbox', ...(e.on === undefined ? {} : { 'aria-checked': String(e.on) }), ...(row ? { class: 'icon', 'aria-label': e.label, title: e.keys ? `${e.label} (${e.keys})` : e.label } : {}), onclick: () => { close(); e.run(); } },
-      e.node ? icon(e.node) : e.on ? icon(Check) : h('span', { class: 'no-icon' }), !row && h('span', { class: `label ${e.look ?? ''}`.trim() }, e.label), !row && e.keys && h('span', { class: 'detail', 'aria-hidden': 'true' }, e.keys));
+      e.swatch ? swatch(e.swatch) : e.node ? icon(e.node) : e.on ? icon(Check) : h('span', { class: 'no-icon' }), !row && h('span', { class: `label ${e.look ?? ''}`.trim() }, e.label), !row && e.keys && h('span', { class: 'detail', 'aria-hidden': 'true' }, e.keys));
     b.disabled = e.off === true;
     return b;
   };

@@ -1,6 +1,8 @@
 import { recall, remember } from './context';
 import { askColour } from './dialog';
 import { Eye, EyeOff, Trash2, Palette, SlidersHorizontal } from 'lucide';
+import { dayOf } from '../calendar/times';
+import { isPlanner, kindOf, readPlanner, writePlanner } from '../model/planner';
 import { colourName, COLOURS, PAPERS, stepOf, TOOLS, widthAt, widthText } from '../model/tools';
 import type { Tool } from '../model/types';
 import { button, h, iconButton, swatch } from './dom';
@@ -143,7 +145,7 @@ export function sheetPanel(session: DocumentSession, setup: () => void): HTMLEle
       return h('div', { class: 'layer' }, pressed(button(l.name, () => session.chooseLayer(l.id)), l.id === active), eye, bin);
     }), button('Add layer', () => session.addLayer())),
     h('h2', {}, 'Paper'),
-    h('div', { class: 'choices' }, ...PAPERS.map(([id, name]) => pressed(button(name, () => { if (id !== paper) session.setPage('paper', id); }), id === paper))),
-    h('div', { class: 'rows' }, button('Page setup: margin, size and more', setup, SlidersHorizontal)),
+    h('div', { class: 'choices' }, ...PAPERS.map(([id, name]) => pressed(button(name, () => { if (id !== kindOf(paper)) session.setPage('paper', isPlanner(id) ? writePlanner({ ...readPlanner(id)!, date: dayOf(new Date()) }) : id); }), id === kindOf(paper)))),
+    h('div', { class: 'rows' }, button('Page setup: hours, dates, margin, size', setup, SlidersHorizontal)),
   ];
 }

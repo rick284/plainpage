@@ -418,6 +418,35 @@ await check('page setup: lines, margin and size from the menus, for one page or 
   await page.getByText(/This page kept its size/).waitFor();
 });
 
+await check('page setup: a planner has the hours and dates asked for, and each page added goes on from the last', async () => {
+  const papers = () => page.evaluate(() => new Promise((resolve) => {
+    const q = indexedDB.open('plainpage');
+    q.onsuccess = () => { const g = q.result.transaction('pages').objectStore('pages').getAll(); g.onsuccess = () => { q.result.close(); const all = g.result.map((p) => ({ item: p.fields.item?.v, order: p.fields.order?.v, paper: p.fields.paper.v, id: p.id })).sort((a, b) => (a.id < b.id ? -1 : 1)), on = all.at(-1).item; resolve(all.filter((p) => p.item === on).sort((a, b) => (a.order < b.order ? -1 : 1)).map((p) => p.paper)); }; };
+  }));
+  await page.goto(url); await tap('New'); await tap('Notebook');
+  await page.getByRole('group', { name: 'Paper' }).getByRole('button', { name: '5-day week' }).click();
+  await page.getByLabel('First hour').selectOption('6:00'); await page.getByLabel('Last hour').selectOption('17:00');
+  await page.getByLabel('Date', { exact: true }).fill('2026-12-30');
+  assert.ok(await page.evaluate(() => document.querySelector('.planner').offsetHeight) < 400);
+  await shot('planner-new');
+  await tap('Create'); await page.waitForSelector('.document'); await settled();
+  assert.deepEqual(await papers(), ['week5-6-17@2026-12-28']);
+  await shot('planner-week5');
+  await tap('New page'); await settled(); await tap('New page'); await settled();
+  assert.deepEqual(await papers(), ['week5-6-17@2026-12-28', 'week5-6-17@2027-01-04', 'week5-6-17@2027-01-11']);
+  // New hours for all of them, with every page keeping its own week.
+  await more('Page setup'); await page.getByLabel('Last hour').selectOption('20:00'); await tap('All 3 pages'); await shot('planner-setup'); await tap('Apply'); await settled();
+  assert.deepEqual(await papers(), ['week5-6-20@2026-12-28', 'week5-6-20@2027-01-04', 'week5-6-20@2027-01-11']);
+  await tap('Undo'); await settled();
+  assert.equal((await papers())[0], 'week5-6-17@2026-12-28');
+  for (const [name, landscape] of [['Day plan'], ['7-day week', true], ['Month', true], ['Year'], ['Month']]) {
+    await more('Page setup'); await tap(name); await tap(landscape ? 'Landscape' : 'Portrait'); await tap('Apply'); await settled(); await tap('Full page').catch(() => {}); await settled();
+    await shot(`planner-${name.replaceAll(' ', '-')}${landscape ? '-wide' : ''}`);
+  }
+  await more('Page setup'); await tap('No dates'); await tap('Apply'); await settled();
+  assert.equal((await papers()).at(-1), 'month');
+});
+
 await check('a hand on the page: what it moved before the pen came is put back, and a palm never moves it', async () => {
   await newNote();
   await more('Page setup'); await tap('Wide'); await tap('Apply'); await settled();
@@ -525,7 +554,7 @@ await check('a pinch always counts where a pen is used: flat thumbs, right after
 
 await check('papers, layers and a longer page', async () => {
   await newNote();
-  for (const name of ['Ruled, narrow', 'Ruled, standard', 'Ruled, wide', 'Margin, standard', 'Margin, narrow', 'Margin, wide', 'Grid', 'Dotted', 'Checklist', 'Day plan', 'Meeting']) {
+  for (const name of ['Ruled, narrow', 'Ruled, standard', 'Ruled, wide', 'Margin, standard', 'Margin, narrow', 'Margin, wide', 'Grid', 'Dotted', 'Checklist', 'Day plan', '5-day week', '7-day week', 'Month', 'Year', 'Meeting']) {
     await tap('Layers and paper');
     await tap(name);
     assert.ok(await inked(200, 100, 900, 700) > 400, name);

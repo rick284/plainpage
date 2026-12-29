@@ -1,5 +1,7 @@
 import type { Page } from '../model/types';
+import { readPlanner } from '../model/planner';
 import type { Bounds } from './brush';
+import { drawPlanner } from './planners';
 
 const RULE = '#C9C4B6';
 const TEXT = '#5E5B54';
@@ -61,7 +63,6 @@ export function drawPaper(ctx: CanvasRenderingContext2D, paper: string, width: n
   ctx.strokeStyle = RULE;
   ctx.fillStyle = TEXT;
   ctx.lineWidth = 1.5;
-  ctx.font = '400 24px Inter, sans-serif';
   ctx.beginPath();
   const across = (y: number, x0 = 0, x1 = width) => {
     if (y < area.y0 - 2 || y > area.y1 + 2) return;
@@ -69,7 +70,13 @@ export function drawPaper(ctx: CanvasRenderingContext2D, paper: string, width: n
     ctx.lineTo(x1, y);
   };
   const down = (x: number, y0 = 0, y1 = height) => { ctx.moveTo(x, y0); ctx.lineTo(x, y1); };
-  const label = (text: string, x: number, y: number) => { if (y > area.y0 - 40 && y < area.y1 + 40) ctx.fillText(text, x, y); };
+  const label = (text: string, x: number, y: number, size = 24) => {
+    if (y <= area.y0 - 40 || y >= area.y1 + 40) return;
+    ctx.font = `400 ${size}px Inter, sans-serif`;
+    ctx.fillText(text, x, y);
+  };
+  const planner = readPlanner(paper);
+  if (planner) drawPlanner({ across, down, label }, planner, width, height, margin);
 
   switch (paper) {
     case 'ruled-narrow': case 'ruled-standard': case 'ruled-wide': case 'margin-narrow': case 'margin-standard': case 'margin-wide': {
@@ -99,18 +106,6 @@ export function drawPaper(ctx: CanvasRenderingContext2D, paper: string, width: n
         if (y > area.y0 - 80 && y < area.y1 + 80) ctx.rect(margin, y - 44, 36, 36);
       }
       break;
-    case 'day': {
-      label('Day', margin, 88);
-      across(112, margin, width - margin);
-      const step = Math.floor((height - 160) / 15);
-      for (let hour = 7; hour <= 20; hour++) {
-        const y = 112 + (hour - 6) * step;
-        label(`${hour}:00`, margin, y - 12);
-        across(y, margin + 104, width - margin);
-      }
-      down(margin + 104, 112, 112 + 14 * step);
-      break;
-    }
     case 'meeting': {
       const actions = Math.round(height * 0.68);
       label('Meeting', margin, 88);

@@ -1,3 +1,4 @@
+import { kindOf } from './planner';
 import type { Tool } from './types';
 
 export interface ToolInfo { name: string; sizes: [number, number, number] }
@@ -55,6 +56,12 @@ export const STRONG = [
   ['Bright green', '#00B050'], ['Bright cyan', '#00B0F0'], ['Bright blue', '#0070C0'], ['Midnight blue', '#002060'], ['Purple', '#7030A0'],
 ] as const;
 
+/** Behind typed words: soft ones that suit this paper, then the bright ones of a word processor. */
+export const MARKS: readonly (readonly [string, string])[] = [
+  ['Yellow', '#DFCE99'], ['Orange', '#EBC79A'], ['Pink', '#E8BFBC'], ['Purple', '#CFC2E0'], ['Blue', '#B7CFDF'], ['Green', '#C5D6A8'],
+  ['Bright yellow', '#FFFF00'], ['Bright orange', '#FFC000'], ['Bright pink', '#FF9BE6'], ['Bright blue', '#7DE3FF'], ['Bright green', '#8CF08C'], ['Grey', '#D0CCC1'],
+];
+
 export const isColour = (c: unknown): c is string => typeof c === 'string' && /^#[0-9A-F]{6}$/.test(c);
 
 export function colourName(color: string): string {
@@ -65,12 +72,15 @@ export const PAPERS = [
   ['plain', 'Plain'], ['ruled-narrow', 'Ruled, narrow'], ['ruled-standard', 'Ruled, standard'], ['ruled-wide', 'Ruled, wide'],
   ['grid', 'Grid'], ['margin-narrow', 'Margin, narrow'], ['margin-standard', 'Margin, standard'], ['margin-wide', 'Margin, wide'],
   ['dotted', 'Dotted'], ['checklist', 'Checklist'], ['day', 'Day plan'], ['meeting', 'Meeting'],
+  ['week5', '5-day week'], ['week7', '7-day week'], ['month', 'Month'], ['year', 'Year'],
 ] as const;
+export const paperName = (paper: string): string => PAPERS.find(([id]) => id === kindOf(paper))?.[1] ?? 'Plain';
 
 /** What is printed on a page, and whether a line runs down its left side. Kept as one name, as pages always have been. */
 export const LINES = [
   ['plain', 'None'], ['narrow', 'Narrow'], ['standard', 'Standard'], ['wide', 'Wide'], ['grid', 'Grid'], ['dotted', 'Dotted'],
-  ['checklist', 'Checklist'], ['day', 'Day plan'], ['meeting', 'Meeting'],
+  ['checklist', 'Checklist'], ['meeting', 'Meeting'], ['day', 'Day plan'],
+  ['week5', '5-day week'], ['week7', '7-day week'], ['month', 'Month'], ['year', 'Year'],
 ] as const;
 const RULED = ['narrow', 'standard', 'wide'], WITH_MARGIN = [...RULED, 'plain', 'grid', 'dotted'];
 export const canHaveMargin = (lines: string) => WITH_MARGIN.includes(lines);

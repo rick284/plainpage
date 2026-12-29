@@ -9,6 +9,8 @@ import type { ParagraphChild } from 'docx';
 const WIDE = 650, HIGH = 970;
 /** Dots for each of those, so ink prints sharply. */
 const SHARP = 2.5;
+/** A step in from the left, half an inch as in Word. */
+const STEP = 720;
 const FONTS: Record<string, string> = { sans: 'Arial', hand: 'Segoe Print', mono: 'Consolas',
   // Each is laid out letter for letter like the one named here, so lines break in the same places.
   carlito: 'Calibri', arimo: 'Arial', tinos: 'Times New Roman', caladea: 'Cambria', gelasio: 'Georgia', garamond: 'Garamond', cousine: 'Courier New' };
@@ -39,26 +41,27 @@ async function maker() {
   type Line = InstanceType<typeof Paragraph>;
   const picture = (type: 'png' | 'jpg', data: Uint8Array, width: number, height: number, alt: string) =>
     new Paragraph({ children: [new ImageRun({ type, data, transformation: { width, height }, altText: { name: alt, title: alt, description: alt } })] });
-  const run = ({ text, bold, italic, underline, strike, color, font, mark, size }: Run): ParagraphChild => new TextRun({
-    text, ...(bold ? { bold } : {}), ...(italic ? { italics: true } : {}), ...(underline ? { underline: {} } : {}), ...(strike ? { strike: true } : {}), ...(size ? { size: Math.round(size * 2) } : {}), ...(color ? { color: color.replace('#', '') } : {}), ...(font ? { font: FONTS[font]! } : {}), ...(mark ? { shading: { fill: mark.replace('#', '') } } : {}),
+  const run = ({ text, bold, italic, underline, strike, color, font, mark, size, raise }: Run): ParagraphChild => new TextRun({
+    text, ...(bold ? { bold } : {}), ...(italic ? { italics: true } : {}), ...(underline ? { underline: {} } : {}), ...(strike ? { strike: true } : {}), ...(raise === 'up' ? { superScript: true } : raise ? { subScript: true } : {}), ...(size ? { size: Math.round(size * 2) } : {}), ...(color ? { color: color.replace('#', '') } : {}), ...(font ? { font: FONTS[font]! } : {}), ...(mark ? { shading: { fill: mark.replace('#', '') } } : {}),
   });
   // Each list starts again from 1.
   let list = 0, was = '';
-  const paragraph = ({ style, runs, checked, align, spacing }: Pick<Block, 'style' | 'runs' | 'checked' | 'align' | 'spacing'>) => {
+  const paragraph = ({ style, runs, checked, align, spacing, indent = 0 }: Pick<Block, 'style' | 'runs' | 'checked' | 'align' | 'spacing' | 'indent'>) => {
     if (style === 'numbered' && was !== 'numbered') list++;
-    was = style;
+    // What is set in further does not end the list it is under.
+    if (style === 'numbered' || indent === 0) was = style;
     return new Paragraph({
       children: [...(style === 'checkbox' ? [new TextRun(checked ? '☑ ' : '☐ ')] : []), ...runs.map(run)],
-      ...(align ? { alignment: align } : {}), ...(spacing ? { spacing: { line: Math.round(240 * spacing) } } : {}),
+      ...(align ? { alignment: align === 'justify' ? 'both' as const : align } : {}), ...(indent && style !== 'bullet' && style !== 'numbered' ? { indent: { left: indent * STEP } } : {}), ...(spacing ? { spacing: { line: Math.round(240 * spacing) } } : {}),
       ...(style === 'title' ? { heading: HeadingLevel.HEADING_1 } : style === 'heading' ? { heading: HeadingLevel.HEADING_2 } : {}),
-      ...(style === 'bullet' ? { bullet: { level: 0 } } : style === 'numbered' ? { numbering: { reference: 'numbers', level: 0, instance: list } } : {}),
+      ...(style === 'bullet' ? { bullet: { level: indent } } : style === 'numbered' ? { numbering: { reference: 'numbers', level: indent, instance: list } } : {}),
     });
   };
   /** The next paragraph starts any list afresh. */
   const apart = () => { was = ''; };
   const margin = 1080;
   const file = (title: string, children: Line[]) => Packer.toBlob(new Document({
-    title, creator: 'Plainpage', numbering: { config: [{ reference: 'numbers', levels: [{ level: 0, format: 'decimal', text: '%1.', style: { paragraph: { indent: { left: 540, hanging: 360 } } } }] }] },
+    title, creator: 'Plainpage', numbering: { config: [{ reference: 'numbers', levels: Array.from({ length: 9 }, (_, level) => ({ level, format: 'decimal' as const, text: `%${level + 1}.`, style: { paragraph: { indent: { left: 540 + level * STEP, hanging: 360 } } } })) }] },
     sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: margin, bottom: margin, left: margin, right: margin } } }, children }],
   }));
   return { HeadingLevel, PageBreak, Paragraph, TextRun, picture, paragraph, apart, file };

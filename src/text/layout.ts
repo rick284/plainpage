@@ -1,5 +1,7 @@
 import type { Bounds } from '../ink/brush';
 import { LINE_STEPS, marginLine, marginOf } from '../ink/papers';
+import { numbersOf } from './blocks';
+import { readPlanner } from '../model/planner';
 import type { StoredBlock } from '../model/reduce';
 import type { Block, BlockStyle, Id, Page, Run, RunFont } from '../model/types';
 
@@ -22,7 +24,7 @@ export const INDENT = 1.5;
 
 type Sheet = Pick<Page, 'width' | 'height' | 'paper' | 'heading' | 'textTop'>;
 export type Measure = (text: string, font: string) => number;
-interface Piece { text: string; x: number; font: string; color: string; size: number; mark?: string; underline?: boolean; strike?: boolean }
+interface Piece { text: string; x: number; font: string; color: string; size: number; mark?: string; underline?: boolean; strike?: boolean; /** How far above the others it stands. */ rise?: number; /** Added to each space, to fill the line. */ space?: number }
 interface Line { y: number; pieces: Piece[] }
 export interface Look { size: number; weight: number; line: number; /** From the top of a line to where letters stand. */ base: number; /** How much lower that is than the middle of the line, to sit on the paper's rules. */ drop: number }
 export interface TextBox { id: Id; block: StoredBlock; top: number; height: number; /** Where the words begin, after any bullet. */ x: number; look: Look; lines: Line[]; number: number }
@@ -32,7 +34,7 @@ let ctx: CanvasRenderingContext2D | null = null;
 const widths = new Map<string, number>();
 /** Everything is measured on a canvas, so a page breaks its lines in the same places on every device. */
 function measure(text: string, font: string): number {
-  if (typeof document === 'undefined') return text.length * Number(/(\d+)px/.exec(font)![1]) * 0.45;
+  if (typeof document === 'undefined') return text.length * Number(/([\d.]+)px/.exec(font)![1]) * 0.45;
   const key = `${font}|${text}`;
   let w = widths.get(key);
   if (w === undefined) {
@@ -55,8 +57,12 @@ const MIDDLE = 0.235;
 const UP = 0.735, DOWN = 0.05, BY_ITSELF = (UP - DOWN) / 2;
 
 export const sizeIn = (look: Pick<Look, 'size'>, run: Pick<Run, 'size'>) => (run.size ? Math.round(run.size * POINT) : look.size);
-export const fontOf = (look: Look, run: Pick<Run, 'bold' | 'italic' | 'font' | 'size'>) =>
-  `${run.italic ? 'italic ' : ''}${run.bold ? 700 : look.weight} ${sizeIn(look, run)}px ${familyOf(run.font)}`;
+/** Raised and lowered words are this much of the size. The same in app.css. */
+const SMALL = 0.62;
+/** How far a browser raises and lowers them. */
+const riseOf = (raise: Run['raise'], size: number) => (raise === 'up' ? Math.trunc(size / 3 + 1) : raise ? -Math.trunc(size / 5 + 1) : 0);
+export const fontOf = (look: Look, run: Pick<Run, 'bold' | 'italic' | 'font' | 'size' | 'raise'>) =>
+  `${run.italic ? 'italic ' : ''}${run.bold ? 700 : look.weight} ${run.raise ? (sizeIn(look, run) * SMALL).toFixed(2) : sizeIn(look, run)}px ${familyOf(run.font)}`;
 
 export async function loadTextFonts(): Promise<void> {
   if (typeof document === 'undefined') return;
@@ -76,12 +82,15 @@ let arrived = (): void => {};
 export const whenFontsArrive = (run: () => void): void => { arrived = run; };
 const wanted = new Set<string>();
 function want(font: string): void {
-  const look = font.replace(/\d+px/, '32px');
+  const look = font.replace(/[\d.]+px/, '32px');
   if (wanted.has(look)) return;
   wanted.add(look);
   if (document.fonts.check(look, 'aā')) return;
   document.fonts.load(look, 'aā').then((faces) => { if (faces.length > 0) { forgetWidths(); arrived(); } }, () => { wanted.delete(look); });
 }
+
+/** Steps in from the left, of about 5 mm. */
+export const insetOf = (page: Pick<Page, 'width'>, indent = 0) => indent * Math.round((page.width < 1200 ? 40 : 32) * INDENT);
 
 /** Where printed lines fall: every `step`, counted from `phase`. */
 function rules(page: Sheet): { step: number; phase: number } | null {
@@ -122,7 +131,7 @@ export const isRuled = (page: Sheet): boolean => rules(page) !== null;
 export function edges(page: Sheet): { left: number; width: number } {
   const margin = marginOf(page.width);
   // Words keep clear of the line down a page with a margin.
-  const left = page.paper.startsWith('margin') ? marginLine(page.width) + 24 : Math.round(margin + (page.paper === 'checklist' ? 64 : page.paper === 'day' ? 128 : 0));
+  const left = page.paper.startsWith('margin') ? marginLine(page.width) + 24 : Math.round(margin + (page.paper === 'checklist' ? 64 : /^(day|week)/.test(page.paper) ? 128 : 0));
   return { left, width: Math.min(page.width - left - margin, MEASURE * baseSize(page)) };
 }
 
@@ -135,7 +144,8 @@ function onLine(page: Sheet, y: number): number {
 export function usualTop(page: Sheet): number {
   const top = page.heading?.height ?? 0, r = rules(page);
   if (page.paper === 'meeting') return onLine(page, top ? top + 40 : 250);
-  if (page.paper === 'day') return top + 112;
+  const plan = readPlanner(page.paper);
+  if (plan) return top + (plan.kind === 'day' ? 112 : 168);
   return top + (r ? r.step : top ? 32 : 96);
 }
 
@@ -158,12 +168,12 @@ export const indentOf = (style: BlockStyle, look: Look) => (style === 'bullet' |
  * Breaks a paragraph into lines. Words that look alike are measured and drawn together, as a browser
  * does, because letters close up a little on either side of a space.
  */
-function wrap(runs: readonly Run[], look: Look, x0: number, width: number, find: Measure): Piece[][] {
+function wrap(runs: readonly Run[], look: Look, x0: number, width: number, find: Measure): { pieces: Piece[]; /** The paragraph or the person ended it, not the edge. */ ended: boolean }[] {
   type Part = Omit<Piece, 'x'>;
-  const lines: Piece[][] = [[]];
+  const lines: Piece[][] = [[]], ended = new Set<Piece[]>();
   const add = (line: Piece[], part: Part): void => {
     const last = line.at(-1);
-    if (last?.font === part.font && last.color === part.color && last.mark === part.mark && last.underline === part.underline && last.strike === part.strike) last.text += part.text;
+    if (last?.font === part.font && last.color === part.color && last.mark === part.mark && last.underline === part.underline && last.strike === part.strike && last.rise === part.rise) last.text += part.text;
     else line.push({ ...part, x: last ? last.x + find(last.text, last.font) : x0 });
   };
   const fits = (line: Piece[]) => { const last = line.at(-1); return !last || last.x - x0 + find(last.text, last.font) <= width; };
@@ -194,9 +204,9 @@ function wrap(runs: readonly Run[], look: Look, x0: number, width: number, find:
     word = [];
   };
   for (const run of runs) {
-    const part = { font: fontOf(look, run), size: sizeIn(look, run), color: run.color ?? INK, ...(run.mark ? { mark: run.mark } : {}), ...(run.underline ? { underline: true } : {}), ...(run.strike ? { strike: true } : {}) };
+    const part = { font: fontOf(look, run), size: sizeIn(look, run) * (run.raise ? SMALL : 1), color: run.color ?? INK, ...(run.mark ? { mark: run.mark } : {}), ...(run.underline ? { underline: true } : {}), ...(run.strike ? { strike: true } : {}), ...(run.raise ? { rise: riseOf(run.raise, sizeIn(look, run)) } : {}) };
     for (const text of run.text.match(/\n|[^\S\n]+|[^\s-]*-+|[^\s-]+/g) ?? []) {
-      if (text === '\n') { flush(); lines.push([]); continue; }
+      if (text === '\n') { flush(); ended.add(lines.at(-1)!); lines.push([]); continue; }
       // Spaces hang past the edge and never start a line.
       if (!text.trim()) { flush(); add(lines.at(-1)!, { text, ...part }); continue; }
       word.push({ text, ...part });
@@ -204,13 +214,20 @@ function wrap(runs: readonly Run[], look: Look, x0: number, width: number, find:
     }
   }
   flush();
-  return lines;
+  return lines.map((pieces, i) => ({ pieces, ended: i === lines.length - 1 || ended.has(pieces) }));
 }
 
-/** Moves a line to the middle or the right. Spaces at its end do not count. */
-function aligned(line: Piece[], align: Block['align'], x0: number, width: number, find: Measure): Piece[] {
+/** Moves a line to the middle or the right, or widens its spaces to fill it. Spaces at its end do not count. */
+function aligned({ pieces: line, ended }: { pieces: Piece[]; ended: boolean }, align: Block['align'], x0: number, width: number, find: Measure): Piece[] {
   if (!align) return line;
   const last = line.findLast((p) => p.text.trim()), spare = last ? width - (last.x - x0 + find(last.text.trimEnd(), last.font)) : width;
+  if (align === 'justify') {
+    if (ended || !last || spare <= 0) return line;
+    const to = line.indexOf(last), spaces = line.slice(0, to + 1).map((p, i) => (i === to ? p.text.trimEnd() : p.text).split(/\s/).length - 1), all = spaces.reduce((a, b) => a + b, 0);
+    if (all === 0) return line;
+    let before = 0;
+    return line.map((p, i) => { const x = p.x + (before * spare) / all; before += spaces[i] ?? 0; return { ...p, x, space: spare / all }; });
+  }
   const by = Math.max(0, align === 'center' ? spare / 2 : spare);
   return line.map((p) => ({ ...p, x: p.x + by }));
 }
@@ -224,13 +241,13 @@ export function layoutText(page: Sheet, blocks: readonly StoredBlock[], find: Me
   const known = kept.get(blocks);
   if (known?.key === key) return known.layout;
   const { left, width } = edges(page), boxes: TextBox[] = [];
-  let y = startOf(page), number = 0;
-  for (const block of blocks) {
-    const look = lookOf(page, block.style, block), indent = indentOf(block.style, look);
-    number = block.style === 'numbered' ? number + 1 : 0;
-    const lines = wrap(block.runs, look, left + indent, width - indent, find).map((pieces, i) => ({ y: y + i * look.line + look.base, pieces: aligned(pieces, block.align, left + indent, width - indent, find) }));
+  const numbers = numbersOf(blocks);
+  let y = startOf(page);
+  for (const [i, block] of blocks.entries()) {
+    const look = lookOf(page, block.style, block), indent = insetOf(page, block.indent) + indentOf(block.style, look);
+    const lines = wrap(block.runs, look, left + indent, width - indent, find).map((line, n) => ({ y: y + n * look.line + look.base, pieces: aligned(line, block.align, left + indent, width - indent, find) }));
     const height = lines.length * look.line;
-    boxes.push({ id: block.id, block, top: y, height, x: left + indent, look, lines, number });
+    boxes.push({ id: block.id, block, top: y, height, x: left + indent, look, lines, number: numbers[i]! });
     y += height;
   }
   const layout = { left, width, bottom: y, boxes, byId: new Map(boxes.map((b) => [b.id, b])) };
@@ -278,19 +295,22 @@ export function drawText(ctx: CanvasRenderingContext2D, layout: TextLayout, area
     for (const line of box.lines) {
       if (line.y < area.y0 - 100 || line.y > area.y1 + 100) continue;
       for (const p of line.pieces) {
+        const y = line.y - (p.rise ?? 0);
         ctx.font = p.font;
+        ctx.wordSpacing = `${p.space ?? 0}px`;
         if (p.mark) {
           ctx.fillStyle = p.mark;
-          ctx.fillRect(p.x, line.y - UP * p.size, ctx.measureText(p.text).width, p.size);
+          ctx.fillRect(p.x, y - UP * p.size, ctx.measureText(p.text).width, p.size);
         }
         ctx.fillStyle = p.color;
-        ctx.fillText(p.text, p.x, line.y);
+        ctx.fillText(p.text, p.x, y);
         if (p.underline || p.strike) {
           const width = ctx.measureText(p.text).width, thick = Math.max(1, p.size * THICK);
-          if (p.underline) ctx.fillRect(p.x, line.y + p.size * UNDER, width, thick);
-          if (p.strike) ctx.fillRect(p.x, line.y + p.size * THROUGH, width, thick);
+          if (p.underline) ctx.fillRect(p.x, y + p.size * UNDER, width, thick);
+          if (p.strike) ctx.fillRect(p.x, y + p.size * THROUGH, width, thick);
         }
       }
+      ctx.wordSpacing = '0px';
     }
   }
   ctx.restore();

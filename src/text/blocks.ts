@@ -11,13 +11,13 @@ export function sortBlocks<T extends Block>(blocks: readonly T[]): T[] {
 export const textOf = (block: { runs: readonly Run[] }) => block.runs.map((r) => r.text).join('');
 
 export function sameBlock(a: Block, b: Block): boolean {
-  return a.order === b.order && a.style === b.style && !a.checked === !b.checked && a.align === b.align && a.spacing === b.spacing && JSON.stringify(tidyRuns(a.runs)) === JSON.stringify(tidyRuns(b.runs));
+  return a.order === b.order && a.style === b.style && !a.checked === !b.checked && a.align === b.align && a.spacing === b.spacing && a.indent === b.indent && JSON.stringify(tidyRuns(a.runs)) === JSON.stringify(tidyRuns(b.runs));
 }
 
 /** How words look, always with fields in one order, and without those that say nothing. */
-export const lookOfRun = ({ bold, italic, underline, strike, color, font, mark, size }: Omit<Run, 'text'>): Omit<Run, 'text'> => ({
+export const lookOfRun = ({ bold, italic, underline, strike, color, font, mark, size, raise }: Omit<Run, 'text'>): Omit<Run, 'text'> => ({
   ...(bold ? { bold } : {}), ...(italic ? { italic } : {}), ...(underline ? { underline } : {}), ...(strike ? { strike } : {}),
-  ...(color ? { color } : {}), ...(font ? { font } : {}), ...(mark ? { mark } : {}), ...(size ? { size } : {}),
+  ...(color ? { color } : {}), ...(font ? { font } : {}), ...(mark ? { mark } : {}), ...(size ? { size } : {}), ...(raise ? { raise } : {}),
 });
 
 /** Joins runs that look alike and drops empty ones, always with fields in one order. */
@@ -45,20 +45,29 @@ export function relook(runs: readonly Run[], from: number, to: number, change: (
   }));
 }
 
-export interface Draft { id: Id; style: BlockStyle; runs: Run[]; checked?: boolean; align?: Align; spacing?: number }
+export interface Draft { id: Id; style: BlockStyle; runs: Run[]; checked?: boolean; align?: Align; spacing?: number; indent?: number }
 
 /** Gives paragraphs, in the order they stand, keys that sort that way. Keys already right are kept. */
 export function numbered(page: Id, drafts: readonly Draft[], was: readonly Block[]): Block[] {
   const old = new Map(was.map((b) => [b.id, b.order]));
   let last: string | null = null;
-  return drafts.map(({ id, style, runs, checked, align, spacing }, i) => {
+  return drafts.map(({ id, style, runs, checked, align, spacing, indent }, i) => {
     let order = old.get(id);
     if (order === undefined || (last !== null && order <= last)) {
       const next = drafts.slice(i + 1).map((d) => old.get(d.id)).find((o) => o !== undefined && (last === null || o > last));
       order = orderBetween(last, next ?? null);
     }
     last = order;
-    return { id, page, order, style, runs: tidyRuns(runs), ...(checked ? { checked } : {}), ...(align ? { align } : {}), ...(spacing ? { spacing } : {}) };
+    return { id, page, order, style, runs: tidyRuns(runs), ...(checked ? { checked } : {}), ...(align ? { align } : {}), ...(spacing ? { spacing } : {}), ...(indent ? { indent } : {}) };
+  });
+}
+
+/** What each numbered paragraph is called. Each step in counts for itself, and anything else at the same step or further out starts it again. */
+export function numbersOf(list: readonly { style: BlockStyle; indent?: number | undefined }[]): number[] {
+  const counts: number[] = [];
+  return list.map(({ style, indent = 0 }) => {
+    counts.length = Math.min(counts.length, style === 'numbered' ? indent + 1 : indent);
+    return style === 'numbered' ? (counts[indent] = (counts[indent] ?? 0) + 1) : 0;
   });
 }
 

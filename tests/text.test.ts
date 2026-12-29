@@ -5,7 +5,7 @@ import type { StoredBlock, StoredItem, StoredPage } from '../src/model/reduce';
 import type { Stroke } from '../src/model/types';
 import { marked, partsOf } from '../src/recognise/read';
 import { Index, plain } from '../src/search/search';
-import { draftsFrom, numbered, relook, sortBlocks, textOf } from '../src/text/blocks';
+import { draftsFrom, numbered, numbersOf, relook, sortBlocks, textOf } from '../src/text/blocks';
 import { layoutText, lookOf, startOf } from '../src/text/layout';
 
 const item = (id: string, more: Partial<StoredItem> = {}) => ({ id, kind: 'notebook', title: id, parent: null, tags: [], changedAt: 1, ...more }) as unknown as StoredItem;
@@ -66,6 +66,20 @@ test('words nobody has sized keep the lines they had, and centred and right line
   expect(at()[0]).toBe(0);
   expect(at('center')[0]).toBeCloseTo((width - wide) / 2);
   expect(at('right')[0]).toBeCloseTo(width - wide);
+});
+
+test('justified lines reach the edge, except the last', () => {
+  const l = layoutText(page('p', 'i', 'a'), [{ ...block('b', 'p', 'some words of many lengths '.repeat(12).trim()), align: 'justify' }])!, lines = l.boxes[0]!.lines;
+  expect(lines.length).toBeGreaterThan(3);
+  lines.forEach((line, i) => {
+    const p = line.pieces[0]!, text = p.text.trimEnd(), end = p.x + text.length * 32 * 0.45 + (p.space ?? 0) * (text.split(' ').length - 1);
+    if (i < lines.length - 1) expect(end).toBeCloseTo(l.left + l.width); else expect(p.space).toBeUndefined();
+  });
+});
+
+test('numbers count for each step in, and start again after anything else', () => {
+  const list = (...parts: [string, number?][]) => numbersOf(parts.map(([style, indent]) => ({ style: style as 'body', indent })));
+  expect(list(['numbered'], ['numbered', 1], ['numbered', 1], ['numbered'], ['numbered', 1], ['bullet', 1], ['numbered'], ['body'], ['numbered'], ['numbered', 3])).toEqual([1, 1, 2, 2, 1, 0, 3, 0, 1, 1]);
 });
 
 test('search finds words anywhere, in any order, without accents or capitals, but not in Trash', () => {

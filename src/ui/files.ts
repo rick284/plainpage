@@ -1,4 +1,4 @@
-import { PAPERS } from '../model/tools';
+import { paperName } from '../model/tools';
 import { ArrowDownUp, CalendarDays, ChevronLeft, Cloud, CopyPlus, FileInput, FileText, Folder, FolderInput, FolderPlus, Globe, Inbox, LayoutGrid, List, Maximize2, Menu, Notebook, PencilLine, Plus, RefreshCw, Search, Settings, SquareCheck, Star, Tag, Trash2 } from 'lucide';
 import { todayStrip } from './calendar';
 import { ulid } from '../model/id';
@@ -90,8 +90,8 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
 
   async function add(): Promise<void> {
     const kind = await choose<'notebook' | 'quick' | 'folder' | 'file' | 'drive' | 'web'>('New', [
-      { label: 'Notebook', value: 'notebook', node: Notebook, note: 'Lined, plain, grid and more' },
-      { label: 'Quick sheet', value: 'quick', node: FileText, note: PAPERS.find(([id]) => id === lastPaper())![1] },
+      { label: 'Notebook', value: 'notebook', node: Notebook, note: 'Lined, grid, planners and more' },
+      { label: 'Quick sheet', value: 'quick', node: FileText, note: paperName(lastPaper()) },
       { label: 'Folder', value: 'folder', node: FolderPlus },
       { label: 'File from this device', value: 'file', node: FileInput, note: 'PDF, photo, Word and more' },
       { label: 'File from Google Drive', value: 'drive', node: Cloud },

@@ -83,6 +83,12 @@ dialog .other input { width: 48px; min-height: 32px; height: 32px; padding: 2px;
 .size-name h2 { margin-bottom: var(--u); }
 .sizes { display: grid; grid-template-columns: repeat(5, auto); }
 .ways { display: grid; grid-template-columns: 1fr 1fr; margin: var(--u) 0 calc(2 * var(--u)); border: 1px solid var(--rule); }
+.planner { margin-bottom: calc(2 * var(--u)); }
+.planner[hidden], .planner [hidden] { display: none; }
+.planner .between { border: 0; gap: var(--u); }
+.planner label { font-size: 13px; color: var(--ink-2); }
+.planner select, .planner input { margin-bottom: 0; }
+.planner .detail { margin-top: var(--u); }
 .sizes button { min-width: 0; padding: 0; font-size: 13px; }
 dialog button.row .detail { margin-left: auto; text-align: right; }
 dialog button.row { width: 100%; justify-content: flex-start; padding: 0 var(--u); border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; text-align: left; }
@@ -154,18 +160,18 @@ dialog input[type='checkbox'] { width: 24px; min-height: 24px; margin: 0; paddin
 .typing {
   position: absolute; left: 0; top: 0; transform-origin: 0 0; outline: none; touch-action: none; cursor: text;
   color: var(--ink); font: 400 32px/48px 'Page Newsreader', serif; white-space: pre-wrap; overflow-wrap: anywhere; caret-color: var(--ink); text-rendering: geometricPrecision;
-  counter-reset: item; user-select: text; -webkit-user-select: text;
+  user-select: text; -webkit-user-select: text;
 }
-.typing > div { position: relative; top: var(--drop); font-size: var(--body-size); line-height: var(--line); counter-reset: item; }
+.typing > div { position: relative; top: var(--drop); font-size: var(--body-size); line-height: var(--line); margin-left: var(--inset, 0px); }
 .typing > [data-style='title'] { font-size: var(--title-size); font-weight: 500; }
 .typing > [data-style='heading'] { font-size: var(--heading-size); font-weight: 500; }
 .typing > [data-align='center'] { text-align: center; }
 .typing > [data-align='right'] { text-align: right; }
+.typing > [data-align='justify'] { text-align: justify; }
 .typing > [data-style='bullet'], .typing > [data-style='numbered'], .typing > [data-style='checkbox'] { padding-left: var(--indent); }
-.typing > [data-style='numbered'] { counter-reset: none; counter-increment: item; }
 .typing > div::before { position: absolute; left: 0; top: 0; }
 .typing > [data-style='bullet']::before { content: '•'; left: 0.4em; }
-.typing > [data-style='numbered']::before { content: counter(item) '.'; }
+.typing > [data-style='numbered']::before { content: attr(data-number) '.'; }
 .typing > [data-style='checkbox']::before { content: ''; box-sizing: border-box; left: -1.25px; width: calc(0.8em + 2.5px); height: calc(0.8em + 2.5px); top: calc(var(--line) / 2 - 0.3625em - 1.25px); border: 2.5px solid var(--ink); }
 .typing > [data-checked]::after {
   content: ''; position: absolute; left: 0.29em; top: calc(var(--line) / 2 - 0.2225em); width: 0.22em; height: 0.45em;
@@ -175,7 +181,8 @@ dialog input[type='checkbox'] { width: 24px; min-height: 24px; margin: 0; paddin
 /* The colour goes on past the font's own depth, to cover the tails of letters. */
 .typing mark { color: inherit; background: #DFCE99; padding-bottom: 0.215em; }
 /* Other fonts, and what is inside them, must not make a line any taller. */
-.typing font, .typing mark, .typing span, .typing b, .typing i, .typing u, .typing s, .typing strike { line-height: 0; }
+.typing font, .typing mark, .typing span, .typing b, .typing i, .typing u, .typing s, .typing strike, .typing sup, .typing sub { line-height: 0; }
+.typing sup, .typing sub { font-size: 0.62em; }
 /* The size just chosen, for words not typed yet. */
 .typing font[size] { font-size: var(--next); }
 .typing u, .typing s, .typing strike { text-decoration-thickness: 0.05em; text-decoration-skip-ink: none; }
@@ -193,6 +200,7 @@ dialog input[type='checkbox'] { width: 24px; min-height: 24px; margin: 0; paddin
 .font-cousine { font-family: 'Page Cousine'; }
 .format { flex: none; display: flex; background: var(--paper); border-top: 1px solid var(--rule); user-select: none; -webkit-user-select: none; overflow-x: auto; scrollbar-width: none; }
 .format button { flex: 1 0 var(--hit); max-width: 64px; }
+.format.wraps { flex-wrap: wrap; }
 .format .pick { flex: 0 0 auto; max-width: none; justify-content: space-between; gap: 4px; padding: 0 var(--u); border-right: 1px solid var(--rule); white-space: nowrap; }
 .format .pick svg { width: 16px; height: 16px; }
 .format .pick.face { width: 144px; }
@@ -275,6 +283,7 @@ input[type='range']::-webkit-slider-thumb { appearance: none; width: 24px; heigh
 .menu .across { display: flex; }
 .menu .across button { flex: 1; width: auto; min-width: var(--hit); justify-content: center; padding: 0; }
 .menu .across [aria-checked='true'] { background: var(--ink); color: var(--paper); }
+.menu .across .swatch { border-color: var(--ink-2); }
 .menu .line { height: 1px; background: var(--rule); }
 .menu button:enabled:hover, .menu button:focus { background: var(--ink); color: var(--paper); outline: none; }
 .menu button:enabled:hover .detail, .menu button:focus .detail { color: var(--paper); }

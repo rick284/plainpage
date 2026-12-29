@@ -7,6 +7,7 @@ import { encodePoints } from '../model/codec';
 import { ulid } from '../model/id';
 import { newPage, sizeOf, type PageStyle } from '../model/make';
 import { orderBetween } from '../model/order';
+import { onward } from '../model/planner';
 import type { StoredBlock } from '../model/reduce';
 import type { Block, Id, InkPoint, InputKind, Layer, Page, Placed, Reading, Rect, Seen, Stroke } from '../model/types';
 import type { NewOp, PageContent, Store } from '../store/store';
@@ -233,7 +234,10 @@ export class DocumentSession {
   /** Adds a page at the end, in the same size and paper as the one before it. A lengthened page is not copied at its new length. */
   addPage(): void {
     const last = this.pages.at(-1)!;
-    const { width, height, paper } = last;
+    const { width, height } = last, used = new Set(this.pages.map((p) => p.paper));
+    // A planner with dates goes on to the next that this note has no page for.
+    let paper = onward(last.paper);
+    while (paper !== last.paper && used.has(paper)) paper = onward(paper);
     const page = newPage(this.item, { width, height: sizeOf(last)?.height ?? height, paper }, last);
     this.#blank(page.id);
     this.#do([], { after: [...this.pages, page], show: page.id, forward: [{ t: 'page.put', p: page }], back: [{ t: 'page.remove', id: page.id }] });

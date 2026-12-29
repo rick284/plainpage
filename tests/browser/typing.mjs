@@ -280,6 +280,36 @@ await check('sizes, underline, fonts, alignment and spacing work as in Word, and
   assert.ok((await blocksNow()).every((x) => !x.align && !x.spacing && x.runs.every((r) => Object.keys(r).length === 1)));
 });
 
+await check('superscript, indents, justified text and highlighter colours, the same once closed', async () => {
+  await newNote('Notebook');
+  await tap('Type');
+  await type('Area 24 m'); await tap('Superscript'); await type('2'); await tap('Superscript'); await type(' of H'); await tap('Subscript'); await type('2'); await tap('Subscript'); await type('O'); await saved();
+  let b = await blocksNow();
+  assert.deepEqual(b[0].runs, [{ text: 'Area 24 m' }, { text: '2', raise: 'up' }, { text: ' of H' }, { text: '2', raise: 'down' }, { text: 'O' }]);
+  await enter(); await type('The gutters along the north side were cleared in the spring and will need to be looked at again before the winter rain sets in, together with the two downpipes at the corner that were leaking when the roofer last came by.');
+  await page.keyboard.press('Control+j');
+  await enter(); await page.keyboard.press('Control+l'); await tap('Numbers'); await type('one'); await enter(); await page.keyboard.press('Tab'); await type('inner'); await enter(); await type('second'); await enter(); await page.keyboard.press('Shift+Tab'); await type('two'); await enter(); await enter();
+  await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); await type('set in'); await page.keyboard.press('Home'); await page.keyboard.press('Backspace'); await page.keyboard.press('End');
+  await saved();
+  b = await blocksNow();
+  assert.deepEqual(b.map((x) => [x.style, x.align, x.indent]), [['body', undefined, undefined], ['body', 'justify', undefined], ['numbered', undefined, undefined], ['numbered', undefined, 1], ['numbered', undefined, 1], ['numbered', undefined, undefined], ['body', undefined, 1]]);
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.typing [data-style=numbered]')].map((p) => p.dataset.number)), ['1', '1', '2', '2']);
+  await page.keyboard.press('Shift+Home');
+  await tap('Highlight colour'); await shot('marks'); await page.getByRole('menuitemcheckbox', { name: 'Bright blue' }).click(); await saved();
+  assert.equal((await blocksNow()).at(-1).runs[0].mark, '#7DE3FF');
+  // The button beside it uses the same colour from then on.
+  await tap('Highlight'); await saved(); assert.equal((await blocksNow()).at(-1).runs[0].mark, undefined);
+  await tap('Highlight'); await saved(); assert.equal((await blocksNow()).at(-1).runs[0].mark, '#7DE3FF');
+  await page.keyboard.press('Control+Home');
+  await shot('extras');
+  await page.mouse.move(5, 5);
+  await sameAsDrawn({ x: 80, y: 0, width: 1160, height: 640 });
+  await shot('extras-drawn');
+  // Each line of the justified words ends at the same place in both.
+  await tap('Type'); await page.keyboard.press('Control+a'); await tap('Clear formatting'); await saved();
+  assert.ok((await blocksNow()).every((x) => !x.align && !x.indent && x.runs.every((r) => Object.keys(r).length === 1)));
+});
+
 await check('a right click on words opens our own menu', async () => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await newNote('Notebook');

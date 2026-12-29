@@ -1,4 +1,5 @@
 import { decodePoints, encodePoints } from '../model/codec';
+import { readPlanner } from '../model/planner';
 import { drawText, type TextLayout } from '../text/layout';
 import { ulid } from '../model/id';
 import type { Id, InkPoint, Page, Placed, Stroke } from '../model/types';
@@ -88,10 +89,10 @@ export function thumbnail(page: Sheet, ink: Iterable<Drawn>, width: number, text
   return canvas;
 }
 
-/** The top corner of an empty page, close enough to tell one paper from another. */
+/** The top corner of an empty page, close enough to tell one paper from another. A planner is shown at its full width. */
 export function paperSample(paper: string, page: { width: number; height: number }, width: number): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
-  const across = 420, k = width / across;
+  const across = readPlanner(paper) ? page.width : 420, k = width / across;
   canvas.width = width;
   canvas.height = Math.round((width * 4) / 3);
   const ctx = canvas.getContext('2d', { alpha: false })!;

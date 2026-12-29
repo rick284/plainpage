@@ -1,11 +1,12 @@
-import { AArrowDown, AArrowUp, ALargeSmall, Bold, BoxSelect, ChevronDown, ClipboardPaste, Copy, Heading1, Heading2, Highlighter, Italic, List, ListChevronsUpDown, ListOrdered, Palette, RemoveFormatting, Scissors, SquareCheck, Strikethrough, TextAlignCenter, TextAlignEnd, TextAlignStart, Type, Underline } from 'lucide';
+import { AArrowDown, AArrowUp, ALargeSmall, Bold, BoxSelect, ChevronDown, ClipboardPaste, Copy, Heading1, Heading2, Highlighter, Italic, List, ListChevronsUpDown, ListIndentDecrease, ListIndentIncrease, ListOrdered, Palette, RemoveFormatting, Scissors, SquareCheck, Strikethrough, Subscript, Superscript, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart, Type, Underline } from 'lucide';
 import { PAPER_COLOUR } from '../ink/drawn';
 import type { Gestures } from '../ink/gestures';
 import type { View } from '../ink/View';
 import { ulid } from '../model/id';
+import { MARKS } from '../model/tools';
 import type { Align, BlockStyle, Id, Run, RunFont } from '../model/types';
-import { numbered, relook, sameBlock, tidyRuns, type Draft } from '../text/blocks';
-import { FACES, indentOf, isRuled, layoutText, lookOf, POINT, usualSize, usualTop } from '../text/layout';
+import { numbered, numbersOf, relook, sameBlock, tidyRuns, type Draft } from '../text/blocks';
+import { FACES, indentOf, insetOf, isRuled, layoutText, lookOf, POINT, usualSize, usualTop } from '../text/layout';
 import { recall, remember } from './context';
 import { askColour, askSize } from './dialog';
 import { h, iconButton } from './dom';
@@ -19,8 +20,9 @@ const INK = '#1F1E1C';
 const HOLD_MS = 350;
 /** How far a finger goes before it is plain whether it is choosing words or moving the page. */
 const PULL = 8;
-/** Yellow highlighter on this paper. */
-const MARK = '#DFCE99';
+const isMark = (c: unknown): c is string => MARKS.some(([, m]) => m === c);
+/** Steps in from the left that a paragraph can have. */
+const DEEPEST = 8;
 const STYLES: [BlockStyle, string, typeof Type][] = [
   ['title', 'Title', Heading1], ['heading', 'Heading', Heading2], ['body', 'Body', Type],
   ['bullet', 'Bullets', List], ['numbered', 'Numbers', ListOrdered], ['checkbox', 'Checkboxes', SquareCheck],
@@ -31,17 +33,18 @@ const FONTS: readonly (readonly [font: RunFont | 'serif', name: string, like?: s
   ['caladea', 'Caladea', 'like Cambria'], ['gelasio', 'Gelasio', 'like Georgia'], ['garamond', 'EB Garamond'], ['cousine', 'Cousine', 'like Courier New'], ['mono', 'Typewriter'], ['hand', 'Handwriting'],
 ];
 const POINTS = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
-const ALIGNS: readonly [Align | undefined, string, typeof Type, string][] = [[undefined, 'Left', TextAlignStart, 'Ctrl+L'], ['center', 'Centre', TextAlignCenter, 'Ctrl+E'], ['right', 'Right', TextAlignEnd, 'Ctrl+R']];
+const ALIGNS: readonly [Align | undefined, string, typeof Type, string][] = [[undefined, 'Left', TextAlignStart, 'Ctrl+L'], ['center', 'Centre', TextAlignCenter, 'Ctrl+E'], ['right', 'Right', TextAlignEnd, 'Ctrl+R'], ['justify', 'Justified', TextAlignJustify, 'Ctrl+J']];
 const inPoints = (units: number) => Math.round((units / POINT) * 2) / 2;
 /** The usual size of each style on the page being typed on, in page units. */
 let usual: Readonly<Record<string, number>> = {};
 /** One rule for each size in use. The page's security rules do not let words carry their own styles. */
-const sheet = new CSSStyleSheet(), ruled = new Set<number>();
-function ruleFor(size: number): void {
-  if (ruled.has(size)) return;
-  ruled.add(size);
-  sheet.insertRule(`.typing [data-size="${size}"] { font-size: ${Math.round(size * POINT)}px; }`);
+const sheet = new CSSStyleSheet(), known = new Set<string>();
+function rule(text: string): void {
+  if (known.has(text)) return;
+  known.add(text);
+  sheet.insertRule(text);
 }
+const ruleFor = (size: number): void => rule(`.typing [data-size="${size}"] { font-size: ${Math.round(size * POINT)}px; }`);
 const isList = (style: string | undefined) => style === 'bullet' || style === 'numbered' || style === 'checkbox';
 
 export interface EditorHost {
@@ -107,12 +110,15 @@ export class Editor {
       mark('Underline', Underline, () => this.#mark('underline'), () => document.queryCommandState('underline')),
       mark('Strikethrough', Strikethrough, () => this.#mark('strikeThrough'), () => document.queryCommandState('strikeThrough')),
       mark('Highlight', Highlighter, () => this.#marker(), () => this.#marked()),
+      mark('Superscript', Superscript, () => this.#mark('superscript'), () => document.queryCommandState('superscript')),
+      mark('Subscript', Subscript, () => this.#mark('subscript'), () => document.queryCommandState('subscript')),
     ];
     const gap = () => h('span', { class: 'gap' });
-    this.#bar = h('div', { class: 'format', role: 'toolbar', 'aria-label': 'Typing' },
+    this.#bar = h('div', { class: to.phone ? 'format' : 'format wraps', role: 'toolbar', 'aria-label': 'Typing' },
       this.#picker('Font', 'face', this.#face, () => this.#fonts()), this.#picker('Font size', 'points', this.#points, () => this.#sizes()),
       this.#button('Larger', AArrowUp, () => this.#grow(1)), this.#button('Smaller', AArrowDown, () => this.#grow(-1)),
-      ...this.#marks.map(([b]) => b), this.#button('Text colour', Palette, () => void this.#colour()), gap(), ...this.#styles, gap(),
+      ...[0, 1, 2, 3, 5, 6, 4].map((i) => this.#marks[i]![0]), this.#opener('Highlight colour', ChevronDown, () => this.#markers()), this.#button('Text colour', Palette, () => void this.#colour()), gap(), ...this.#styles, gap(),
+      this.#button('Less indent', ListIndentDecrease, () => this.#indent(-1)), this.#button('More indent', ListIndentIncrease, () => this.#indent(1)),
       this.#opener('Alignment', TextAlignStart, () => this.#aligns()), this.#opener('Line spacing', ListChevronsUpDown, () => this.#spacings()),
       this.#button('Clear formatting', RemoveFormatting, () => this.#clear()));
     const root = this.#root;
@@ -215,14 +221,17 @@ export class Editor {
 
   /** Gives each paragraph lines as tall as the page will draw them. */
   #fit(): void {
-    const { page } = this.to.session;
-    for (const p of this.#paragraphs()) {
+    const { page } = this.to.session, list = this.#paragraphs(), inOf = (p: HTMLElement) => Number(p.dataset['indent']) || 0;
+    const numbers = numbersOf(list.map((p) => ({ style: (p.dataset['style'] ?? 'body') as BlockStyle, indent: inOf(p) })));
+    for (const [i, p] of list.entries()) {
       const style = (p.dataset['style'] ?? 'body') as BlockStyle, spacing = Number(p.dataset['spacing']) || undefined, sized = p.querySelector('[data-size]') !== null;
-      const look = lookOf(page, style, { ...(sized ? { runs: runsIn(p) } : {}), ...(spacing ? { spacing } : {}) }), now = `${look.line} ${look.drop}`;
+      const look = lookOf(page, style, { ...(sized ? { runs: runsIn(p) } : {}), ...(spacing ? { spacing } : {}) }), inset = insetOf(page, inOf(p)), now = `${look.line} ${look.drop} ${inset} ${numbers[i]}`;
       if (this.#fitted.get(p) === now) continue;
       this.#fitted.set(p, now);
       p.style.setProperty('--line', `${look.line}px`);
       p.style.setProperty('--drop', `${look.drop}px`);
+      p.style.setProperty('--inset', `${inset}px`);
+      p.dataset['number'] = String(numbers[i]);
     }
   }
 
@@ -281,7 +290,7 @@ export class Editor {
     return list.map((p) => ({
       id: p.dataset['id']!, style: p.dataset['style'] as BlockStyle, runs: runsIn(p),
       ...(p.dataset['style'] === 'checkbox' && p.dataset['checked'] !== undefined ? { checked: true } : {}),
-      ...(p.dataset['align'] ? { align: p.dataset['align'] as Align } : {}), ...(p.dataset['spacing'] ? { spacing: Number(p.dataset['spacing']) } : {}),
+      ...(p.dataset['align'] ? { align: p.dataset['align'] as Align } : {}), ...(p.dataset['spacing'] ? { spacing: Number(p.dataset['spacing']) } : {}), ...(p.dataset['indent'] ? { indent: Number(p.dataset['indent']) } : {}),
     }));
   }
 
@@ -320,7 +329,7 @@ export class Editor {
       else if (twin) { const fresh = twin.textContent ? p : twin; fresh.dataset['id'] = ulid(); delete fresh.dataset['checked']; }
       known.set(p.dataset['id']!, p);
       if (twin) known.set(twin.dataset['id']!, twin);
-      if (this.#composing || !p.querySelector(':not(b, i, u, s, strike, font, mark, br), [style]')) continue;
+      if (this.#composing || !p.querySelector(':not(b, i, u, s, strike, sup, sub, font, mark, br), [style]')) continue;
       const from = this.#spot('anchor'), to = this.#spot('focus');
       p.replaceChildren(...paragraph({ id: '', style: 'body', runs: runsIn(p) }).childNodes);
       if (from && to) this.#choose(from, to);
@@ -409,13 +418,15 @@ export class Editor {
     const type = e.inputType;
     if (type === 'historyUndo') { e.preventDefault(); this.to.undo(); return; }
     if (type === 'historyRedo') { e.preventDefault(); this.to.redo(); return; }
-    if ((type.startsWith('format') && type !== 'formatBold' && type !== 'formatItalic' && type !== 'formatUnderline' && type !== 'formatStrikeThrough' && type !== 'formatFontSize' && type !== 'formatFontColor' && type !== 'formatFontName' && type !== 'formatBackColor') || type === 'insertFromDrop') { e.preventDefault(); return; }
+    if ((type.startsWith('format') && type !== 'formatBold' && type !== 'formatItalic' && type !== 'formatUnderline' && type !== 'formatStrikeThrough' && type !== 'formatFontSize' && type !== 'formatSuperscript' && type !== 'formatSubscript' && type !== 'formatFontColor' && type !== 'formatFontName' && type !== 'formatBackColor') || type === 'insertFromDrop') { e.preventDefault(); return; }
     const s = getSelection()!, p = this.#within(s.anchorNode);
     if (!p || !s.isCollapsed || !e.cancelable) return;
     // Enter on an empty list item, or deleting back from the start of any marked line, makes it plain.
     const plain = (type === 'insertParagraph' && isList(p.dataset['style']) && !runsIn(p).length)
       || (type === 'deleteContentBackward' && p.dataset['style'] !== 'body' && this.#spot('anchor')?.at === 0);
     if (plain) { e.preventDefault(); this.#restyle([p], 'body'); return; }
+    // From the start of a line that is set in, it goes back a step first.
+    if (type === 'deleteContentBackward' && p.dataset['indent'] && this.#spot('anchor')?.at === 0) { e.preventDefault(); this.#indent(-1); return; }
     this.#entered = type === 'insertParagraph';
   };
 
@@ -435,6 +446,7 @@ export class Editor {
 
   #key = (e: KeyboardEvent): void => {
     if (e.key === 'Escape') { e.preventDefault(); this.to.close(); return; }
+    if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); this.#indent(e.shiftKey ? -1 : 1); return; }
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const key = e.key.toLowerCase();
     if (key === 'z') { e.preventDefault(); if (e.shiftKey) this.to.redo(); else this.to.undo(); }
@@ -545,9 +557,11 @@ export class Editor {
     this.#restyle(list, list.every((p) => p.dataset['style'] === style) ? 'body' : style);
   }
 
-  #mark(what: 'bold' | 'italic' | 'underline' | 'strikeThrough'): void {
+  #mark(what: 'bold' | 'italic' | 'underline' | 'strikeThrough' | 'superscript' | 'subscript'): void {
     if (document.activeElement !== this.#root) this.focus();
     if (getSelection()!.isCollapsed) document.execCommand(what);
+    else if (what === 'superscript') this.#raise('up');
+    else if (what === 'subscript') this.#raise('down');
     else this.#toggle(what === 'strikeThrough' ? 'strike' : what);
     this.#chosen();
   }
@@ -557,6 +571,21 @@ export class Editor {
     let all = true;
     for (const { runs, from, to } of this.#parts()) relook(runs, from, to, (r) => { if (!r[what] && r.text.trim()) all = false; return r; });
     this.#relook(({ [what]: _, ...run }) => (all ? run : { ...run, [what]: true }));
+  }
+
+  #raise(to: 'up' | 'down'): void {
+    let all = true;
+    for (const { runs, from, to: end } of this.#parts()) relook(runs, from, end, (r) => { if (r.raise !== to && r.text.trim()) all = false; return r; });
+    this.#relook(({ raise: _, ...run }) => (all ? run : { ...run, raise: to }));
+  }
+
+  #indent(by: number): void {
+    if (document.activeElement !== this.#root) this.focus();
+    for (const p of this.#picked()) {
+      const now = Math.min(DEEPEST, Math.max(0, (Number(p.dataset['indent']) || 0) + by));
+      if (now > 0) p.dataset['indent'] = String(now); else delete p.dataset['indent'];
+    }
+    this.#changed();
   }
 
   #picker(name: string, kind: string, label: HTMLElement, entries: () => MenuEntry[]): HTMLElement {
@@ -682,7 +711,7 @@ export class Editor {
   #clear(): void {
     if (document.activeElement !== this.#root) this.focus();
     const at = getSelection()!.isCollapsed ? this.#spot('anchor') : null, list = this.#picked();
-    for (const p of list) { delete p.dataset['align']; delete p.dataset['spacing']; }
+    for (const p of list) { delete p.dataset['align']; delete p.dataset['spacing']; delete p.dataset['indent']; }
     if (!at) { this.#relook(({ text }) => ({ text })); return; }
     remember('font', 'serif');
     remember('size', 0);
@@ -713,6 +742,8 @@ export class Editor {
     this.#open(at, 'Text', [
       { row: [same(0, 'Bold', Bold, () => this.#mark('bold'), 'Ctrl+B'), same(1, 'Italic', Italic, () => this.#mark('italic'), 'Ctrl+I'), same(2, 'Underline', Underline, () => this.#mark('underline'), 'Ctrl+U'),
         same(3, 'Strikethrough', Strikethrough, () => this.#mark('strikeThrough')), same(4, 'Highlight', Highlighter, () => this.#marker())] },
+      { row: [same(5, 'Superscript', Superscript, () => this.#mark('superscript')), same(6, 'Subscript', Subscript, () => this.#mark('subscript')),
+        { label: 'Less indent', node: ListIndentDecrease, keys: 'Shift+Tab', run: () => this.#indent(-1) }, { label: 'More indent', node: ListIndentIncrease, keys: 'Tab', run: () => this.#indent(1) }] },
       'line',
       { label: 'Cut', run: () => document.execCommand('cut'), node: Scissors, keys: 'Ctrl+X', off: none },
       { label: 'Copy', run: () => document.execCommand('copy'), node: Copy, keys: 'Ctrl+C', off: none },
@@ -721,6 +752,7 @@ export class Editor {
       'line',
       within('Font', () => this.#fonts(), Type), within('Font size', () => this.#sizes(), ALargeSmall),
       { label: 'Text colour', run: () => void this.#colour(), node: Palette },
+      within('Highlight colour', () => this.#markers(), Highlighter),
       within('Alignment', () => this.#aligns(), TextAlignStart), within('Line spacing', () => this.#spacings(), ListChevronsUpDown),
       { label: 'Clear formatting', run: () => this.#clear(), node: RemoveFormatting, keys: 'Ctrl+Space' },
       'line',
@@ -749,9 +781,16 @@ export class Editor {
     return box;
   }
 
-  #marker(): void {
+  /** The colour used last. */
+  #ink(): string { const last = recall('mark', ''); return isMark(last) ? last : MARKS[0]![1]; }
+  #markers(): MenuEntry[] {
+    const now = runsIn(this.#pickedWords())[0]?.mark, one = ([label, colour]: readonly [string, string]): MenuItem => ({ label, swatch: colour, on: now === colour, run: () => { remember('mark', colour); this.#marker(colour); } });
+    return [{ row: MARKS.slice(0, 6).map(one) }, { row: MARKS.slice(6).map(one) }, 'line', { label: 'No highlight', run: () => this.#marker(null) }];
+  }
+  /** With no colour given, turns it on or off. */
+  #marker(to?: string | null): void {
     if (document.activeElement !== this.#root) this.focus();
-    const on = this.#marked();
+    const on = to === undefined ? this.#marked() : to === null, MARK = to ?? this.#ink();
     if (!getSelection()!.isCollapsed) { this.#relook(({ mark: _, ...run }) => (on ? run : { ...run, mark: MARK })); return; }
     document.execCommand('hiliteColor', false, on ? PAPER_COLOUR : MARK);
     this.#changed();
@@ -794,13 +833,14 @@ function rgbToHex(text: string): string {
 }
 
 /** One paragraph as the browser edits it: words in `b`, `i`, `font` and the like, which are what its own commands make. */
-function paragraph({ id, style, runs, checked, align, spacing }: Draft): HTMLElement {
-  const p = h('div', { 'data-id': id, 'data-style': style, 'data-checked': checked === true, ...(align ? { 'data-align': align } : {}), ...(spacing ? { 'data-spacing': String(spacing) } : {}) });
+function paragraph({ id, style, runs, checked, align, spacing, indent }: Draft): HTMLElement {
+  const p = h('div', { 'data-id': id, 'data-style': style, 'data-checked': checked === true, ...(align ? { 'data-align': align } : {}), ...(spacing ? { 'data-spacing': String(spacing) } : {}), ...(indent ? { 'data-indent': String(indent) } : {}) });
   for (const run of tidyRuns(runs)) {
     let node: Node = document.createTextNode(run.text);
     if (run.strike) node = h('s', {}, node);
     if (run.underline) node = h('u', {}, node);
-    if (run.mark) node = h('mark', {}, node);
+    if (run.mark) { rule(`.typing mark[data-mark="${run.mark}"] { background: ${run.mark}; }`); node = h('mark', { 'data-mark': run.mark }, node); }
+    if (run.raise) node = h(run.raise === 'up' ? 'sup' : 'sub', {}, node);
     if (run.color || run.font || run.size) {
       const f = document.createElement('font');
       if (run.color) f.setAttribute('color', run.color);
@@ -838,6 +878,10 @@ function runsIn(p: HTMLElement): Run[] {
     if (size >= 4 && size <= 200) now.size = size;
     // Joining a line to one of another style, the browser writes in its old size. Only a size somebody chose is kept.
     else if (px && !Object.values(usual).includes(Number(px[1]))) now.size = inPoints(Number(px[1]));
+    const high = own.get('vertical-align');
+    if (node.tagName === 'SUP' || high === 'super') now.raise = 'up';
+    else if (node.tagName === 'SUB' || high === 'sub') now.raise = 'down';
+    else if (high === 'baseline') delete now.raise;
     if (weight) { if (weight === 'bold' || Number(weight) >= 600) now.bold = true; else delete now.bold; }
     if (slant) { if (slant === 'italic') now.italic = true; else delete now.italic; }
     const color = node.getAttribute('color')?.toUpperCase() ?? rgbToHex(own.get('color') ?? '');
@@ -845,7 +889,8 @@ function runsIn(p: HTMLElement): Run[] {
     const face = (node.getAttribute('face') ?? own.get('font-family'))?.split(',')[0]!.replace(/["']/g, '').trim();
     if (face) { const font = (Object.keys(FACES) as RunFont[]).find((f) => FACES[f] === face); if (font) now.font = font; else delete now.font; }
     const behind = own.get('background-color');
-    if (node.tagName === 'MARK' || rgbToHex(behind ?? '') === MARK) now.mark = MARK; else if (behind) delete now.mark;
+    const mark = node.tagName === 'MARK' ? node.dataset['mark'] : rgbToHex(behind ?? '');
+    if (isMark(mark)) now.mark = mark; else if (behind) delete now.mark;
     if (node.tagName === 'DIV' && runs.length > 0) runs.push({ text: '\n' });
     for (const child of node.childNodes) walk(child, now);
   };

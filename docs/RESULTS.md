@@ -250,6 +250,8 @@ Built in the spec's order. **PDF, photos, Word, Google Docs, slides, sheets, web
 |---|---|
 | Resting a hand and then writing does not move or zoom the page | |
 | Page setup changes lines, margin and size | |
+| Justified text, indents, superscript and highlighter colours look right on the phone and Surface | |
+| A week, month and year planner are comfortable to write on with the pen | |
 | Pinching and turning work with the pen in use | Failed twice, 29 December: jumpy, sometimes nothing. Rules replaced, to be tried again |
 | Each side of a selection stretches | |
 | Typed words stand on the lines, also on a page that was plain first | |

@@ -1,8 +1,10 @@
 import { LANDSCAPE, PAGE_SIZES, type PageSize } from '../model/make';
 import { paperSample } from '../ink/drawn';
+import { kindOf } from '../model/planner';
 import { colourName, COLOURS, isColour, PAPERS, SHADED, STRONG } from '../model/tools';
 import { recall, remember } from './context';
 import { button, h, swatch } from './dom';
+import { PlannerOptions } from './planner';
 
 /** Opens a square box over the page. Resolves with what was chosen, or null. */
 export function show<T>(title: string, body: HTMLElement[], actions: (close: (value: T | null) => void) => HTMLElement[]): Promise<T | null> {
@@ -50,8 +52,9 @@ export async function askNotebook(name: string, paper: string, size: PageSize, p
   const input = h('input', { type: 'text', value: name, 'aria-label': 'Name', autocomplete: 'off', maxlength: '200' });
   const mark = (buttons: HTMLElement[], chosen: number) => buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === chosen)));
   const papers = PAPERS.map(([id, label], i) => h('button', {
-    type: 'button', onclick: () => { paper = id; mark(papers, i); },
+    type: 'button', onclick: () => { plan.choose(id); mark(papers, i); },
   }, paperSample(id, size, Math.round(64 * devicePixelRatio)), label));
+  const plan = new PlannerOptions(paper, () => {});
   const measure = h('span', { class: 'detail', role: 'status' });
   let landscape = LANDSCAPE.includes(size);
   const setSize = (i: number) => {
@@ -69,17 +72,18 @@ export async function askNotebook(name: string, paper: string, size: PageSize, p
       setSize(at);
     },
   }, way));
-  mark(papers, PAPERS.findIndex(([id]) => id === paper));
+  mark(papers, PAPERS.findIndex(([id]) => id === kindOf(paper)));
   setSize((landscape ? LANDSCAPE : PAGE_SIZES).indexOf(size));
   const answer = show<NotebookChoice>('New notebook', [
     input,
     h('div', { class: 'papers', role: 'group', 'aria-label': 'Paper' }, ...papers),
+    plan.el,
     h('div', { class: 'size-name' }, h('h2', {}, 'Size'), measure),
     h('div', { class: 'sizes', role: 'group', 'aria-label': 'Size' }, ...sizes),
     h('div', { class: 'ways', role: 'group', 'aria-label': 'Which way up' }, ...ways),
   ], (close) => {
     const submit = h('button', { type: 'submit', class: 'main' }, 'Create');
-    submit.addEventListener('click', () => close({ title: input.value.trim() || name, paper, size }));
+    submit.addEventListener('click', () => close({ title: input.value.trim() || name, paper: plan.paper, size }));
     return [button('Cancel', () => close(null)), submit];
   });
   if (phone) papers.find((b) => b.getAttribute('aria-pressed') === 'true')?.focus();

@@ -47,6 +47,8 @@ export function partsOf(from: Element): Read {
       else if (tag === 'STRONG' || tag === 'B') walk(el, { ...look, bold: true });
       else if (tag === 'EM' || tag === 'I') walk(el, { ...look, italic: true });
       else if (tag === 'U') walk(el, { ...look, underline: true });
+      else if (tag === 'SUP') walk(el, { ...look, raise: 'up' });
+      else if (tag === 'SUB') walk(el, { ...look, raise: 'down' });
       else if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL') walk(el, { ...look, strike: true });
       else if (tag === 'PRE') { end(); walk(el, { ...look, font: 'mono' }); end(); }
       else if (tag === 'CODE') walk(el, { ...look, font: 'mono' });

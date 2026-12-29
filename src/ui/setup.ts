@@ -1,15 +1,17 @@
 import { thumbnail } from '../ink/drawn';
 import { LANDSCAPE, PAGE_SIZES, sizeOf } from '../model/make';
+import { isPlanner, kindOf, onward } from '../model/planner';
 import { canHaveMargin, joinPaper, LINES, splitPaper } from '../model/tools';
 import type { Id, Page } from '../model/types';
 import { layoutText } from '../text/layout';
 import { show } from './dialog';
 import { button, h } from './dom';
+import { PlannerOptions } from './planner';
 import type { DocumentSession } from './session';
 
 /** Room left under the last thing on a page. */
 const FOOT = 96;
-interface Choice { lines: string; margin: boolean; size: { width: number; height: number } | null; all: boolean }
+interface Choice { paper: string; size: { width: number; height: number } | null; all: boolean }
 
 /**
  * Asks how pages should be, and makes them so as one step. `ids` are pages chosen beforehand; without
@@ -20,9 +22,11 @@ export async function pageSetup(session: DocumentSession, ids: ReadonlySet<Id> |
   const choice = await ask(first, ids ? ids.size : 1, ids ? 0 : session.pages.length);
   if (!choice) return null;
   const pages = session.pages.filter((p) => choice.all || (ids ? ids.has(p.id) : p === session.page));
-  const paper = joinPaper(choice.lines, choice.margin), changes = new Map<Id, Partial<Page>>();
+  // Planners with dates follow on from one another.
+  const changes = new Map<Id, Partial<Page>>(), here = pages.indexOf(first);
   let small = 0, files = 0;
-  for (const page of pages) {
+  for (const [i, page] of pages.entries()) {
+    const paper = onward(choice.paper, i - here);
     const change: Partial<Page> = page.paper === paper ? {} : { paper };
     const fitted = choice.size && await resized(session, { ...page, paper }, choice.size);
     if (fitted === 'file') files++;
@@ -55,11 +59,13 @@ async function resized(session: DocumentSession, page: Page, size: { width: numb
 
 function ask(page: Page, count: number, everything: number): Promise<Choice | null> {
   const start = splitPaper(page.paper), standard = sizeOf(page);
-  let { lines, margin } = start, landscape = page.width > page.height, resize = false, size = (landscape ? LANDSCAPE : PAGE_SIZES).findIndex((s) => s === standard), all = false;
+  let lines = kindOf(start.lines), { margin } = start, landscape = page.width > page.height, resize = false, size = (landscape ? LANDSCAPE : PAGE_SIZES).findIndex((s) => s === standard), all = false;
   const sample = h('div', { class: 'preview' }), measure = h('span', { class: 'detail', role: 'status' });
+  const plan = new PlannerOptions(page.paper, () => draw());
+  const paper = () => (isPlanner(lines) ? plan.paper : joinPaper(lines, margin));
   const press = (b: HTMLElement, on: boolean) => b.setAttribute('aria-pressed', String(on));
   const now = () => (size < 0 ? null : (landscape ? LANDSCAPE : PAGE_SIZES)[size]!);
-  const rules = LINES.map(([id, name]) => button(name, () => { lines = id; draw(); }));
+  const rules = LINES.map(([id, name]) => button(name, () => { lines = id; plan.choose(id); draw(); }));
   const sides = ['No margin', 'Margin line'].map((name, i) => button(name, () => { margin = i === 1; draw(); }));
   const sizes = PAGE_SIZES.map((s, i) => button(s.name, () => { size = i; resize = true; draw(); }));
   const ways = ['Portrait', 'Landscape'].map((name, i) => button(name, () => { landscape = i === 1; resize = true; if (size < 0) size = 0; draw(); }));
@@ -72,18 +78,18 @@ function ask(page: Page, count: number, everything: number): Promise<Choice | nu
     whom.forEach((b, i) => press(b, (i === 1) === all));
     const s = now(), shape = s ?? page;
     measure.textContent = page.background ? 'Set by the file' : s ? `${s.mm[0]} × ${s.mm[1]} mm` : 'Its own size';
-    sample.replaceChildren(thumbnail({ width: shape.width, height: shape.height, paper: joinPaper(lines, margin), layers: [] }, [], Math.round(180 * devicePixelRatio)));
+    sample.replaceChildren(thumbnail({ width: shape.width, height: shape.height, paper: paper(), layers: [] }, [], Math.round(180 * devicePixelRatio)));
   };
   draw();
   const group = (name: string, kind: string, buttons: HTMLElement[]) => h('div', { class: kind, role: 'group', 'aria-label': name }, ...buttons);
   return show<Choice>('Page setup', [
     sample,
-    h('h3', {}, 'Lines'), group('Lines', 'thirds', rules),
+    h('h3', {}, 'Lines'), group('Lines', 'thirds', rules), plan.el,
     h('h3', {}, 'Margin'), group('Margin', 'ways', sides),
     h('div', { class: 'size-name' }, h('h3', {}, 'Size'), measure), group('Size', 'sizes', sizes), group('Which way up', 'ways', ways),
     ...(everything > 1 ? [h('h3', {}, 'For'), group('For', 'ways', whom)] : []),
   ], (close) => {
-    const done = button('Apply', () => { const s = now(); close({ lines, margin, size: resize && s ? { width: s.width, height: s.height } : null, all }); });
+    const done = button('Apply', () => { const s = now(); close({ paper: paper(), size: resize && s ? { width: s.width, height: s.height } : null, all }); });
     done.classList.add('main');
     return [button('Cancel', () => close(null)), done];
   });
