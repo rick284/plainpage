@@ -262,9 +262,10 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - Lines gained Standard, 7.1 mm, between Narrow (6.2) and Wide (8.9). The margin line now also goes with plain, grid and dotted paper. Page names stay single words such as `margin-standard`, so older notes need no change.
 - A smaller size is refused where ink, a picture or a printed heading would end up past the edge. Pages made from a file keep the file's size. A page too long for the new size is made longer.
 - With "all pages", the size changes only if a size was tapped, so a new margin does not also resize pages.
-- A hand often lands before the pen is near enough to be seen. When the pen then comes, whatever the hand did to the page is put back. The same goes for a movement shorter than 0.6 seconds that ended up to 0.4 seconds before the pen came, and for touches Windows itself takes back.
-- For 0.8 seconds after the pen leaves, one finger does nothing. Two set down together still move the page.
-- Where a pen has been used, a touch wider than 80 pixels is a palm.
+- A hand often lands before the pen is near enough to be seen. When the pen then comes, whatever the hand did to the page is put back. The same goes for one finger's movement, shorter than 0.6 seconds, that ended up to 0.4 seconds before the pen came, and for touches Windows itself takes back.
+- For 0.8 seconds after the pen leaves, one finger does nothing.
+- Where a pen has been used, a touch by itself wider than 110 pixels is a palm.
+- Two fingers always count, however wide, late or close together, and are never put back unless the pen touches while they are still down. The first version broke this: it took a flat thumb in a pinch for a palm, and undid a quick pinch when the pen came near. The owner found it on 29 December 2026.
 - More has "Ignore fingers while writing", for anyone who would rather the page never moved by touch. The Pointer still lets fingers move it.
 
 **Word, Google Docs, slides and sheets**

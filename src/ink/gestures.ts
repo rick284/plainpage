@@ -65,6 +65,10 @@ export class Gestures {
 
   get active(): boolean { return this.#fingers.size > 0; }
 
+  /** Two or more fingers have taken part. Then it is a pinch, a turn or a push, and never a resting hand. */
+  get several(): boolean { return this.#most > 1; }
+  get since(): number { return this.#startedAt; }
+
   down(id: number, x: number, y: number, time: number): void {
     if (this.#fingers.size === 0) {
       const { width, height } = this.size();
@@ -130,7 +134,7 @@ export class Gestures {
     this.events.move(dx, dy);
   }
 
-  /** When a brief movement of the page last ended. One that took longer was meant, whatever follows. */
+  /** When one finger last moved the page briefly. Anything longer, or with two fingers, was meant. */
   endedAt = -Infinity;
   up(id: number, time: number): void {
     const finger = this.#fingers.get(id);
@@ -152,7 +156,7 @@ export class Gestures {
       const direction = x < 0 ? 'next' : 'previous';
       if (this.#swipes[direction]) this.events.swipe(direction);
     }
-    this.endedAt = this.#isTap || this.#taken || took > SWIPE_MS ? -Infinity : time;
+    this.endedAt = this.#isTap || this.#taken || this.several || took > SWIPE_MS ? -Infinity : time;
     this.events.end();
   }
 
