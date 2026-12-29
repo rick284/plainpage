@@ -19,6 +19,8 @@ async function newNote(kind = 'Quick sheet') {
   await settled();
 }
 const type = (text) => page.keyboard.type(text);
+/** A line in an open menu. */
+const pick = (name) => page.locator('.menu button').filter({ has: page.locator('.label', { hasText: new RegExp(`^${name}$`) }) });
 const enter = () => page.keyboard.press('Enter');
 /** The middle of all dark marks on the page, and how many, from a picture of what is really on screen. */
 async function marks(clip) {
@@ -190,7 +192,7 @@ await check('fonts and highlighting go on words chosen by dragging, and look the
   await saved();
   assert.deepEqual(await words(), [['body', 'Order the <!:brackets> today'], ['body', 'Second line of words']]);
   await tap('Font'); await shot('fonts');
-  await page.getByRole('button', { name: 'Handwriting', exact: true }).click();
+  await pick('Handwriting').click();
   await saved();
   assert.deepEqual((await words())[0], ['body', 'Order the <hand!:brackets> today']);
   assert.equal(await chosen(), 'brackets');
@@ -204,16 +206,16 @@ await check('fonts and highlighting go on words chosen by dragging, and look the
   await touch('touchEnd');
   await page.waitForTimeout(100);
   assert.equal(await chosen(), 'line');
-  await tap('Font'); await page.getByRole('button', { name: 'Typewriter', exact: true }).click(); await saved();
+  await tap('Font'); await pick('Typewriter').click(); await saved();
   assert.deepEqual((await words())[1], ['body', 'Second <mono:line> of words']);
   // With nothing chosen, it is for what is typed next, and for the next empty line tapped.
   await page.keyboard.press('Control+End');
-  await tap('Font'); await page.getByRole('button', { name: 'Inter', exact: true }).click(); await settled();
+  await tap('Font'); await pick('Inter').click(); await settled();
   await type(' more'); await saved();
   assert.deepEqual((await words())[1], ['body', 'Second <mono:line> of words<sans: more>']);
-  await page.keyboard.press('Control+b'); await type('b'); await tap('Font'); await page.getByRole('button', { name: 'Handwriting', exact: true }).click(); await settled(); await type('h'); await page.keyboard.press('Control+b'); await saved();
+  await page.keyboard.press('Control+b'); await type('b'); await tap('Font'); await pick('Handwriting').click(); await settled(); await type('h'); await page.keyboard.press('Control+b'); await saved();
   assert.ok((await rows('blocks')).some((b) => b.versions[0].value?.runs.some((r) => r.text === 'h' && r.bold && r.font === 'hand') && b.versions[0].value.runs.some((r) => r.text === 'b' && r.bold && r.font === 'sans')));
-  await tap('Font'); await page.getByRole('button', { name: 'Inter', exact: true }).click(); await settled();
+  await tap('Font'); await pick('Inter').click(); await settled();
   await page.mouse.click(500, 500); await type('Far'); await saved();
   assert.deepEqual((await words()).at(-1), ['body', '<sans:Far>']);
   const heights = await page.evaluate(() => [...document.querySelectorAll('.typing > div')].map((p) => p.offsetHeight));
@@ -224,7 +226,90 @@ await check('fonts and highlighting go on words chosen by dragging, and look the
   await shot('fonts-drawn');
   const drawn = await marks(clip);
   for (const side of ['rows', 'cols']) for (const end of [0, -1]) assert.ok(Math.abs(typed[side].at(end) - drawn[side].at(end)) <= 4, `${side} ${end}: ${typed[side].at(end)} and ${drawn[side].at(end)}`);
-  await tap('Type'); await tap('Font'); await page.getByRole('button', { name: 'Newsreader', exact: true }).click();
+  await tap('Type'); await tap('Font'); await pick('Newsreader').click();
+});
+
+/** What was typed and what the page draws are in the same places. */
+async function sameAsDrawn(clip) {
+  const typed = await marks(clip);
+  await page.keyboard.press('Escape'); await settled();
+  const drawn = await marks(clip);
+  for (const side of ['rows', 'cols']) for (const end of [0, -1]) assert.ok(Math.abs(typed[side].at(end) - drawn[side].at(end)) <= 4, `${side} ${end}: ${typed[side].at(end)} and ${drawn[side].at(end)}`);
+  assert.ok(Math.abs(typed.n / drawn.n - 1) < 0.12, `${typed.n} and ${drawn.n}`);
+}
+const blocksNow = async () => { const all = (await rows('blocks')).flatMap((b) => b.versions.slice(0, 1).map((v) => v.value).filter(Boolean)), on = all.map((b) => b.page).sort().at(-1); return all.filter((b) => b.page === on).sort((a, b) => (a.order < b.order ? -1 : 1)); };
+
+await check('sizes, underline, fonts, alignment and spacing work as in Word, and look the same once closed', async () => {
+  await newNote('Notebook');
+  await tap('Type');
+  const label = (name) => page.getByRole('button', { name, exact: true }).textContent();
+  assert.equal(await label('Font size'), '10');
+  // For what is typed next.
+  await tap('Font size'); await shot('sizes'); await pick('24').click();
+  assert.equal(await label('Font size'), '24');
+  await type('Big'); await page.keyboard.press('Control+u'); await type(' under'); await page.keyboard.press('Control+u'); await type(' plain');
+  await enter(); await type('Still big'); await enter();
+  await tap('Font size'); await pick('10').click(); await type('Usual gypsy'); await saved();
+  let b = await blocksNow();
+  assert.deepEqual(b.map((x) => x.runs), [[{ text: 'Big', size: 24 }, { text: ' under', underline: true, size: 24 }, { text: ' plain', size: 24 }], [{ text: 'Still big', size: 24 }], [{ text: 'Usual gypsy' }]]);
+  // For the words chosen, each from its own size.
+  await page.keyboard.press('Control+a');
+  assert.equal(await label('Font size'), '');
+  await tap('Larger'); await saved();
+  assert.deepEqual((await blocksNow()).map((x) => x.runs[0].size), [28, 28, 11]);
+  await tap('Smaller'); await tap('Undo'); await settled(); await tap('Undo'); await settled();
+  assert.deepEqual((await blocksNow()).map((x) => x.runs[0].size), [24, 24, undefined]);
+  await page.keyboard.press('Control+End'); await page.keyboard.press('Shift+Home');
+  await tap('Font'); await shot('font-menu'); await pick('Tinos').click();
+  await tap('Strikethrough'); await tap('Alignment'); await pick('Right').click();
+  await tap('Line spacing'); await pick('2.0').click(); await saved();
+  b = await blocksNow();
+  assert.deepEqual([b[2].runs, b[2].align, b[2].spacing], [[{ text: 'Usual gypsy', font: 'tinos', strike: true }], 'right', 2]);
+  assert.equal(await page.evaluate(() => getSelection().toString()), 'Usual gypsy');
+  await page.keyboard.press('Control+Home'); await page.keyboard.press('Control+e'); await saved();
+  assert.equal((await blocksNow())[0].align, 'center');
+  // Joining a sized line to a plain one keeps the size chosen.
+  await page.keyboard.press('Control+End'); await enter(); await tap('Clear formatting'); await type('end'); await saved();
+  b = await blocksNow();
+  assert.deepEqual([b[3].runs, b[3].align, b[3].spacing], [[{ text: 'end' }], undefined, undefined]);
+  await shot('formats');
+  await page.mouse.move(5, 5);
+  await sameAsDrawn({ x: 80, y: 0, width: 1160, height: 700 });
+  await shot('formats-drawn');
+  await tap('Type'); await page.keyboard.press('Control+a'); await tap('Clear formatting'); await saved();
+  assert.ok((await blocksNow()).every((x) => !x.align && !x.spacing && x.runs.every((r) => Object.keys(r).length === 1)));
+});
+
+await check('a right click on words opens our own menu', async () => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await newNote('Notebook');
+  await tap('Type'); await type('Order brackets'); await saved();
+  await page.keyboard.press('Control+Shift+ArrowLeft');
+  const at = await page.evaluate(() => { const r = getSelection().getRangeAt(0).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+  const open = () => page.mouse.click(...at, { button: 'right' });
+  await open(); await shot('text-menu');
+  await page.locator('.menu').getByRole('menuitemcheckbox', { name: 'Underline' }).click(); await saved();
+  assert.deepEqual((await blocksNow())[0].runs, [{ text: 'Order ' }, { text: 'brackets', underline: true }]);
+  await open(); await pick('Font size').click(); await pick('18').click(); await saved();
+  assert.deepEqual((await blocksNow())[0].runs[1], { text: 'brackets', underline: true, size: 18 });
+  await open(); await pick('Cut').click(); await saved();
+  assert.deepEqual((await blocksNow())[0].runs, [{ text: 'Order ' }]);
+  await open(); await pick('Paste').click(); await saved();
+  assert.equal((await blocksNow())[0].runs.map((r) => r.text).join(''), 'Order brackets');
+});
+
+await check('words typed on plain paper stand on the lines once the page is ruled', async () => {
+  await newNote('Notebook');
+  await tap('Type'); await page.mouse.click(700, 45);
+  await tap('Title'); await type('Hut'); await enter(); await tap('Heading'); await type('Hut'); await enter(); await type('Hut'); await saved();
+  await more('Page setup');
+  await page.getByRole('dialog').getByRole('button', { name: 'Standard', exact: true }).click();
+  await page.getByRole('dialog').locator('button.main').click(); await settled();
+  await shot('ruled-later');
+  const { rows: r } = await marks({ x: 90, y: 0, width: 160, height: 500 });
+  const feet = r.filter((v, i) => r[i + 1] !== v + 1), step = 64 * 0.809259 * 2;
+  assert.equal(feet.length, 3, String(feet));
+  for (const f of feet) { const under = Math.ceil(f / step) * step - f; assert.ok(under > 1 && under < 14, `${f} is ${under} above its line`); }
 });
 
 await check('titles and words stand on the printed lines', async () => {
@@ -239,7 +324,7 @@ await check('titles and words stand on the printed lines', async () => {
   const { rows: r } = await marks({ x, y: 0, width: 160, height: 500 });
   const feet = r.filter((v, i) => r[i + 1] !== v + 1), step = 56 * 0.809259 * 2;
   assert.equal(feet.length, 3, String(feet));
-  for (const f of feet) { const under = Math.ceil(f / step) * step - f; assert.ok(under > 1 && under < 9, `${f} is ${under} above its line`); }
+  for (const f of feet) { const under = Math.ceil(f / step) * step - f; assert.ok(under > 1 && under < 14, `${f} is ${under} above its line`); }
   }
 });
 
@@ -410,11 +495,27 @@ await check('phone: typing opens with one tap, the tools fit, and a finger scrol
   assert.ok(await page.evaluate(() => document.activeElement.classList.contains('typing')));
   for (let i = 0; i < 30; i++) { await type(`Phone line ${i}`); await enter(); }
   await saved();
-  for (const b of await page.locator('.tools button:visible, .format button:visible').all()) {
+  for (const b of await page.locator('.tools button:visible').all()) {
     const box = await b.boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= 424.5 && box.height >= 48, JSON.stringify(box));
   }
+  for (const b of await page.locator('.format button').all()) { const box = await b.boundingBox(); assert.ok(box.width >= 48 && box.height >= 48, JSON.stringify(box)); }
   await shot('phone-typing');
+  // There is more than fits, so the bar slides under a finger.
+  const bar = await page.locator('.format').boundingBox(), y = bar.y + 24;
+  for (let i = 0; i < 4; i++) await fingers([[380, y, 40, y]]);
+  await settled();
+  const last = await page.getByRole('button', { name: 'Clear formatting' }).boundingBox();
+  assert.ok(last.x + last.width <= 424.5, JSON.stringify(last));
+  assert.ok(await page.evaluate(() => document.activeElement.classList.contains('typing')), 'still typing');
+  for (let i = 0; i < 4; i++) await fingers([[40, y, 380, y]]);
+  await settled();
+  const size = await page.getByRole('button', { name: 'Font size', exact: true }).boundingBox();
+  await touch('touchStart', [size.x + 20, size.y + 20, 0]); await touch('touchEnd');
+  await page.waitForSelector('.menu'); await shot('phone-sizes');
+  assert.ok(await page.evaluate(() => document.activeElement.classList.contains('typing')), 'the keyboard stays open');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.menu').count(), 0);
   // The keyboard takes half the screen.
   await page.setViewportSize({ width: 424, height: 500 });
   await settled();

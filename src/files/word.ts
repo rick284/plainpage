@@ -9,7 +9,9 @@ import type { ParagraphChild } from 'docx';
 const WIDE = 650, HIGH = 970;
 /** Dots for each of those, so ink prints sharply. */
 const SHARP = 2.5;
-const FONTS: Record<string, string> = { sans: 'Arial', hand: 'Segoe Print', mono: 'Consolas' };
+const FONTS: Record<string, string> = { sans: 'Arial', hand: 'Segoe Print', mono: 'Consolas',
+  // Each is laid out letter for letter like the one named here, so lines break in the same places.
+  carlito: 'Calibri', arimo: 'Arial', tinos: 'Times New Roman', caladea: 'Cambria', gelasio: 'Georgia', garamond: 'Garamond', cousine: 'Courier New' };
 
 const bytesOf = async (canvas: HTMLCanvasElement, type: string) => {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.88));
@@ -37,16 +39,17 @@ async function maker() {
   type Line = InstanceType<typeof Paragraph>;
   const picture = (type: 'png' | 'jpg', data: Uint8Array, width: number, height: number, alt: string) =>
     new Paragraph({ children: [new ImageRun({ type, data, transformation: { width, height }, altText: { name: alt, title: alt, description: alt } })] });
-  const run = ({ text, bold, italic, color, font, mark }: Run): ParagraphChild => new TextRun({
-    text, ...(bold ? { bold } : {}), ...(italic ? { italics: true } : {}), ...(color ? { color: color.replace('#', '') } : {}), ...(font ? { font: FONTS[font]! } : {}), ...(mark ? { shading: { fill: mark.replace('#', '') } } : {}),
+  const run = ({ text, bold, italic, underline, strike, color, font, mark, size }: Run): ParagraphChild => new TextRun({
+    text, ...(bold ? { bold } : {}), ...(italic ? { italics: true } : {}), ...(underline ? { underline: {} } : {}), ...(strike ? { strike: true } : {}), ...(size ? { size: Math.round(size * 2) } : {}), ...(color ? { color: color.replace('#', '') } : {}), ...(font ? { font: FONTS[font]! } : {}), ...(mark ? { shading: { fill: mark.replace('#', '') } } : {}),
   });
   // Each list starts again from 1.
   let list = 0, was = '';
-  const paragraph = ({ style, runs, checked }: Pick<Block, 'style' | 'runs' | 'checked'>) => {
+  const paragraph = ({ style, runs, checked, align, spacing }: Pick<Block, 'style' | 'runs' | 'checked' | 'align' | 'spacing'>) => {
     if (style === 'numbered' && was !== 'numbered') list++;
     was = style;
     return new Paragraph({
       children: [...(style === 'checkbox' ? [new TextRun(checked ? '☑ ' : '☐ ')] : []), ...runs.map(run)],
+      ...(align ? { alignment: align } : {}), ...(spacing ? { spacing: { line: Math.round(240 * spacing) } } : {}),
       ...(style === 'title' ? { heading: HeadingLevel.HEADING_1 } : style === 'heading' ? { heading: HeadingLevel.HEADING_2 } : {}),
       ...(style === 'bullet' ? { bullet: { level: 0 } } : style === 'numbered' ? { numbering: { reference: 'numbers', level: 0, instance: list } } : {}),
     });

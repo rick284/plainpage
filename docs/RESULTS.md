@@ -252,6 +252,9 @@ Built in the spec's order. **PDF, photos, Word, Google Docs, slides, sheets, web
 | Page setup changes lines, margin and size | |
 | Pinching and turning work with the pen in use | Failed twice, 29 December: jumpy, sometimes nothing. Rules replaced, to be tried again |
 | Each side of a selection stretches | |
+| Typed words stand on the lines, also on a page that was plain first | |
+| Fonts, sizes, underline, alignment and spacing work as in Word | |
+| A right click on words opens the app's own menu | |
 
 | Web pages and sharing, on the real devices | Result |
 |---|---|

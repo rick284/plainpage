@@ -28,7 +28,7 @@ import { searchScreen } from './ui/search';
 import { settingsScreen } from './ui/settings';
 import { tagsScreen } from './ui/tags';
 import { trashScreen } from './ui/trash';
-import { forgetWidths, loadTextFonts } from './text/layout';
+import { forgetWidths, loadTextFonts, whenFontsArrive } from './text/layout';
 
 const root = document.querySelector<HTMLElement>('#app')!;
 const warning = h('div', { class: 'warning', role: 'alert', hidden: true });
@@ -78,6 +78,7 @@ const files = new FileSync(store, shelf, drive, {
 });
 const backdrops = new Backdrops((sha) => files.get(sha), /Android/i.test(navigator.userAgent) ? 50e6 : 90e6);
 putBehind(backdrops);
+whenFontsArrive(() => open?.fontsArrived());
 
 const app: App = {
   store, saver, sync, drive, backups, calendar, shelf, files, fresh: null, watch: null, persisted: null, offlineReady: null,

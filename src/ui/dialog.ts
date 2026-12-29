@@ -1,7 +1,6 @@
 import { LANDSCAPE, PAGE_SIZES, type PageSize } from '../model/make';
 import { paperSample } from '../ink/drawn';
 import { colourName, COLOURS, isColour, PAPERS, SHADED, STRONG } from '../model/tools';
-import type { RunFont } from '../model/types';
 import { recall, remember } from './context';
 import { button, h, swatch } from './dom';
 
@@ -88,13 +87,16 @@ export async function askNotebook(name: string, paper: string, size: PageSize, p
   return answer;
 }
 
-const FONTS = [['serif', 'Newsreader'], ['sans', 'Inter'], ['hand', 'Handwriting'], ['mono', 'Typewriter']] as const;
-/** A font for typed words, each shown as itself. */
-export function askFont(now: string): Promise<RunFont | 'serif' | null> {
-  return show('Font', [], (close) => [
-    h('div', { class: 'choices' }, ...FONTS.map(([font, name]) => h('button', { type: 'button', class: `font-${font}`, 'aria-pressed': String(font === now), onclick: () => close(font) }, name))),
-    button('Cancel', () => close(null)),
-  ]);
+/** A size for typed words, in points, for one that is not in the list. */
+export async function askSize(now: number | null): Promise<number | null> {
+  const input = h('input', { type: 'text', inputmode: 'decimal', value: now ? String(now) : '', 'aria-label': 'Size in points', autocomplete: 'off', maxlength: '5' });
+  const answer = show<number>('Size in points', [input], (close) => {
+    const submit = h('button', { type: 'submit', class: 'main' }, 'Set');
+    submit.addEventListener('click', () => { const n = Math.round(Number(input.value.replace(',', '.')) * 2) / 2; if (n >= 4 && n <= 200) close(n); else input.select(); });
+    return [button('Cancel', () => close(null)), submit];
+  });
+  input.select();
+  return answer;
 }
 
 /** Every colour there is: the nine for paper, shades, strong ones, those used lately, and any other. */

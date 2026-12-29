@@ -2,6 +2,7 @@ import { FileText, FileType, FileUp } from 'lucide';
 import { flatPdf, type FlatPage } from '../files/flat';
 import { DOC, DOCX, whyNot } from '../files/office';
 import { wordFile } from '../files/word';
+import { loadEveryFont } from '../text/layout';
 import { during, handOver } from './bring';
 import type { App } from './context';
 import { choose, show } from './dialog';
@@ -17,6 +18,8 @@ export async function sendAs(app: App, title: string, each: () => AsyncIterable<
     { label: 'Google Doc', value: 'doc', node: FileUp, note: 'A new one in your Drive' },
   ]);
   if (!kind) return null;
+  // A page that is sent cannot be drawn again once its fonts have come.
+  await loadEveryFont();
   const safe = title.replace(/[<>:"/\\|?*]/g, '-');
   try {
     if (kind === 'pdf') return await given(new File([await during('Making the PDF', flatPdf(title, each(), (sha) => app.files.get(sha)))], `${safe}.pdf`, { type: 'application/pdf' }));

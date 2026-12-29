@@ -292,3 +292,14 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - What another app shares is kept on the device by the service worker before the app even opens. It leaves that list only once it has a place, or is thrown away.
 - A link shared with no connection is finished later with no more questions, as pages after the last one.
 - Copying ink also puts the word "Handwriting" on the device's clipboard, so that Ctrl+V means the ink and not a picture copied before it.
+
+## Typing like Word (29 December, asked for by the owner)
+
+- Words typed on one paper and then moved to another stayed where the first paper put them, and hung above the lines. Where words begin is now taken to the nearest printed line whenever a page is laid out. Notes already made are put right without being changed.
+- On printed lines, letters stand a little above the line, up to 8 units (under 1 mm), so that an underline can be told from it.
+- Sizes are true points, 72 to the inch on standard paper. The usual sizes are 10, 12.5 and 17.5. A size is kept with the words only when it is not the usual one for their style.
+- A paragraph's lines are as tall as its largest words need, in whole printed lines on ruled paper. So spacing there is every line or every second line.
+- Seven fonts were added under the SIL Open Font Licence: Carlito, Arimo, Tinos, Caladea, Gelasio, EB Garamond and Cousine. Microsoft's own fonts may not be handed out. All but EB Garamond are made to the same widths as Calibri, Arial, Times New Roman, Cambria, Georgia and Courier New, and a Word file names those. About 2 MB, kept with the app for use offline and loaded when first used.
+- Sizes are set by rules in a style sheet the app builds, because the security rules stop words carrying their own styles.
+- A right click on words opens the app's own menu. Shift with a right click opens the browser's, for spelling. The phone keeps its own, which also moves the ends of what is chosen.
+- Left out for now: justified text, superscript, indents, more highlighter colours, and pasting with its formatting.

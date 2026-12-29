@@ -12,7 +12,7 @@ import type { Block, Id, InkPoint, InputKind, Layer, Page, Placed, Reading, Rect
 import type { NewOp, PageContent, Store } from '../store/store';
 import { beside, placed, tied } from '../text/anchor';
 import { sameBlock, settled, sortBlocks } from '../text/blocks';
-import { layoutText, topBelow, usualTop, type TextLayout } from '../text/layout';
+import { layoutText, topBelow, startOf, usualTop, type TextLayout } from '../text/layout';
 
 const HISTORY = 200;
 
@@ -348,7 +348,7 @@ export class DocumentSession {
   /** Where the first words on this page would go: at the top, or below ink already there. */
   get textStart(): number {
     const { page } = this;
-    if (page.textTop !== undefined) return page.textTop;
+    if (page.textTop !== undefined) return startOf(page);
     const ink = this.#onPage();
     return this.text().length > 0 ? usualTop(page) : topBelow(page, ink.length > 0 ? Math.max(...ink.map((d) => d.bounds.y1)) : null);
   }

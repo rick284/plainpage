@@ -54,6 +54,8 @@ export interface DocumentScreen {
   arrived(touched: Touched): void;
   /** A file has come that pages here may be drawn on. */
   fileArrived(sha: string): void;
+  /** A font some words use has come, so lines may break elsewhere. */
+  fontsArrived(): void;
   /** Something from outside to put in this note: dropped, pasted or shared. */
   give(get: () => Promise<Got | null>): Promise<void>;
   /** Pastes ink copied in the app. */
@@ -352,7 +354,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       if (view.place.angle !== 0) { view.straighten(); moved(); }
       closeStrip();
       editor = new Editor({
-        stage, desk, view, session, gestures, moved, close: () => { closeEditor(); useMode(pen === 0 ? 'a' : 'b'); }, saved: () => { refresh(); void takeIn(); },
+        stage, desk, view, session, gestures, phone, say, moved, close: () => { closeEditor(); useMode(pen === 0 ? 'a' : 'b'); }, saved: () => { refresh(); void takeIn(); },
         undo: () => void step('undo'), redo: () => void step('redo'),
       });
       view.update(session.page, null);
@@ -899,6 +901,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       void app.files.run();
     },
     pasteInk() { if (clip.length > 0) act(() => paste())(); },
+    fontsArrived() { if (editor) editor.place(); else if (session.page.id === shown) view.update(session.page, session.layout()); strip?.update(session.page, session.layout()); pages?.draw(); },
     fileArrived(sha) {
       const page = session.page;
       void session.ink(page).then((list) => { if (!stopped && page.id === shown && [...list.values()].some((d) => d.picture?.file === sha)) { view.redraw(); strip?.redraw(); } });

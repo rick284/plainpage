@@ -5,8 +5,8 @@ import type { StoredBlock, StoredItem, StoredPage } from '../src/model/reduce';
 import type { Stroke } from '../src/model/types';
 import { marked, partsOf } from '../src/recognise/read';
 import { Index, plain } from '../src/search/search';
-import { draftsFrom, numbered, sortBlocks, textOf } from '../src/text/blocks';
-import { layoutText } from '../src/text/layout';
+import { draftsFrom, numbered, relook, sortBlocks, textOf } from '../src/text/blocks';
+import { layoutText, lookOf, startOf } from '../src/text/layout';
 
 const item = (id: string, more: Partial<StoredItem> = {}) => ({ id, kind: 'notebook', title: id, parent: null, tags: [], changedAt: 1, ...more }) as unknown as StoredItem;
 const page = (id: string, of: string, order: string, more: Partial<StoredPage> = {}) => ({ id, item: of, order, width: 1620, height: 2160, paper: 'plain', layers: [], changedAt: 1, ...more }) as unknown as StoredPage;
@@ -35,6 +35,37 @@ test('no line of words is wider than the page allows, and every letter is there'
     expect(lines.flatMap((l) => l.pieces.map((p) => p.text)).join('')).toBe(text.replaceAll('\n', ''));
     for (const l of lines) for (const p of l.pieces) if (p.text.trim()) expect(p.x + p.text.trimEnd().length * 32 * 0.45).toBeLessThanOrEqual(layout.left + layout.width + 0.01);
   }));
+});
+
+test('changing how some letters look leaves the words alone', () => {
+  fc.assert(fc.property(fc.array(fc.string({ maxLength: 8 }), { maxLength: 5 }), fc.nat(45), fc.nat(45), (texts, a, b) => {
+    const [from, to] = [Math.min(a, b), Math.max(a, b)], all = texts.join(''), out = relook(texts.map((text, i) => ({ text, bold: i % 2 === 0 })), from, to, (r) => ({ ...r, size: 20 }));
+    expect(out.map((r) => r.text).join('')).toBe(all);
+    expect(out.filter((r) => r.size).map((r) => r.text).join('')).toBe(all.slice(from, to));
+  }));
+});
+
+test('words stand on printed lines at every size, wherever they began and however the page was ruled then', () => {
+  const steps = { 'ruled-narrow': 56, 'ruled-standard': 64, 'ruled-wide': 80, 'margin-standard': 64, grid: 54 };
+  for (const [paper, step] of Object.entries(steps)) for (const textTop of [undefined, 0, 48, 96, 500, 777]) {
+    const on = page('p', 'i', 'a', { paper, ...(textTop === undefined ? {} : { textTop }) });
+    expect(startOf(on) % step).toBe(0);
+    const blocks = [8, 10, 24, 48, 72, 200].map((size, i) => ({ ...block(`b${i}`, 'p', 'x', `a${i}`), runs: [{ text: 'some words', size }], ...(i % 2 ? { spacing: 2 } : {}) }) as StoredBlock);
+    for (const box of layoutText(on, blocks)!.boxes) for (const line of box.lines) {
+      const under = (step - (line.y % step)) % step;
+      expect(under).toBeGreaterThan(0);
+      expect(under).toBeLessThanOrEqual(8);
+    }
+  }
+});
+
+test('words nobody has sized keep the lines they had, and centred and right lines end where they should', () => {
+  expect([lookOf(page('p', 'i', 'a'), 'body').line, lookOf(page('p', 'i', 'a'), 'title').line]).toEqual([48, 96]);
+  const at = (align?: 'center' | 'right') => { const l = layoutText(page('p', 'i', 'a'), [{ ...block('b', 'p', 'four  '), ...(align ? { align } : {}) }])!; return [l.boxes[0]!.lines[0]!.pieces[0]!.x - l.left, l.width] as const; };
+  const wide = 4 * 32 * 0.45, [, width] = at();
+  expect(at()[0]).toBe(0);
+  expect(at('center')[0]).toBeCloseTo((width - wide) / 2);
+  expect(at('right')[0]).toBeCloseTo(width - wide);
 });
 
 test('search finds words anywhere, in any order, without accents or capitals, but not in Trash', () => {

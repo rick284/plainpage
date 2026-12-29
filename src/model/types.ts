@@ -106,10 +106,11 @@ export interface Stroke {
 }
 
 export type BlockStyle = 'title' | 'heading' | 'body' | 'bullet' | 'numbered' | 'checkbox';
-export type RunFont = 'sans' | 'hand' | 'mono';
-/** No `font` means Newsreader. `mark` is the colour behind highlighted words. */
-export interface Run { text: string; bold?: boolean; italic?: boolean; color?: string; font?: RunFont; mark?: string }
-export interface Block { id: Id; page: Id; order: string; style: BlockStyle; runs: Run[]; checked?: boolean }
+export type RunFont = 'sans' | 'hand' | 'mono' | 'carlito' | 'arimo' | 'tinos' | 'caladea' | 'gelasio' | 'garamond' | 'cousine';
+/** No `font` means Newsreader. `mark` is the colour behind highlighted words. `size` is in points, and left out when it is the usual one for the paragraph's style. */
+export interface Run { text: string; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; color?: string; font?: RunFont; mark?: string; size?: number }
+export type Align = 'center' | 'right';
+export interface Block { id: Id; page: Id; order: string; style: BlockStyle; runs: Run[]; checked?: boolean; align?: Align; /** 1, 1.5 or 2. Left out for the usual spacing. */ spacing?: number }
 
 /** For each device, the newest clock number seen from it. */
 export type Seen = Record<Id, number>;

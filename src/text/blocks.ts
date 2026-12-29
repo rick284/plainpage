@@ -1,7 +1,7 @@
 import { ulid } from '../model/id';
 import { orderBetween } from '../model/order';
 import type { StoredBlock } from '../model/reduce';
-import type { Block, BlockStyle, Id, Run } from '../model/types';
+import type { Align, Block, BlockStyle, Id, Run } from '../model/types';
 
 /** In reading order. The other version of a clash comes straight after the first. */
 export function sortBlocks<T extends Block>(blocks: readonly T[]): T[] {
@@ -11,35 +11,54 @@ export function sortBlocks<T extends Block>(blocks: readonly T[]): T[] {
 export const textOf = (block: { runs: readonly Run[] }) => block.runs.map((r) => r.text).join('');
 
 export function sameBlock(a: Block, b: Block): boolean {
-  return a.order === b.order && a.style === b.style && !a.checked === !b.checked && JSON.stringify(tidyRuns(a.runs)) === JSON.stringify(tidyRuns(b.runs));
+  return a.order === b.order && a.style === b.style && !a.checked === !b.checked && a.align === b.align && a.spacing === b.spacing && JSON.stringify(tidyRuns(a.runs)) === JSON.stringify(tidyRuns(b.runs));
 }
+
+/** How words look, always with fields in one order, and without those that say nothing. */
+export const lookOfRun = ({ bold, italic, underline, strike, color, font, mark, size }: Omit<Run, 'text'>): Omit<Run, 'text'> => ({
+  ...(bold ? { bold } : {}), ...(italic ? { italic } : {}), ...(underline ? { underline } : {}), ...(strike ? { strike } : {}),
+  ...(color ? { color } : {}), ...(font ? { font } : {}), ...(mark ? { mark } : {}), ...(size ? { size } : {}),
+});
 
 /** Joins runs that look alike and drops empty ones, always with fields in one order. */
 export function tidyRuns(runs: readonly Run[]): Run[] {
   const out: Run[] = [];
-  for (const { text, bold, italic, color, font, mark } of runs) {
-    if (!text) continue;
-    const last = out.at(-1);
-    if (last && !last.bold === !bold && !last.italic === !italic && last.color === color && last.font === font && last.mark === mark) last.text += text;
-    else out.push({ text, ...(bold ? { bold } : {}), ...(italic ? { italic } : {}), ...(color ? { color } : {}), ...(font ? { font } : {}), ...(mark ? { mark } : {}) });
+  let was = '';
+  for (const run of runs) {
+    if (!run.text) continue;
+    const look = lookOfRun(run), now = JSON.stringify(look), last = out.at(-1);
+    if (last && was === now) last.text += run.text;
+    else out.push({ text: run.text, ...look });
+    was = now;
   }
   return out;
 }
 
-export interface Draft { id: Id; style: BlockStyle; runs: Run[]; checked?: boolean }
+/** Changes the look of the letters from `from` up to `to`, counted from the start of the paragraph. */
+export function relook(runs: readonly Run[], from: number, to: number, change: (run: Run) => Run): Run[] {
+  let at = 0;
+  return tidyRuns(runs.flatMap((run) => {
+    const a = Math.min(Math.max(from - at, 0), run.text.length), b = Math.min(Math.max(to - at, a), run.text.length);
+    at += run.text.length;
+    const part = (text: string): Run => ({ ...run, text });
+    return [part(run.text.slice(0, a)), ...(b > a ? [change(part(run.text.slice(a, b)))] : []), part(run.text.slice(b))];
+  }));
+}
+
+export interface Draft { id: Id; style: BlockStyle; runs: Run[]; checked?: boolean; align?: Align; spacing?: number }
 
 /** Gives paragraphs, in the order they stand, keys that sort that way. Keys already right are kept. */
 export function numbered(page: Id, drafts: readonly Draft[], was: readonly Block[]): Block[] {
   const old = new Map(was.map((b) => [b.id, b.order]));
   let last: string | null = null;
-  return drafts.map(({ id, style, runs, checked }, i) => {
+  return drafts.map(({ id, style, runs, checked, align, spacing }, i) => {
     let order = old.get(id);
     if (order === undefined || (last !== null && order <= last)) {
       const next = drafts.slice(i + 1).map((d) => old.get(d.id)).find((o) => o !== undefined && (last === null || o > last));
       order = orderBetween(last, next ?? null);
     }
     last = order;
-    return { id, page, order, style, runs: tidyRuns(runs), ...(checked ? { checked } : {}) };
+    return { id, page, order, style, runs: tidyRuns(runs), ...(checked ? { checked } : {}), ...(align ? { align } : {}), ...(spacing ? { spacing } : {}) };
   });
 }
 

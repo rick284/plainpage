@@ -91,11 +91,16 @@ await check('a file that is not what it says, or that nothing can read, is refus
 
 await check('sent as Word: words stay words, ink is a picture, lists and ticks survive', async () => {
   await home(); await page.getByRole('button', { name: /^Site report/ }).first().click(); await opened();
+  // Formatted as in Word, and still so in Word.
+  const inMenu = (name) => page.locator('.menu button').filter({ hasText: new RegExp(`^${name}`) }).click();
+  await tap('Type'); await page.keyboard.press('Control+End'); await page.keyboard.type(' formatted'); await page.keyboard.press('Control+Shift+ArrowLeft');
+  await tap('Underline'); await tap('Font size'); await inMenu('18'); await tap('Font'); await inMenu('Carlito'); await tap('Alignment'); await inMenu('Right');
+  await page.waitForTimeout(700); await page.keyboard.press('Escape'); await settled();
   await draw(500, 700); await penAway();
   const { name, bytes } = await saveAs(/^Word/);
   assert.equal(name, 'Site report.docx');
   const zip = await JSZip.loadAsync(bytes), xml = await zip.file('word/document.xml').async('string');
-  for (const part of ['must hold', 'Heading1', 'Ōtaki', 'w:numPr', 'Paragraph 60', '<w:drawing>', 'w:type="page"']) assert.ok(xml.includes(part), part);
+  for (const part of ['must hold', 'Heading1', 'Ōtaki', 'w:numPr', 'Paragraph 60', '<w:drawing>', 'w:type="page"', '<w:u ', '<w:sz w:val="36"/>', 'Calibri', '<w:jc w:val="right"/>']) assert.ok(xml.includes(part), part);
   assert.equal(Object.keys(zip.files).filter((f) => /media\/.*png/.test(f)).length, 1);
 });
 

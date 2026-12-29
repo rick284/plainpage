@@ -1,14 +1,15 @@
-import { ALargeSmall, Bold, Heading1, Heading2, Highlighter, Italic, List, ListOrdered, Palette, SquareCheck, Type } from 'lucide';
+import { AArrowDown, AArrowUp, ALargeSmall, Bold, BoxSelect, ChevronDown, ClipboardPaste, Copy, Heading1, Heading2, Highlighter, Italic, List, ListChevronsUpDown, ListOrdered, Palette, RemoveFormatting, Scissors, SquareCheck, Strikethrough, TextAlignCenter, TextAlignEnd, TextAlignStart, Type, Underline } from 'lucide';
 import { PAPER_COLOUR } from '../ink/drawn';
 import type { Gestures } from '../ink/gestures';
 import type { View } from '../ink/View';
 import { ulid } from '../model/id';
-import type { BlockStyle, Id, Run, RunFont } from '../model/types';
-import { numbered, sameBlock, tidyRuns, type Draft } from '../text/blocks';
-import { FACES, indentOf, layoutText, lookOf, usualTop } from '../text/layout';
+import type { Align, BlockStyle, Id, Run, RunFont } from '../model/types';
+import { numbered, relook, sameBlock, tidyRuns, type Draft } from '../text/blocks';
+import { FACES, indentOf, isRuled, layoutText, lookOf, POINT, usualSize, usualTop } from '../text/layout';
 import { recall, remember } from './context';
-import { askColour, askFont } from './dialog';
+import { askColour, askSize } from './dialog';
 import { h, iconButton } from './dom';
+import { openMenu, type MenuEntry, type MenuItem } from './menu';
 import type { DocumentSession } from './session';
 
 /** Typing is saved this long after the last key, and at least this often while it goes on. Each save is one undo. */
@@ -24,6 +25,23 @@ const STYLES: [BlockStyle, string, typeof Type][] = [
   ['title', 'Title', Heading1], ['heading', 'Heading', Heading2], ['body', 'Body', Type],
   ['bullet', 'Bullets', List], ['numbered', 'Numbers', ListOrdered], ['checkbox', 'Checkboxes', SquareCheck],
 ];
+/** Those laid out like a font in Word say which. */
+const FONTS: readonly (readonly [font: RunFont | 'serif', name: string, like?: string])[] = [
+  ['serif', 'Newsreader'], ['sans', 'Inter'], ['carlito', 'Carlito', 'like Calibri'], ['arimo', 'Arimo', 'like Arial'], ['tinos', 'Tinos', 'like Times New Roman'],
+  ['caladea', 'Caladea', 'like Cambria'], ['gelasio', 'Gelasio', 'like Georgia'], ['garamond', 'EB Garamond'], ['cousine', 'Cousine', 'like Courier New'], ['mono', 'Typewriter'], ['hand', 'Handwriting'],
+];
+const POINTS = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
+const ALIGNS: readonly [Align | undefined, string, typeof Type, string][] = [[undefined, 'Left', TextAlignStart, 'Ctrl+L'], ['center', 'Centre', TextAlignCenter, 'Ctrl+E'], ['right', 'Right', TextAlignEnd, 'Ctrl+R']];
+const inPoints = (units: number) => Math.round((units / POINT) * 2) / 2;
+/** The usual size of each style on the page being typed on, in page units. */
+let usual: Readonly<Record<string, number>> = {};
+/** One rule for each size in use. The page's security rules do not let words carry their own styles. */
+const sheet = new CSSStyleSheet(), ruled = new Set<number>();
+function ruleFor(size: number): void {
+  if (ruled.has(size)) return;
+  ruled.add(size);
+  sheet.insertRule(`.typing [data-size="${size}"] { font-size: ${Math.round(size * POINT)}px; }`);
+}
 const isList = (style: string | undefined) => style === 'bullet' || style === 'numbered' || style === 'checkbox';
 
 export interface EditorHost {
@@ -31,6 +49,8 @@ export interface EditorHost {
   desk: HTMLElement;
   view: View;
   session: DocumentSession;
+  phone: boolean;
+  say(text: string): void;
   gestures: Gestures;
   /** The page moved under the editor. */
   moved(): void;
@@ -53,9 +73,14 @@ export class Editor {
   });
   readonly #bar: HTMLElement;
   readonly #styles: HTMLElement[];
-  readonly #bold: HTMLElement;
-  readonly #italic: HTMLElement;
-  readonly #highlight: HTMLElement;
+  /** Buttons that show whether they are on, with how to tell. */
+  readonly #marks: readonly (readonly [HTMLElement, () => boolean])[];
+  readonly #face = h('span');
+  readonly #points = h('span');
+  /** The size for what is typed next, in points, until the caret moves. */
+  #next: number | null = null;
+  #nextAt: { node: Node; at: number } | null = null;
+  readonly #fitted = new WeakMap<HTMLElement, string>();
   readonly #page: Id;
   #dirtySince = 0;
   #timer = 0;
@@ -71,14 +96,25 @@ export class Editor {
   readonly #pads = new Set<HTMLElement>();
 
   constructor(private readonly to: EditorHost) {
+    if (!document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets.push(sheet);
     this.#page = to.session.page.id;
     to.session.settleClashes();
     this.#styles = STYLES.map(([style, name, node]) => this.#button(name, node, () => this.#setStyle(style)));
-    this.#bold = this.#button('Bold', Bold, () => this.#mark('bold'));
-    this.#italic = this.#button('Italic', Italic, () => this.#mark('italic'));
+    const mark = (name: string, node: typeof Type, run: () => void, on: () => boolean) => [this.#button(name, node, run), on] as const;
+    this.#marks = [
+      mark('Bold', Bold, () => this.#mark('bold'), () => document.queryCommandState('bold')),
+      mark('Italic', Italic, () => this.#mark('italic'), () => document.queryCommandState('italic')),
+      mark('Underline', Underline, () => this.#mark('underline'), () => document.queryCommandState('underline')),
+      mark('Strikethrough', Strikethrough, () => this.#mark('strikeThrough'), () => document.queryCommandState('strikeThrough')),
+      mark('Highlight', Highlighter, () => this.#marker(), () => this.#marked()),
+    ];
+    const gap = () => h('span', { class: 'gap' });
     this.#bar = h('div', { class: 'format', role: 'toolbar', 'aria-label': 'Typing' },
-      ...this.#styles, this.#bold, this.#italic, this.#highlight = this.#button('Highlight', Highlighter, () => this.#marker()),
-      this.#button('Font', ALargeSmall, () => void this.#font()), this.#button('Text colour', Palette, () => void this.#colour()));
+      this.#picker('Font', 'face', this.#face, () => this.#fonts()), this.#picker('Font size', 'points', this.#points, () => this.#sizes()),
+      this.#button('Larger', AArrowUp, () => this.#grow(1)), this.#button('Smaller', AArrowDown, () => this.#grow(-1)),
+      ...this.#marks.map(([b]) => b), this.#button('Text colour', Palette, () => void this.#colour()), gap(), ...this.#styles, gap(),
+      this.#opener('Alignment', TextAlignStart, () => this.#aligns()), this.#opener('Line spacing', ListChevronsUpDown, () => this.#spacings()),
+      this.#button('Clear formatting', RemoveFormatting, () => this.#clear()));
     const root = this.#root;
     this.#fill();
     root.addEventListener('beforeinput', this.#before);
@@ -90,6 +126,7 @@ export class Editor {
     root.addEventListener('drop', (e) => e.preventDefault());
     root.addEventListener('click', this.#click);
     root.addEventListener('blur', () => this.flush());
+    root.addEventListener('contextmenu', this.#menu);
     for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const) root.addEventListener(type, this.#pointer);
     document.addEventListener('selectionchange', this.#chosen);
     document.addEventListener('visibilitychange', this.#hidden);
@@ -170,13 +207,23 @@ export class Editor {
     style.paddingTop = `${top}px`;
     style.minHeight = `${page.height}px`;
     style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
-    for (const name of ['title', 'heading', 'body'] as const) {
-      const look = lookOf(page, name);
-      style.setProperty(`--${name}-size`, `${look.size}px`);
-      style.setProperty(`--${name}-line`, `${look.line}px`);
-      style.setProperty(`--${name}-drop`, `${look.drop}px`);
-    }
+    usual = Object.fromEntries((['title', 'heading', 'body'] as const).map((name) => [name, usualSize(page, name)]));
+    for (const [name, size] of Object.entries(usual)) style.setProperty(`--${name}-size`, `${size}px`);
+    this.#fit();
     style.setProperty('--indent', `${indentOf('bullet', lookOf(page, 'body'))}px`);
+  }
+
+  /** Gives each paragraph lines as tall as the page will draw them. */
+  #fit(): void {
+    const { page } = this.to.session;
+    for (const p of this.#paragraphs()) {
+      const style = (p.dataset['style'] ?? 'body') as BlockStyle, spacing = Number(p.dataset['spacing']) || undefined, sized = p.querySelector('[data-size]') !== null;
+      const look = lookOf(page, style, { ...(sized ? { runs: runsIn(p) } : {}), ...(spacing ? { spacing } : {}) }), now = `${look.line} ${look.drop}`;
+      if (this.#fitted.get(p) === now) continue;
+      this.#fitted.set(p, now);
+      p.style.setProperty('--line', `${look.line}px`);
+      p.style.setProperty('--drop', `${look.drop}px`);
+    }
   }
 
   /** Takes in words changed elsewhere: by undo, or by the other device. */
@@ -185,7 +232,7 @@ export class Editor {
     if (this.#stopped || this.busy || session.page.id !== this.#page) return;
     session.settleClashes();
     const saved = session.text(), shown = this.#drafts(this.#used().list);
-    const same = saved.length === shown.length && saved.every((b, i) => b.id === shown[i]!.id && sameBlock(b, { ...b, checked: false, ...shown[i]! }));
+    const same = saved.length === shown.length && saved.every((b, i) => b.id === shown[i]!.id && sameBlock(b, { page: b.page, order: b.order, ...shown[i]! }));
     if (!same && !(saved.length === 0 && shown.every((d) => d.runs.length === 0))) {
       const from = this.#spot('anchor'), to = this.#spot('focus');
       this.#fill();
@@ -234,6 +281,7 @@ export class Editor {
     return list.map((p) => ({
       id: p.dataset['id']!, style: p.dataset['style'] as BlockStyle, runs: runsIn(p),
       ...(p.dataset['style'] === 'checkbox' && p.dataset['checked'] !== undefined ? { checked: true } : {}),
+      ...(p.dataset['align'] ? { align: p.dataset['align'] as Align } : {}), ...(p.dataset['spacing'] ? { spacing: Number(p.dataset['spacing']) } : {}),
     }));
   }
 
@@ -242,6 +290,13 @@ export class Editor {
   /** Puts right whatever the browser made: every line a paragraph with its own name, and only our own markings. */
   #tidy(): void {
     const root = this.#root;
+    const sized = root.querySelectorAll('font[size]');
+    // The browser only knows seven sizes, so it marks the words and the size is written in here.
+    for (const f of sized) {
+      if (this.#next !== null) { ruleFor(this.#next); (f as HTMLElement).dataset['size'] = String(this.#next); }
+      f.removeAttribute('size');
+    }
+    if (sized.length > 0) this.#next = null;
     if (!this.#composing) {
       if (root.childNodes.length === 0 || [...root.childNodes].some((n) => !(n instanceof HTMLDivElement))) {
         const from = this.#caretNode();
@@ -265,7 +320,7 @@ export class Editor {
       else if (twin) { const fresh = twin.textContent ? p : twin; fresh.dataset['id'] = ulid(); delete fresh.dataset['checked']; }
       known.set(p.dataset['id']!, p);
       if (twin) known.set(twin.dataset['id']!, twin);
-      if (this.#composing || !p.querySelector(':not(b, i, font, mark, br), [style]')) continue;
+      if (this.#composing || !p.querySelector(':not(b, i, u, s, strike, font, mark, br), [style]')) continue;
       const from = this.#spot('anchor'), to = this.#spot('focus');
       p.replaceChildren(...paragraph({ id: '', style: 'body', runs: runsIn(p) }).childNodes);
       if (from && to) this.#choose(from, to);
@@ -274,6 +329,7 @@ export class Editor {
 
   #changed(): void {
     this.#tidy();
+    this.#fit();
     const now = performance.now();
     this.#dirtySince ||= now;
     clearTimeout(this.#timer);
@@ -353,7 +409,7 @@ export class Editor {
     const type = e.inputType;
     if (type === 'historyUndo') { e.preventDefault(); this.to.undo(); return; }
     if (type === 'historyRedo') { e.preventDefault(); this.to.redo(); return; }
-    if ((type.startsWith('format') && type !== 'formatBold' && type !== 'formatItalic' && type !== 'formatFontColor' && type !== 'formatFontName' && type !== 'formatBackColor') || type === 'insertFromDrop') { e.preventDefault(); return; }
+    if ((type.startsWith('format') && type !== 'formatBold' && type !== 'formatItalic' && type !== 'formatUnderline' && type !== 'formatStrikeThrough' && type !== 'formatFontSize' && type !== 'formatFontColor' && type !== 'formatFontName' && type !== 'formatBackColor') || type === 'insertFromDrop') { e.preventDefault(); return; }
     const s = getSelection()!, p = this.#within(s.anchorNode);
     if (!p || !s.isCollapsed || !e.cancelable) return;
     // Enter on an empty list item, or deleting back from the start of any marked line, makes it plain.
@@ -383,14 +439,23 @@ export class Editor {
     const key = e.key.toLowerCase();
     if (key === 'z') { e.preventDefault(); if (e.shiftKey) this.to.redo(); else this.to.undo(); }
     if (key === 'y') { e.preventDefault(); this.to.redo(); }
+    // As in Word.
+    const grow = e.shiftKey ? { '>': 1, '.': 1, '<': -1, ',': -1 }[key] : undefined, step = { ']': 1, '[': -1 }[key], align = e.shiftKey ? undefined : ALIGNS.find(([, , , keys]) => keys === `Ctrl+${key.toUpperCase()}`);
+    if (grow) { e.preventDefault(); this.#grow(grow); }
+    if (step) { e.preventDefault(); this.#resize((now) => now + step); }
+    if (align) { e.preventDefault(); this.#align(align[0]); }
+    if (key === ' ') { e.preventDefault(); this.#clear(); }
   };
 
   /** Words only, never another app's fonts and sizes. */
   #paste = (e: ClipboardEvent): void => {
     e.preventDefault();
-    const text = e.clipboardData?.getData('text/plain').replace(/\r\n?/g, '\n').replace(/\n+$/, '');
-    if (text) document.execCommand('insertText', false, text);
+    this.#insert(e.clipboardData?.getData('text/plain') ?? '');
   };
+  #insert(copied: string): void {
+    const text = copied.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+    if (text && !this.#stopped) document.execCommand('insertText', false, text);
+  }
 
   #click = (e: MouseEvent): void => {
     const p = this.#within(e.target as Node);
@@ -480,10 +545,191 @@ export class Editor {
     this.#restyle(list, list.every((p) => p.dataset['style'] === style) ? 'body' : style);
   }
 
-  #mark(what: 'bold' | 'italic'): void {
+  #mark(what: 'bold' | 'italic' | 'underline' | 'strikeThrough'): void {
     if (document.activeElement !== this.#root) this.focus();
-    document.execCommand(what);
+    if (getSelection()!.isCollapsed) document.execCommand(what);
+    else this.#toggle(what === 'strikeThrough' ? 'strike' : what);
     this.#chosen();
+  }
+
+  /** On for all the words chosen, or off if it is on for all of them already. */
+  #toggle(what: 'bold' | 'italic' | 'underline' | 'strike'): void {
+    let all = true;
+    for (const { runs, from, to } of this.#parts()) relook(runs, from, to, (r) => { if (!r[what] && r.text.trim()) all = false; return r; });
+    this.#relook(({ [what]: _, ...run }) => (all ? run : { ...run, [what]: true }));
+  }
+
+  #picker(name: string, kind: string, label: HTMLElement, entries: () => MenuEntry[]): HTMLElement {
+    const b = this.#opener(name, ChevronDown, entries);
+    b.classList.add('pick', kind);
+    b.prepend(label);
+    return b;
+  }
+
+  /** A button that opens a list above itself. */
+  #opener(name: string, node: typeof Type, entries: () => MenuEntry[]): HTMLElement {
+    const b: HTMLElement = this.#button(name, node, () => {
+      if (document.activeElement !== this.#root) this.focus();
+      const { left, top } = b.getBoundingClientRect();
+      this.#open({ x: left, y: top }, name, entries());
+    });
+    b.setAttribute('aria-haspopup', 'menu');
+    return b;
+  }
+  #open(at: { x: number; y: number }, name: string, entries: readonly MenuEntry[]): void { openMenu(at, name, entries, () => {}, { typing: true }); }
+
+  /** The chosen part of each paragraph, counted in letters. */
+  #parts(): { p: HTMLElement; from: number; to: number; runs: Run[] }[] {
+    const s = getSelection()!;
+    if (s.rangeCount === 0) return [];
+    const range = s.getRangeAt(0), upTo = (p: HTMLElement, node: Node, at: number) => { const r = document.createRange(); r.setStart(p, 0); r.setEnd(node, at); return r.toString().length; };
+    return this.#picked().map((p) => {
+      const runs = runsIn(p), all = runs.reduce((n, r) => n + r.text.length, 0);
+      return { p, runs, from: p.contains(range.startContainer) ? upTo(p, range.startContainer, range.startOffset) : 0, to: p.contains(range.endContainer) ? upTo(p, range.endContainer, range.endOffset) : all };
+    });
+  }
+
+  /** The looks of the words chosen, or of the caret, with sizes in points. */
+  #looks(): { font: RunFont | 'serif'; size: number }[] {
+    const of = (p: HTMLElement, run: Omit<Run, 'text'>) => ({ font: run.font ?? 'serif' as const, size: run.size ?? inPoints(sizeOfStyle(p)) });
+    if (getSelection()!.isCollapsed) {
+      const p = this.#within(getSelection()!.anchorNode);
+      if (!p) return [];
+      // What was picked for the next words is known only to the browser.
+      const face = String(document.queryCommandValue('fontName')).split(',')[0]!.replace(/["']/g, '').trim(), now = of(p, runsIn(this.#pickedWords())[0] ?? {});
+      return [{ font: (Object.keys(FACES) as RunFont[]).find((f) => FACES[f] === face) ?? 'serif', size: this.#next ?? now.size }];
+    }
+    return this.#parts().flatMap(({ p, runs, from, to }) => {
+      const found: { font: RunFont | 'serif'; size: number }[] = [];
+      relook(runs, from, to, (run) => { found.push(of(p, run)); return run; });
+      return found;
+    });
+  }
+  #shared<K extends 'font' | 'size'>(what: K): { font: RunFont | 'serif'; size: number }[K] | null {
+    const all = this.#looks().map((l) => l[what]);
+    return all.length > 0 && all.every((v) => v === all[0]) ? all[0]! : null;
+  }
+
+  /** Changes the looks of the words chosen and keeps them chosen. */
+  #relook(change: (run: Run, p: HTMLElement) => Run): void {
+    const from = this.#spot('anchor'), to = this.#spot('focus');
+    for (const { p, from: a, to: b, runs } of this.#parts()) if (b > a) p.replaceChildren(...paragraph({ id: '', style: p.dataset['style'] as BlockStyle, runs: relook(runs, a, b, (r) => change(r, p)) }).childNodes);
+    if (from && to) this.#choose(from, to);
+    this.#changed();
+  }
+
+  /** With words chosen, it is for them. With only a caret, for what is typed next. */
+  #resize(to: (now: number) => number): void {
+    if (document.activeElement !== this.#root) this.focus();
+    const size = (now: number) => Math.min(200, Math.max(4, to(now)));
+    if (!getSelection()!.isCollapsed) { this.#relook((r, p) => withSize(r, size(r.size ?? inPoints(sizeOfStyle(p))), p)); return; }
+    const p = this.#within(getSelection()!.anchorNode);
+    if (!p) return;
+    this.#nextSize(size(this.#looks()[0]!.size));
+    remember('size', this.#next === inPoints(usual['body']!) ? 0 : this.#next);
+  }
+  #nextSize(size: number): void {
+    this.#next = size;
+    this.#nextAt = this.#caretNode();
+    this.#root.style.setProperty('--next', `${Math.round(size * POINT)}px`);
+    document.execCommand('fontSize', false, '7');
+    this.#chosen();
+  }
+
+  /** The next size up or down in the list, each word from its own. */
+  #grow(way: number): void {
+    this.#resize((now) => (way > 0 ? POINTS.find((n) => n > now) ?? now + 12 : POINTS.findLast((n) => n < now) ?? now - 1));
+  }
+
+  #sizes(): MenuEntry[] {
+    const now = this.#shared('size');
+    return [...POINTS.map((n): MenuItem => ({ label: String(n), on: n === now, run: () => this.#resize(() => n) })), 'line',
+      { label: 'Other size', run: () => void this.#after(askSize(now), (n) => this.#resize(() => n)) }];
+  }
+
+  #fonts(): MenuEntry[] {
+    const now = this.#shared('font');
+    return FONTS.map(([font, name, like]): MenuItem => ({ label: name, on: font === now, look: `font-${font}`, ...(like ? { keys: like } : {}), run: () => this.#setFont(font) }));
+  }
+  #setFont(font: RunFont | 'serif'): void {
+    if (document.activeElement !== this.#root) this.focus();
+    if (getSelection()!.isCollapsed) {
+      document.execCommand('fontName', false, font === 'serif' ? 'Page Newsreader' : FACES[font]);
+      remember('font', font);
+      this.#chosen();
+    } else this.#relook(({ font: _, ...run }) => (font === 'serif' ? run : { ...run, font }));
+  }
+
+  #aligns(): MenuEntry[] {
+    const list = this.#picked();
+    return ALIGNS.map(([align, label, node, keys]): MenuItem => ({ label, node, keys, on: list.length > 0 && list.every((p) => p.dataset['align'] === align), run: () => this.#align(align) }));
+  }
+  #align(align: Align | undefined): void { this.#block('align', align); }
+  #block(name: 'align' | 'spacing', value: string | undefined): void {
+    if (document.activeElement !== this.#root) this.focus();
+    for (const p of this.#picked()) if (value) p.dataset[name] = value; else delete p.dataset[name];
+    this.#changed();
+  }
+
+  #spacings(): MenuEntry[] {
+    const list = this.#picked(), onLines = isRuled(this.to.session.page);
+    return (onLines ? [[undefined, 'Every line'], ['2', 'Every second line']] as const : [['1', '1.0'], [undefined, '1.25'], ['1.5', '1.5'], ['2', '2.0']] as const).map(([value, label]): MenuItem => ({
+      label, on: list.length > 0 && list.every((p) => p.dataset['spacing'] === value), run: () => this.#block('spacing', value),
+    }));
+  }
+
+  /** Back to how the paragraph's style looks: the words chosen, or with only a caret the whole paragraph. */
+  #clear(): void {
+    if (document.activeElement !== this.#root) this.focus();
+    const at = getSelection()!.isCollapsed ? this.#spot('anchor') : null, list = this.#picked();
+    for (const p of list) { delete p.dataset['align']; delete p.dataset['spacing']; }
+    if (!at) { this.#relook(({ text }) => ({ text })); return; }
+    remember('font', 'serif');
+    remember('size', 0);
+    this.#next = null;
+    for (const p of list) p.replaceChildren(...paragraph({ id: '', style: 'body', runs: [{ text: runsIn(p).map((r) => r.text).join('') }] }).childNodes);
+    this.#choose(at, at);
+    this.#changed();
+  }
+
+  /** Waits for an answer in a box, then puts the caret or the chosen words back first. */
+  async #after<T>(answer: Promise<T | null>, then: (value: T) => void): Promise<void> {
+    const from = this.#spot('anchor'), to = this.#spot('focus'), value = await answer;
+    if (this.#stopped) return;
+    this.#root.focus({ preventScroll: true });
+    if (from && to) this.#choose(from, to);
+    if (value !== null) then(value);
+  }
+
+  /** The menu of a right click. A phone keeps its own, which also moves the ends of what is chosen. */
+  #menu = (e: MouseEvent): void => {
+    // With Shift it is the browser's, for its spelling suggestions.
+    if (this.to.phone || e.shiftKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const at = { x: e.clientX, y: e.clientY }, none = getSelection()!.isCollapsed;
+    const within = (label: string, entries: () => MenuEntry[], node?: typeof Type): MenuItem => ({ label, run: () => this.#open(at, label, entries()), ...(node ? { node } : {}) });
+    const same = (i: number, label: string, node: typeof Type, run: () => void, keys?: string): MenuItem => ({ label, node, run, on: this.#marks[i]![1](), ...(keys ? { keys } : {}) });
+    this.#open(at, 'Text', [
+      { row: [same(0, 'Bold', Bold, () => this.#mark('bold'), 'Ctrl+B'), same(1, 'Italic', Italic, () => this.#mark('italic'), 'Ctrl+I'), same(2, 'Underline', Underline, () => this.#mark('underline'), 'Ctrl+U'),
+        same(3, 'Strikethrough', Strikethrough, () => this.#mark('strikeThrough')), same(4, 'Highlight', Highlighter, () => this.#marker())] },
+      'line',
+      { label: 'Cut', run: () => document.execCommand('cut'), node: Scissors, keys: 'Ctrl+X', off: none },
+      { label: 'Copy', run: () => document.execCommand('copy'), node: Copy, keys: 'Ctrl+C', off: none },
+      { label: 'Paste', run: () => void this.#pasteIn(), node: ClipboardPaste, keys: 'Ctrl+V' },
+      { label: 'Select all', run: () => getSelection()!.selectAllChildren(this.#root), node: BoxSelect, keys: 'Ctrl+A' },
+      'line',
+      within('Font', () => this.#fonts(), Type), within('Font size', () => this.#sizes(), ALargeSmall),
+      { label: 'Text colour', run: () => void this.#colour(), node: Palette },
+      within('Alignment', () => this.#aligns(), TextAlignStart), within('Line spacing', () => this.#spacings(), ListChevronsUpDown),
+      { label: 'Clear formatting', run: () => this.#clear(), node: RemoveFormatting, keys: 'Ctrl+Space' },
+      'line',
+      { label: 'Spelling, emoji', run: () => {}, keys: 'Shift + right click', off: true },
+    ]);
+  };
+
+  async #pasteIn(): Promise<void> {
+    try { this.#insert(await navigator.clipboard.readText()); } catch { this.to.say('The browser would not let the app read what was copied. Press Ctrl+V to paste.'); }
   }
 
   #marked(): boolean { return this.#within(getSelection()!.focusNode) !== null && runsIn(this.#pickedWords()).every((r) => r.mark || !r.text.trim()); }
@@ -505,66 +751,64 @@ export class Editor {
 
   #marker(): void {
     if (document.activeElement !== this.#root) this.focus();
-    document.execCommand('hiliteColor', false, this.#marked() ? PAPER_COLOUR : MARK);
+    const on = this.#marked();
+    if (!getSelection()!.isCollapsed) { this.#relook(({ mark: _, ...run }) => (on ? run : { ...run, mark: MARK })); return; }
+    document.execCommand('hiliteColor', false, on ? PAPER_COLOUR : MARK);
     this.#changed();
   }
 
-  async #font(): Promise<void> {
-    const from = this.#spot('anchor'), to = this.#spot('focus');
-    const font = await askFont(runsIn(this.#pickedWords())[0]?.font ?? 'serif');
-    if (this.#stopped) return;
-    this.#root.focus({ preventScroll: true });
-    if (from && to) this.#choose(from, to);
-    if (!font) return;
-    document.execCommand('fontName', false, font === 'serif' ? 'Newsreader' : FACES[font]);
-    if (getSelection()!.isCollapsed) remember('font', font); else this.#changed();
-  }
-
-  /** An empty line takes the font last chosen for typing. */
+  /** An empty line takes the font and size last chosen for typing. */
   #dress(): void {
     const font = recall<string>('font', 'serif'), p = this.#within(getSelection()!.anchorNode);
     if (p && !p.textContent && Object.hasOwn(FACES, font)) document.execCommand('fontName', false, FACES[font as RunFont]);
+    const size = Number(recall('size', 0));
+    if (p && !p.textContent && p.dataset['style'] === 'body' && size >= 4 && size <= 200) this.#nextSize(size);
   }
 
   async #colour(): Promise<void> {
-    const from = this.#spot('anchor'), to = this.#spot('focus');
-    const color = await askColour(rgbToHex(String(document.queryCommandValue('foreColor'))));
-    if (this.#stopped) return;
-    this.#root.focus({ preventScroll: true });
-    if (from && to) this.#choose(from, to);
-    if (color) document.execCommand('foreColor', false, color);
+    await this.#after(askColour(rgbToHex(String(document.queryCommandValue('foreColor')))), (color) => document.execCommand('foreColor', false, color));
   }
 
   #chosen = (): void => {
-    if (!this.#within(getSelection()!.anchorNode)) return;
+    const { anchorNode, anchorOffset } = getSelection()!;
+    if (!this.#within(anchorNode)) return;
+    if (this.#nextAt && (this.#nextAt.node !== anchorNode || this.#nextAt.at !== anchorOffset)) this.#next = this.#nextAt = null;
     const list = this.#picked();
     for (const [i, b] of this.#styles.entries()) b.setAttribute('aria-pressed', String(list.length > 0 && list.every((p) => p.dataset['style'] === STYLES[i]![0])));
-    this.#bold.setAttribute('aria-pressed', String(document.queryCommandState('bold')));
-    this.#highlight.setAttribute('aria-pressed', String(this.#marked()));
-    this.#italic.setAttribute('aria-pressed', String(document.queryCommandState('italic')));
+    for (const [b, on] of this.#marks) b.setAttribute('aria-pressed', String(on()));
+    const font = this.#shared('font'), size = this.#shared('size');
+    this.#face.textContent = FONTS.find(([f]) => f === font)?.[1] ?? '';
+    this.#points.textContent = size === null ? '' : String(size);
   };
 }
 
 const lineOf = (p: HTMLElement) => parseFloat(getComputedStyle(p).lineHeight) || 48;
+
+const sizeOfStyle = (p: HTMLElement) => usual[p.dataset['style'] ?? 'body'] ?? usual['body']!;
+/** The usual size for the style is not kept with the words, so they follow the style when it changes. */
+function withSize({ size: _, ...run }: Run, size: number, p: HTMLElement): Run { return size === inPoints(sizeOfStyle(p)) ? run : { ...run, size }; }
 
 function rgbToHex(text: string): string {
   const n = /^rgba?\((\d+), (\d+), (\d+)/.exec(text);
   return n ? `#${n.slice(1, 4).map((v) => Number(v).toString(16).padStart(2, '0')).join('')}`.toUpperCase() : '';
 }
 
-/** One paragraph as the browser edits it: words in `b`, `i` and `font`, which are what its own commands make. */
-function paragraph({ id, style, runs, checked }: Draft): HTMLElement {
-  const p = h('div', { 'data-id': id, 'data-style': style, 'data-checked': checked === true });
+/** One paragraph as the browser edits it: words in `b`, `i`, `font` and the like, which are what its own commands make. */
+function paragraph({ id, style, runs, checked, align, spacing }: Draft): HTMLElement {
+  const p = h('div', { 'data-id': id, 'data-style': style, 'data-checked': checked === true, ...(align ? { 'data-align': align } : {}), ...(spacing ? { 'data-spacing': String(spacing) } : {}) });
   for (const run of tidyRuns(runs)) {
     let node: Node = document.createTextNode(run.text);
-    if (run.color || run.font) {
+    if (run.strike) node = h('s', {}, node);
+    if (run.underline) node = h('u', {}, node);
+    if (run.mark) node = h('mark', {}, node);
+    if (run.color || run.font || run.size) {
       const f = document.createElement('font');
       if (run.color) f.setAttribute('color', run.color);
       if (run.font && FACES[run.font]) f.setAttribute('face', FACES[run.font]);
+      if (run.size) { ruleFor(run.size); f.dataset['size'] = String(run.size); }
       f.append(node);
       node = f;
     }
-    if (run.mark) node = h('mark', {}, node);
     if (run.italic) node = h('i', {}, node);
     if (run.bold) node = h('b', {}, node);
     p.append(node);
@@ -586,6 +830,14 @@ function runsIn(p: HTMLElement): Run[] {
     const weight = own.get('font-weight'), slant = own.get('font-style');
     if (node.tagName === 'B' || node.tagName === 'STRONG') now.bold = true;
     if (node.tagName === 'I' || node.tagName === 'EM') now.italic = true;
+    if (node.tagName === 'U') now.underline = true;
+    if (node.tagName === 'S' || node.tagName === 'STRIKE') now.strike = true;
+    const drawn = own.get('text-decoration-line') ?? own.get('text-decoration');
+    if (drawn) { if (drawn.includes('underline')) now.underline = true; if (drawn.includes('line-through')) now.strike = true; }
+    const size = Number(node.dataset['size']), px = /^([\d.]+)px$/.exec(own.get('font-size') ?? '');
+    if (size >= 4 && size <= 200) now.size = size;
+    // Joining a line to one of another style, the browser writes in its old size. Only a size somebody chose is kept.
+    else if (px && !Object.values(usual).includes(Number(px[1]))) now.size = inPoints(Number(px[1]));
     if (weight) { if (weight === 'bold' || Number(weight) >= 600) now.bold = true; else delete now.bold; }
     if (slant) { if (slant === 'italic') now.italic = true; else delete now.italic; }
     const color = node.getAttribute('color')?.toUpperCase() ?? rgbToHex(own.get('color') ?? '');
@@ -598,6 +850,9 @@ function runsIn(p: HTMLElement): Run[] {
     for (const child of node.childNodes) walk(child, now);
   };
   for (const child of p.childNodes) walk(child, {});
+  // The usual size is not kept with the words.
+  const plain = inPoints(sizeOfStyle(p));
+  for (const r of p.dataset['style'] ? runs : []) if (r.size === plain) delete r.size;
   // The browser keeps one break at the end only to hold the line open.
   const last = runs.at(-1);
   if (last?.text.endsWith('\n')) last.text = last.text.slice(0, -1);

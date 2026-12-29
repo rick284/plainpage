@@ -46,6 +46,8 @@ export function partsOf(from: Element): Read {
       else if (tag === 'TD' || tag === 'TH') { simpler = true; if (runs.length > 0) runs.push({ text: ' | ' }); for (const p of el.querySelectorAll('p + p')) p.prepend(' '); inline(el, look); }
       else if (tag === 'STRONG' || tag === 'B') walk(el, { ...look, bold: true });
       else if (tag === 'EM' || tag === 'I') walk(el, { ...look, italic: true });
+      else if (tag === 'U') walk(el, { ...look, underline: true });
+      else if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL') walk(el, { ...look, strike: true });
       else if (tag === 'PRE') { end(); walk(el, { ...look, font: 'mono' }); end(); }
       else if (tag === 'CODE') walk(el, { ...look, font: 'mono' });
       else if (BREAKS.has(tag)) { const own = style !== 'body' && runs.length === 0; if (!own) end(); walk(el, look); end(); }
@@ -81,7 +83,7 @@ export const draftsIn = (parts: readonly Part[]): Draft[] => parts.flatMap((p) =
 /** The words of a Word file. It follows structure, not looks. */
 export async function wordsOf(docx: Blob): Promise<{ drafts: Draft[]; simpler: boolean; pictures: number }> {
   const { default: mammoth } = await import('mammoth/mammoth.browser.js');
-  const { value } = await mammoth.convertToHtml({ arrayBuffer: await docx.arrayBuffer() }, { convertImage: mammoth.images.imgElement(async () => ({ src: 'picture' })), externalFileAccess: false });
+  const { value } = await mammoth.convertToHtml({ arrayBuffer: await docx.arrayBuffer() }, { convertImage: mammoth.images.imgElement(async () => ({ src: 'picture' })), styleMap: ['u => u'], externalFileAccess: false });
   const { parts, simpler } = partsOf(parsed(value).body);
   return { drafts: draftsIn(parts), simpler, pictures: parts.length - draftsIn(parts).length };
 }
