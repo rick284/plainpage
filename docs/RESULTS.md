@@ -303,3 +303,5 @@ Simulated input in desktop Chromium, 28 December 2026. This does not count towar
 - Sign-in with a pretend Google: wrong account, altered cookie, wrong origin and expired sign-in are all refused.
 
 Not tested: real pens and fingers, real pen delay, real Google, Netlify itself.
+
+Seen once by the owner on the day Arrange and opacity went live: one 512-pixel square of a page was shown without its ink, and put itself right. The ink was safe. The cause was not found. `tests/browser/stale.mjs` does random things to a page and compares the screen with a fresh drawing; 370 steps found no difference. It does not cover changes arriving from another device.
