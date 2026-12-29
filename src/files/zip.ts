@@ -33,13 +33,16 @@ export class ZipWriter {
     for (const p of parts) { this.#parts.push(p as BlobPart); this.#at += p.length; }
   }
 
-  add(name: string, bytes: Uint8Array): void {
+  /** `kept` is the same content as a file on the disk, so that large ones need not all be in memory at once. */
+  add(name: string, bytes: Uint8Array, kept?: Blob): void {
     const label = new TextEncoder().encode(name), t = this.time;
     const clock = (t.getHours() << 11) | (t.getMinutes() << 5) | (t.getSeconds() >> 1);
     const day = ((t.getFullYear() - 1980) << 9) | ((t.getMonth() + 1) << 5) | t.getDate();
     const about: [2 | 4, number][] = [[2, 20], [2, UTF8], [2, 0], [2, clock], [2, day], [4, crc32(bytes)], [4, bytes.length], [4, bytes.length], [2, label.length], [2, 0]];
     this.#index.push(record([4, CENTRAL], [2, 20], ...about, [2, 0], [2, 0], [2, 0], [4, 0], [4, this.#at]), label);
-    this.#push(record([4, LOCAL], ...about), label, bytes);
+    this.#push(record([4, LOCAL], ...about), label);
+    this.#parts.push(kept ?? (bytes as BlobPart));
+    this.#at += bytes.length;
   }
 
   finish(): Blob {

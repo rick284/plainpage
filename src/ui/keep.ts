@@ -1,5 +1,6 @@
 import { sizeText } from '../files/shelf';
 import { usesOf, type Uses } from '../files/uses';
+import { pathTo } from '../model/library';
 import type { Id } from '../model/types';
 import type { App } from './context';
 
@@ -30,4 +31,18 @@ export async function keepItems(app: App, ids: readonly Id[], on: boolean, say: 
   let failed = 0;
   for (const f of missing) if (!(await app.files.get(f))) failed++;
   return failed === 0 ? 'Kept on this device. It opens with no connection.' : 'Some of it could not be fetched yet. It comes when Google Drive can be reached.';
+}
+
+/** What a stroke takes on the disk, near enough to compare notes by. */
+const STROKE_BYTES = 400;
+/** Roughly how much room each note and folder takes, with its files. */
+export async function sizesOf(app: App): Promise<Map<Id, number>> {
+  const [uses, assets, items, { pages }] = await Promise.all([lookAtUses(app), app.store.assets(), app.store.items(), app.store.written()]);
+  const ink = await app.store.inkCounts(pages.map((p) => p.id)), bytes = new Map(assets.map((a) => [a.id, a.value.bytes])), all = new Map(items.map((i) => [i.id, i]));
+  const own = new Map<Id, number>(), sizes = new Map<Id, number>();
+  for (const p of pages) own.set(p.item, (own.get(p.item) ?? 0) + (ink.get(p.id) ?? 0) * STROKE_BYTES);
+  for (const [item, files] of uses.of) own.set(item, [...files].reduce((sum, f) => sum + (bytes.get(f) ?? 0), own.get(item) ?? 0));
+  // A folder holds what is in it, all the way down.
+  for (const [item, size] of own) for (const at of pathTo(item, all)) sizes.set(at.id, (sizes.get(at.id) ?? 0) + size);
+  return sizes;
 }

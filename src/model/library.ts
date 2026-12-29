@@ -1,7 +1,7 @@
 import type { StoredItem } from './reduce';
 import type { Id } from './types';
 
-export type SortBy = 'changed' | 'name' | 'type';
+export type SortBy = 'changed' | 'name' | 'type' | 'size';
 export interface Sort { by: SortBy; reverse: boolean }
 
 /** A folder's real parent. Anything whose folder is missing, or loops back on itself, shows at the top. */
@@ -39,12 +39,13 @@ export const daysLeft = (since: number, now = Date.now()) => Math.ceil(TRASH_DAY
 const TYPES = ['folder', 'notebook', 'quick', 'pdf'];
 
 /** Folders always come first. */
-export function sortItems(items: readonly StoredItem[], { by, reverse }: Sort): StoredItem[] {
+export function sortItems(items: readonly StoredItem[], { by, reverse }: Sort, sizes?: ReadonlyMap<Id, number>): StoredItem[] {
   const name = (a: StoredItem, b: StoredItem) => a.title.localeCompare(b.title, undefined, { numeric: true });
   const compare = {
     name,
     changed: (a: StoredItem, b: StoredItem) => b.changedAt - a.changedAt || name(a, b),
     type: (a: StoredItem, b: StoredItem) => TYPES.indexOf(a.kind) - TYPES.indexOf(b.kind) || name(a, b),
+    size: (a: StoredItem, b: StoredItem) => (sizes?.get(b.id) ?? 0) - (sizes?.get(a.id) ?? 0) || name(a, b),
   }[by];
   return [...items].sort((a, b) =>
     Number(b.kind === 'folder') - Number(a.kind === 'folder') || (reverse ? -compare(a, b) : compare(a, b)));

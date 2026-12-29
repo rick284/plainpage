@@ -206,6 +206,13 @@ export class IdbStore implements Store {
     return { pages: pages.map(readPage).filter((p) => p !== null), blocks: readBlocks(blocks), placed: readPlaceable(placed) };
   }
 
+  /** How many pieces of ink have been put on each page, without reading them. */
+  async inkCounts(pages: readonly Id[]): Promise<Map<Id, number>> {
+    await this.#file();
+    const index = (await this.#open()).transaction('strokes').objectStore('strokes').index('page');
+    return new Map(await Promise.all(pages.map(async (p) => [p, await done(index.count(p))] as const)));
+  }
+
   assets(): Promise<AssetRecord[]> {
     return this.#all('assets');
   }

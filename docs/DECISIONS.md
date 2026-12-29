@@ -216,7 +216,7 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - A file from Drive is used only if its SHA-256 still matches, so ink is never shown over a changed page.
 - PDFs with East Asian writing and no fonts inside need a connection to show those letters. Their tables are too large to keep with the app.
 - Highlighter lines drawn along printed words become straight and as tall as the words. Follow printed words, in the pen panel, turns that off.
-- Backups hold these pages as pictures, not the original files. The originals are on the device and in Drive.
+- Backups hold these pages as pictures, not the original files. The originals are on the device and in Drive. (Changed in Phase 7: a backup saved to a file can hold them too.)
 - Bringing in a PDF shows a picture of each page to tap, asked for by the owner. All pages is one tap when it becomes a document of its own.
 
 **Moving and turning the page**, asked for by the owner
@@ -384,3 +384,15 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 ## Pictures are made at once
 
 `canvas.toBlob` waits for quiet moments in the browser. It was measured at 7 seconds for one page, against 20 ms usually, so Send could seem stuck. Where someone is waiting, `src/ink/encode.ts` uses `toDataURL`, which does not wait. Thumbnails and backups still use `toBlob`.
+
+## Phase 7, 29 December 2026
+
+The spec was read against the app. Four things were missing or not good enough.
+
+- **Dim page** is one setting for each device. The paper, and any file behind the ink, is multiplied by one colour before the ink goes on, so ink stays dark. Only the page on screen is drawn that way. Nothing saved or sent is dimmed.
+- **Sort by size** counts a note's files, plus 400 bytes for each stroke, which is near enough to compare by. A folder counts all it holds. A file used by two notes counts in both.
+- **Backups saved to a file can hold the PDFs, photos and other files** that notes use, up to 1.5 GB, so one can be restored with nothing else. Each is checked against its fingerprint before anything is restored. Weekly ones in Drive do not, because those files are beside them in Drive already, and eight copies of each would fill it.
+- **Backups were too slow.** Each page waited up to 0.2 s for the browser to be idle, and a backup starts again if the app is closed. The wait is now 0.02 s.
+- The phone leaves the weekly backup to the Surface for three extra days. Drawing the PDFs would make it fetch every file.
+
+Left out on purpose: **Read my handwriting**, the switch that reads a notebook by itself. The spec wants 90% of words right over 20 real pages first.

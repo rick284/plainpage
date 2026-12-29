@@ -5,6 +5,7 @@ import { ulid } from '../model/id';
 import type { Id, InkPoint, Page, Placed, Stroke } from '../model/types';
 import { behind } from './behind';
 import { boundsOf, outlinesOf, overlaps, paintOutlines, reachOf, type Bounds, type Outline } from './brush';
+import { night } from './dim';
 import { drawPrint } from './papers';
 import { paintPicture, ready } from './pictures';
 import { behindWords, layerIndex, stacked } from './stack';
@@ -47,11 +48,18 @@ export function inOrder(page: Pick<Page, 'layers'>, ink: Iterable<Drawn>, hidden
 }
 
 /** Paints part of a page, from ink already put in order. The context must already be scaled to page units. */
-export function paintSheet(ctx: CanvasRenderingContext2D, page: Sheet, ordered: readonly Drawn[], area: Bounds, text: TextLayout | null = null): void {
+export function paintSheet(ctx: CanvasRenderingContext2D, page: Sheet, ordered: readonly Drawn[], area: Bounds, text: TextLayout | null = null, dim = false): void {
   ctx.fillStyle = PAPER_COLOUR;
   ctx.fillRect(0, 0, page.width, page.height);
   if (page.background) behind.draw(ctx, page, area);
   drawPrint(ctx, page, area);
+  if (dim) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = night.over;
+    ctx.fillRect(0, 0, page.width, page.height);
+    ctx.restore();
+  }
   const paint = (d: Drawn) => { if (overlaps(d.bounds, area)) paintDrawn(ctx, d, area); };
   const first = text ? ordered.findIndex((d) => !behindWords(page, d)) : 0, over = first < 0 ? ordered.length : first;
   ordered.slice(0, over).forEach(paint);
@@ -67,17 +75,17 @@ export async function finished(page: Sheet, ink: Iterable<Drawn>, width: number,
 }
 
 /** A picture of a whole page, `width` pixels across. */
-export function thumbnail(page: Sheet, ink: Iterable<Drawn>, width: number, text: TextLayout | null = null): HTMLCanvasElement {
+export function thumbnail(page: Sheet, ink: Iterable<Drawn>, width: number, text: TextLayout | null = null, dim = false): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   const k = width / page.width;
   canvas.width = width;
   canvas.height = Math.max(1, Math.round(page.height * k));
   const ctx = canvas.getContext('2d', { alpha: false })!;
   // The height is rounded, so the last row may only be part covered by the page.
-  ctx.fillStyle = PAPER_COLOUR;
+  ctx.fillStyle = dim ? night.paper : PAPER_COLOUR;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(k, 0, 0, k, 0, 0);
-  paintSheet(ctx, page, inOrder(page, ink), { x0: 0, y0: 0, x1: page.width, y1: page.height }, text);
+  paintSheet(ctx, page, inOrder(page, ink), { x0: 0, y0: 0, x1: page.width, y1: page.height }, text, dim);
   return canvas;
 }
 

@@ -3,6 +3,7 @@ import type { TextLayout } from '../text/layout';
 import { ready } from './pictures';
 import { overlaps, paintOutlines, type Bounds } from './brush';
 import { boxOnPage, boxOnScreen, squared, tidyAngle, toPage, toScreen, type Place } from './place';
+import { night } from './dim';
 import { inOrder, paintSheet, PAPER_COLOUR, thumbnail, type Drawn } from './drawn';
 import { isTop } from './stack';
 
@@ -172,7 +173,7 @@ export class View {
 
   #handle(to: Partial<Place>, cx: number, cy: number): void {
     const on = toPage(this.place, { x: cx, y: cy });
-    this.#overview ??= this.#page && thumbnail(this.#page, this.#ink.values(), 600, this.#text);
+    this.#overview ??= this.#page && thumbnail(this.#page, this.#ink.values(), 600, this.#text, night.on);
     this.#free = this.#handling = true;
     this.place = { ...this.place, ...to };
     this.#pin(on, { x: cx, y: cy });
@@ -377,17 +378,17 @@ export class View {
     const ctx = this.#tileContext(key, tile, scale);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = AROUND;
+    ctx.fillStyle = night.on ? night.around : AROUND;
     ctx.fillRect(0, 0, TILE, TILE);
     ctx.restore();
-    paintSheet(ctx, page, ordered, this.#areaOf(key, scale), text);
+    paintSheet(ctx, page, ordered, this.#areaOf(key, scale), text, night.on);
   }
 
   /** Copies tiles to the screen, drawing any that are missing unless fingers are sizing or turning it. */
   #copy(): void {
     const page = this.#page, ctx = this.#ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = AROUND;
+    ctx.fillStyle = night.on ? night.around : AROUND;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     if (!page || this.canvas.width === 0) return;
     const k = this.place.scale * this.#dpr, x = this.place.x * this.#dpr, y = this.place.y * this.#dpr, { angle } = this.place;
@@ -399,7 +400,7 @@ export class View {
     // Quarter turns are exact, so that ink stays sharp.
     const cos = square ? Math.round(Math.cos(angle)) : Math.cos(angle), sin = square ? Math.round(Math.sin(angle)) : Math.sin(angle);
     ctx.setTransform(cos, sin, -sin, cos, x, y);
-    ctx.fillStyle = PAPER_COLOUR;
+    ctx.fillStyle = night.on ? night.paper : PAPER_COLOUR;
     ctx.fillRect(0, 0, page.width * k, page.height * k);
     if (rough && this.#overview) ctx.drawImage(this.#overview, 0, 0, page.width * k, page.height * k);
     ctx.beginPath();

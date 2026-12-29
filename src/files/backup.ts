@@ -20,6 +20,10 @@ interface Manifest {
   made: string;
   data: { file: string; sha256: string; changes: number };
   notebooks: { title: string; pages: number; file: string }[];
+  /** The PDFs, photos and other files that pages use, when they were asked for. */
+  files?: { file: string; sha256: string; type: string }[];
+  /** Names of any that could not be fetched. */
+  missing?: string[];
 }
 
 export interface Picture { jpeg: Uint8Array; width: number; height: number }
@@ -38,8 +42,11 @@ function inOrder(pages: Iterable<Page>, item: Id): Page[] {
   return [...pages].filter((p) => p.item === item).sort((a, b) => (a.order === b.order ? (a.id < b.id ? -1 : 1) : a.order < b.order ? -1 : 1));
 }
 
+/** A file that notes use. `blob` is null when it could not be had. */
+export interface Original { name: string; sha256: string; blob: Blob | null }
+
 /** Everything in one ZIP: the notes for restoring, a list of what is inside, and a PDF of each notebook. */
-export async function makeBackup(everything: readonly Envelope[], paint: Paint, now = new Date()): Promise<Blob> {
+export async function makeBackup(everything: readonly Envelope[], paint: Paint, now = new Date(), originals?: AsyncIterable<Original>): Promise<Blob> {
   const zip = new ZipWriter(now);
   const data = await encodeChanges(everything);
   const all = readAll(play(everything)), items = new Map(all.items.map((i) => [i.id, i]));
@@ -66,9 +73,16 @@ export async function makeBackup(everything: readonly Envelope[], paint: Paint, 
     notebooks.push({ title: item.title, pages: pages.length, file });
   }
   zip.add(DATA, data);
+  const files: NonNullable<Manifest['files']> = [], missing: string[] = [];
+  if (originals) for await (const { name, sha256: sha, blob } of originals) {
+    if (!blob) { missing.push(name); continue; }
+    const file = `files/${sha}`;
+    zip.add(file, new Uint8Array(await blob.arrayBuffer()), blob);
+    files.push({ file, sha256: sha, type: blob.type });
+  }
   const manifest: Manifest = {
     app: 'Plainpage', format: FORMAT, made: now.toISOString(),
-    data: { file: DATA, sha256: await sha256(data), changes: everything.length }, notebooks,
+    data: { file: DATA, sha256: await sha256(data), changes: everything.length }, notebooks, ...(originals ? { files, missing } : {}),
   };
   zip.add(MANIFEST, new TextEncoder().encode(JSON.stringify(manifest, null, 2)));
   return zip.finish();
@@ -77,7 +91,7 @@ export async function makeBackup(everything: readonly Envelope[], paint: Paint, 
 export class BadBackup extends Error {}
 
 /** Checks a backup all the way through before anything is restored from it. */
-export async function readBackup(zip: Uint8Array): Promise<{ made: Date; changes: Envelope[] }> {
+export async function readBackup(zip: Uint8Array): Promise<{ made: Date; changes: Envelope[]; files: { sha256: string; blob: Blob }[] }> {
   try {
     const text = await unzip(zip, MANIFEST);
     const manifest = JSON.parse(new TextDecoder().decode(text!)) as Manifest;
@@ -85,7 +99,13 @@ export async function readBackup(zip: Uint8Array): Promise<{ made: Date; changes
     if (manifest.app !== 'Plainpage' || (await sha256(data!)) !== manifest.data.sha256) throw new Error('Does not match');
     const changes = await decodeChanges(data!);
     if (changes.length !== manifest.data.changes) throw new Error('Does not match');
-    return { made: new Date(manifest.made), changes };
+    const files: { sha256: string; blob: Blob }[] = [];
+    for (const f of manifest.files ?? []) {
+      const bytes = await unzip(zip, f.file);
+      if (!bytes || (await sha256(bytes)) !== f.sha256) throw new Error('Does not match');
+      files.push({ sha256: f.sha256, blob: new Blob([bytes as BlobPart], { type: f.type }) });
+    }
+    return { made: new Date(manifest.made), changes, files };
   } catch (error) {
     throw new BadBackup('This backup is damaged, or is not a Plainpage backup.', { cause: error });
   }

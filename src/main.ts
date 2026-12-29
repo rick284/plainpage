@@ -20,6 +20,7 @@ import { Backdrops } from './files/backdrops';
 import { describe } from './files/bring';
 import { putBehind } from './ink/behind';
 import { Backups } from './ui/backups';
+import { startDim } from './ui/dim';
 import { documentScreen, type DocumentScreen } from './ui/document';
 import { deviceSize, lastSize, recall, remember, type App } from './ui/context';
 import { mayGo, toHold } from './files/uses';
@@ -35,6 +36,7 @@ import { tagsScreen } from './ui/tags';
 import { trashScreen } from './ui/trash';
 import { forgetWidths, loadTextFonts, whenFontsArrive } from './text/layout';
 
+startDim();
 const root = document.querySelector<HTMLElement>('#app')!;
 const warning = h('div', { class: 'warning', role: 'alert', hidden: true });
 document.body.append(warning);
@@ -76,7 +78,14 @@ const links = new DocLinks(store, new Docs(account), drive, sync, {
   height: heightFor,
 });
 const backups = new Backups(store, drive, async () => {
-  do await new Promise((resolve) => requestIdleCallback(resolve, { timeout: 200 })); while (open && (await new Promise((resolve) => setTimeout(resolve, 1000)), true));
+  do await new Promise((resolve) => requestIdleCallback(resolve, { timeout: 20 })); while (open && (await new Promise((resolve) => setTimeout(resolve, 1000)), true));
+}, {
+  phone: () => app.phone,
+  async needed() {
+    const { all } = await lookAtUses(app);
+    return (await store.assets()).filter((a) => all.has(a.id)).map((a) => a.value);
+  },
+  get: (sha) => files.get(sha), has: (sha) => shelf.has(sha), put: (sha, blob) => shelf.put(sha, blob),
 });
 
 const shelf = new Shelf();

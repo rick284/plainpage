@@ -10,3 +10,11 @@
   --bar: 56px;
   --hit: 48px;
 }
+/* Dim page. The same colours are in src/ink/dim.ts. */
+:root.dim {
+  --paper: #D8D2C2;
+  --surface: #CFC8B6;
+  --ink-2: #47443E;
+  --rule: #A8A191;
+}
+.dim :is(.thumb, .picks, .crop, .cover, .preview, .papers, .tile, .read-from) canvas, .dim canvas.cover { filter: brightness(0.87); }

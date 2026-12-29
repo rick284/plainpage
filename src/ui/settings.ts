@@ -3,10 +3,13 @@ import { ChevronLeft } from 'lucide';
 import { BadBackup } from '../files/backup';
 import { GoogleError } from '../google/client';
 import type { SyncStatus } from '../sync/sync';
-import { backupName } from './backups';
+import { sizeText } from '../files/shelf';
+import { backupName, MOST_ORIGINALS } from './backups';
 import type { App } from './context';
 import { choose } from './dialog';
 import { button, h, iconButton } from './dom';
+import { night } from '../ink/dim';
+import { setDim } from './dim';
 import { connect, disconnectAll, signInProblem, syncText } from './sync';
 
 const line = (name: string, ...body: (Node | string)[]) =>
@@ -59,18 +62,23 @@ export async function settingsScreen(app: App, signIn: URLSearchParams): Promise
 
   async function backUp(): Promise<void> {
     const online = (await app.store.syncState()).folders !== null && app.sync.status.kind === 'ok';
+    const { count: held, bytes } = await app.backups.originals(), room = bytes <= MOST_ORIGINALS;
     const to = await choose('Back up now', [
-      ...(online ? [{ label: 'To Google Drive', value: 'drive' }] : []), { label: 'To a file on this device', value: 'device' },
+      ...(online ? [{ label: 'To Google Drive', value: 'drive', note: 'Your PDFs and photos are there already' }] : []),
+      ...(held > 0 && room ? [{ label: 'To a file, with PDFs and photos', value: 'whole', note: `About ${sizeText(bytes)} more. Needs nothing else to restore` }] : []),
+      { label: held > 0 ? 'To a file, notes only' : 'To a file on this device', value: 'device', ...(held > 0 ? { note: room ? 'PDFs and photos as pictures' : `PDFs and photos as pictures. They come to ${sizeText(bytes)}, too much for one file` } : {}) },
     ]);
     if (!to) return;
+    const soFar = (pages: number) => { if (pages % 10 === 0) backup.textContent = `Making a backup. ${pages} pages so far.`; };
     backup.textContent = 'Making a backup.';
     try {
       await app.saver.idle();
-      if (to === 'drive') { await app.backups.toDriveNow(); await showBackup(); return; }
-      const address = URL.createObjectURL(await app.backups.make());
+      if (to === 'drive') { await app.backups.toDriveNow(soFar); await showBackup(); return; }
+      const address = URL.createObjectURL(await app.backups.make(to === 'whole', soFar));
       h('a', { href: address, download: `Plainpage ${backupName(new Date())}` }).click();
       setTimeout(() => URL.revokeObjectURL(address), 60_000);
-      backup.textContent = 'Saved with your downloads.';
+      const { missing } = app.backups;
+      backup.textContent = to === 'whole' && missing > 0 ? `Saved with your downloads, but without ${missing} ${missing === 1 ? 'file that is' : 'files that are'} not on this device. Connect to Google Drive and back up again to have everything.` : 'Saved with your downloads.';
     } catch (error) { failed(error); }
   }
 
@@ -98,6 +106,7 @@ export async function settingsScreen(app: App, signIn: URLSearchParams): Promise
     } catch (error) { failed(error); }
   }
 
+  const dimButton = button(night.on ? 'Make it bright' : 'Dim it', () => { setDim(!night.on); dimButton.textContent = night.on ? 'Make it bright' : 'Dim it'; });
   const marks = ((await app.store.getMeta('reading-test')) as Mark[] | undefined) ?? [];
   await showBackup();
   app.watch = follow;
@@ -110,6 +119,7 @@ export async function settingsScreen(app: App, signIn: URLSearchParams): Promise
       line('Syncing', state, problem, actions),
       line('Backup', backup, h('div', { class: 'actions' }, button('Back up now', () => void backUp()), button('Restore from backup', () => void restore()))),
       line('Handwriting to text', h('p', {}, 'In a note, tap More, then Convert to text. A picture of the ink goes to Anthropic only then. Nothing is read by itself.'), h('p', { class: 'detail' }, readingTest(marks))),
+      line('Dim page', 'Lowers the paper for the evening, on this device only. Ink stays dark. It is also under More in a note.', h('div', { class: 'actions' }, dimButton)),
       line('Saved notes', app.persisted
         ? 'Protected. This browser will not clear your notes to make room.'
         : 'This browser may clear saved notes if space runs low. Install the app and stay synced.'),

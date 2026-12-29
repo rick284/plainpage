@@ -209,9 +209,9 @@ With a pretend reader. This does not count towards the gate: no real handwriting
 
 ## Phase 6: bringing in and sending out
 
-Built in the spec's order. **PDF, photos, Word, Google Docs, slides, sheets, web pages and sharing are built.** Linking a note to a tab in a Google Doc, cards, capture, extra space and Keep on this device are not.
+Built in the spec's order. **All of it is built.**
 
-**Gate:** the checks below. The rest of the gate is added as each part is built.
+**Gate:** the checks below.
 
 | PDF, on the real devices | Result |
 |---|---|
@@ -312,6 +312,43 @@ Against a pretend Google Docs written for the test. The real one is untested, an
 - Every kind of paragraph goes across, other tabs stay as they were, and formatting on either side survives changes from the other.
 - 6,000 random runs with two devices, a person typing in the Doc, and requests or replies lost: all three always ended the same, and no paragraph was lost that nobody had deleted. The same test fails when any of its safeguards is taken out. An earlier version lost a paragraph once in about 1,600 runs. The cause was found and fixed before it was published, and has a test of its own.
 - To try for real: link a note to a new Doc and to an old one, change both sides, and change one paragraph on both sides at once.
+
+| | Decision | Date |
+|---|---|---|
+| Phase 6, may start Phase 7 | Owner: "Move onto Phase 7". The checks above, and those of Phases 3 to 5, are still open | 29 Dec 2026 |
+
+## Phase 7: finish
+
+**Gate:** a fortnight of daily use, then all eight points below. Only the owner fills these in.
+
+| Finish line | How to check it | Surface | Phone |
+|---|---|---|---|
+| 1. Open and writing within two seconds | Close the app fully, open it, tap New, Quick sheet, write | | |
+| 2. A full page with the pen, no lost strokes or palm marks. A quick note with a finger | Write a page with your hand resting on the glass | | |
+| 3. A page appears on the other device, and offline edits on both merge | Flight mode on both, write on the same page, reconnect | | |
+| 4. Folders, tags, favourites, search, page overview, layers and undo | Use each once on a real note | | |
+| 5. Today's calendar, and one tap makes a meeting note | Tap Note beside today's next event | | |
+| 6. Bring in a PDF, Google Doc, Word file, photo and web page, draw on each, put one inside a notebook, send a marked-up PDF back | One real file of each | | |
+| 7. Handwriting to text, then to a Google Doc or Word | Needs `ANTHROPIC_API_KEY` and `MONTHLY_CAP_USD` in Netlify | | |
+| 8. A weekly backup was made, and one restored | Settings shows the date. Restore from backup, open a note | | |
+
+### Daily use
+
+One line for anything that annoyed, was slow or went wrong. Blank days are fine.
+
+| Day | Device | What happened | Fixed |
+|---|---|---|---|
+| | | | |
+
+### Tested by machine, 29 December 2026
+
+Simulated input in desktop Chromium. This does not count towards the gate.
+
+- With 300 notes, 1,500 pages and 300,000 strokes, on a processor slowed four times: the app opens in 0.6 s and a new quick sheet is ready 1.1 s later. Opening an old note takes under 1 s.
+- 300 full pages are backed up in 14 s.
+- A backup with its files, restored in an empty browser with no Google: the PDF opened as itself.
+- Dim page on a note and on a PDF: the paper is lowered, ink is as dark as before, and pictures of pages are not dimmed.
+- Sort by size, both ways.
 
 ## Phase 0, already tested by machine
 

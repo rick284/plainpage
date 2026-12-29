@@ -44,5 +44,7 @@ Choices that add to or differ from it are in `docs/DECISIONS.md`. Gate results a
 - `netlify/lib/fetchPage.ts`: fetches web pages for the owner, and refuses private addresses. `src/files/web.ts` finds the article.
 - `src/ui/receive.ts`: things shared, dropped, pasted or opened with the app. `src/files/inbox.ts` keeps them until they have a place; `src/sw.template.js` writes to it too.
 - `src/sync/files.ts`: copies whole files to and from Drive, after notes and apart from them
+- `src/ink/dim.ts`: Dim page. `src/ink/encode.ts`: pictures of pages for work someone is waiting on; `toBlob` can stall for seconds.
+- `src/files/uses.ts`: which files notes still need. Nothing may leave a device without asking it.
 - `spike/`, `ink.html`, `google.html`: the Phase 0 test pages, kept until their checks are done
 - `netlify/lib/auth.ts`: all sign-in logic. The files in `netlify/functions` only connect it to Netlify.

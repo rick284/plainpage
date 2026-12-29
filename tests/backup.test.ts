@@ -79,3 +79,19 @@ test('other programs can open the ZIP', async () => {
     expect(listing.trim().split('\n')).toEqual(['pdf/Mahi ā-wiki/Site- visit-.pdf', 'notes.bin', 'manifest.json']);
   } finally { rmSync(folder, { recursive: true }); }
 });
+
+test('with the files that notes use, a backup gives them back whole, says which are missing, and notices damage', async () => {
+  const bytes = new TextEncoder().encode('%PDF-1.7 a drawing'), sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+  async function* originals() {
+    yield { name: 'Bracket.pdf', sha256: sha, blob: new Blob([bytes], { type: 'application/pdf' }) };
+    yield { name: 'Not here.jpg', sha256: 'f'.repeat(64), blob: null };
+  }
+  const zip = new Uint8Array(await (await makeBackup(await (await library()).everything(), paint, new Date(), originals())).arrayBuffer());
+  const { files } = await readBackup(zip);
+  expect(files.map((f) => [f.sha256, f.blob.type])).toEqual([[sha, 'application/pdf']]);
+  expect(new Uint8Array(await files[0]!.blob.arrayBuffer())).toEqual(bytes);
+  expect(new TextDecoder('latin1').decode(zip)).toContain('"missing": [\n    "Not here.jpg"\n  ]');
+  const bent = zip.slice();
+  bent[new TextDecoder('latin1').decode(zip).indexOf('a drawing')]! ^= 1;
+  await expect(readBackup(bent)).rejects.toThrow(BadBackup);
+});

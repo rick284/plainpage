@@ -1,6 +1,6 @@
 import { behind } from '../ink/behind';
 import { followWords, type Printed } from '../ink/follow';
-import { CloudDownload, HardDriveDownload, ArrowDown, ArrowDownToLine, ArrowUp, BoxSelect, BringToFront, Camera, ChevronLeft, ChevronRight, ClipboardPaste, Cloud, CopyPlus, Ellipsis, Eraser, ExternalLink, FileText, Globe, Image, Lasso, Layers, Link2, Menu, MousePointer2, Paperclip, Plus, Expand, Redo2, Scan, Send, SendToBack, SlidersHorizontal, SquareArrowDown, SquareArrowUp, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
+import { Moon, Sun, CloudDownload, HardDriveDownload, ArrowDown, ArrowDownToLine, ArrowUp, BoxSelect, BringToFront, Camera, ChevronLeft, ChevronRight, ClipboardPaste, Cloud, CopyPlus, Ellipsis, Eraser, ExternalLink, FileText, Globe, Image, Lasso, Layers, Link2, Menu, MousePointer2, Paperclip, Plus, Expand, Redo2, Scan, Send, SendToBack, SlidersHorizontal, SquareArrowDown, SquareArrowUp, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
 import { inOrder, isInk, type Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
 import type { InkOptions, InkSurfaceEvents, PointedAt } from '../ink/InkSurface';
@@ -17,6 +17,8 @@ import { isCard } from '../ink/cards';
 import { capture } from './capture';
 import { keepingOf, keepItems } from './keep';
 import { offerNewer } from './newer';
+import { night } from '../ink/dim';
+import { setDim } from './dim';
 import { askSpace } from './space';
 import { openPlaced } from './cards';
 import { askLink, choosePages, layOut, PHOTO, pickFile, placedCard, put, take, takeFromDrive, type Brought, type Card, type Got } from './bring';
@@ -870,6 +872,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       { label: 'Tags', value: () => void tag() },
       { label: favourite ? 'Remove from favourites' : 'Add to favourites', value: () => app.saver.save(itemOps(item, { favourite: !favourite })) },
       ...(phone ? [] : [{ label: recall('still', false) ? 'Let fingers move the page' : 'Ignore fingers while writing', value: () => { remember('still', !recall('still', false)); refresh(); say(recall('still', false) ? 'Fingers and your hand now do nothing while a pen or eraser is chosen. With the Pointer, fingers still move the page.' : 'Fingers move the page again.'); } }]),
+      { label: night.on ? 'Bright page' : 'Dim page', value: () => { setDim(!night.on); view.redraw(); strip?.redraw(); }, node: night.on ? Sun : Moon },
       { label: 'Copy a touch report', value: () => void touchReport() },
       { label: 'Move toolbar', value: () => void moveBar() },
       { label: 'Hide toolbar', value: () => { closeStrip(); barOpen = false; if (!phone) remember('bar', false); refresh(); } },

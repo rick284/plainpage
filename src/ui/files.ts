@@ -10,7 +10,8 @@ import { askName, askNotebook, choose } from './dialog';
 import { button, h, iconButton } from './dom';
 import { onRightClick, openMenu } from './menu';
 import { KIND_NAMES, shape } from './shapes';
-import { keepingOf, keepItems, type Keeping } from './keep';
+import { sizeText } from '../files/shelf';
+import { keepingOf, keepItems, sizesOf, type Keeping } from './keep';
 import { sendAs } from './send';
 import { lookAt } from './session';
 import { askTags } from './tags';
@@ -61,6 +62,7 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
   const parent = here?.id ?? null;
   let sort = recall<Sort>('sort', { by: 'changed', reverse: false });
   let list = recall('list', false);
+  let sizes = sort.by === 'size' ? await sizesOf(app) : new Map<Id, number>();
   let chosen: Set<Id> | null = null;
   const screen = h('main', { class: 'files' });
 
@@ -122,10 +124,12 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
       { label: `Last changed${mark('changed')}`, value: 'changed' },
       { label: `Name${mark('name')}`, value: 'name' },
       { label: `Type${mark('type')}`, value: 'type' },
+      { label: `Size${mark('size')}`, value: 'size' },
     ]);
     if (!by) return;
     sort = { by, reverse: by === sort.by && !sort.reverse };
     remember('sort', sort);
+    if (by === 'size') sizes = await sizesOf(app);
     draw();
   }
 
@@ -278,14 +282,14 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
       type: 'button', class: 'tile', 'data-id': item.id, onclick: open,
       ...(chosen ? { 'aria-pressed': String(chosen.has(item.id)) } : {}),
     }, pictures.get(item.id) ?? shape(item.kind), h('span', { class: 'name', title: item.title }, item.title),
-    h('span', { class: 'detail' }, `${KIND_NAMES[item.kind]}, ${changedText(item.changedAt)}${item.favourite ? ', favourite' : ''}`));
+    h('span', { class: 'detail' }, `${KIND_NAMES[item.kind]}, ${sort.by === 'size' ? sizeText(sizes.get(item.id) ?? 0) : changedText(item.changedAt)}${item.favourite ? ', favourite' : ''}`));
     onHold(el, () => pick(item.id));
     onRightClick(el, (at) => itemMenu(item, at));
     return el;
   }
 
   function draw(): void {
-    const shown = sortItems([...items.values()].filter((i) => (gathered ? gathered.match(i) && !trashedBy(i, items) : !i.trashedAt && parentOf(i, items) === parent)), sort);
+    const shown = sortItems([...items.values()].filter((i) => (gathered ? gathered.match(i) && !trashedBy(i, items) : !i.trashedAt && parentOf(i, items) === parent)), sort, sizes);
     const newButton = button('New', () => void add(), Plus);
     newButton.classList.add('main');
     onHold(newButton, () => void make('quick'));
