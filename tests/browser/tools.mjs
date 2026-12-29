@@ -433,23 +433,24 @@ await check('a hand on the page: what it moved before the pen came is put back, 
   }, steps);
   const slide = (id, x, y, to, size) => [['pointerdown', id, 'touch', x, y, 0, size], ...[1, 2, 3].map((k) => ['pointermove', id, 'touch', x, y + ((to - y) * k) / 3, 20, size])];
   const before = await look();
-  // Two parts of a hand land, move and spread. Then the pen comes.
-  await fake([...slide(30, 700, 700, 560), ['pointerdown', 31, 'touch', 860, 760], ['pointermove', 31, 'touch', 980, 640, 20], ['pointermove', 30, 'touch', 600, 500, 20], ['pointermove', 31, 'touch', 1000, 600, 20]]);
-  assert.notEqual(await look(), before);
-  // By now that could be a pinch, so it is the pen touching down that settles it.
-  await fake([['pointermove', 9, 'pen', 500, 500], ['pointerdown', 9, 'pen', 500, 500], ['pointermove', 9, 'pen', 540, 500, 20], ['pointerup', 9, 'pen', 540, 500, 20]]);
-  await settled(); await tap('Undo'); await settled();
+  const write = [['pointerdown', 9, 'pen', 500, 500, 20], ['pointermove', 9, 'pen', 540, 500, 20], ['pointerup', 9, 'pen', 540, 500, 20], ['pointerleave', 9, 'pen', 540, 500]];
+  const undone = async () => { await settled(); await tap('Undo'); await settled(); return look(); };
+  // A hand lands, slides, and the pen touches straight after. The page is back before the ink begins.
+  await fake([...slide(30, 700, 700, 560), ['pointermove', 9, 'pen', 500, 500], ...write, ['pointerup', 30, 'touch', 700, 560]]);
+  assert.equal(await undone(), before);
+  await page.waitForTimeout(400);
+  // The same with two parts of a hand.
+  await fake([['pointerdown', 31, 'touch', 860, 760], ['pointerdown', 32, 'touch', 980, 700], ['pointermove', 31, 'touch', 860, 700, 20], ['pointermove', 32, 'touch', 1040, 640], ...write, ['pointerup', 31, 'touch', 860, 700], ['pointerup', 32, 'touch', 1040, 640]]);
+  assert.equal(await undone(), before);
+  await page.waitForTimeout(400);
+  // Settling a little moves nothing at all.
+  await fake([['pointerdown', 33, 'touch', 860, 760], ['pointermove', 33, 'touch', 870, 775, 20], ['pointermove', 33, 'touch', 875, 778, 20]]);
   assert.equal(await look(), before);
-  await fake([['pointerup', 30, 'touch', 600, 500], ['pointerup', 31, 'touch', 1000, 600], ['pointerleave', 9, 'pen', 500, 500]]);
-  // Moments after the pen lifts, one touch is the hand. Two fingers set down together still move the page.
-  await fake([...slide(32, 700, 700, 560).map((s, i) => (i === 0 ? [...s.slice(0, 5), 400, 20] : s)), ['pointerup', 32, 'touch', 700, 560]]);
+  await fake([['pointerup', 33, 'touch', 875, 778]]);
+  // With the pen near, one touch is the hand, however far it slides. So it is until the pen has been gone a moment.
+  await fake([['pointermove', 9, 'pen', 500, 500], ...slide(34, 700, 700, 560), ['pointerup', 34, 'touch', 700, 560], ['pointerleave', 9, 'pen', 500, 500], ...slide(35, 700, 700, 560), ['pointerup', 35, 'touch', 700, 560]]);
   assert.equal(await look(), before);
-  // Lifted just before the pen came.
-  await fake([...slide(33, 700, 700, 560).map((s, i) => (i === 0 ? [...s.slice(0, 5), 1000, 20] : s)), ['pointerup', 33, 'touch', 700, 560], ['pointermove', 9, 'pen', 500, 500, 60], ['pointerleave', 9, 'pen', 500, 500]]);
-  assert.equal(await look(), before);
-  // As wide as a palm, long after the pen, or growing into one. And one that Windows takes back.
-  await fake([['pointermove', 99, 'mouse', 5, 5, 1000], ...slide(34, 700, 700, 560, 130), ['pointerup', 34, 'touch', 700, 560], ...slide(35, 700, 700, 560), ['pointermove', 35, 'touch', 700, 540, 20, 130], ['pointerup', 35, 'touch', 700, 540], ...slide(36, 700, 700, 560), ['pointercancel', 36, 'touch', 700, 560]]);
-  assert.equal(await look(), before);
+  await page.waitForTimeout(400);
   // A finger meant to move the page still does.
   await fake([...slide(37, 700, 700, 560), ['pointerup', 37, 'touch', 700, 560]]);
   assert.notEqual(await look(), before);
@@ -457,6 +458,8 @@ await check('a hand on the page: what it moved before the pen came is put back, 
   const still = await look();
   await fake([...slide(38, 700, 560, 700), ['pointerup', 38, 'touch', 700, 700]]);
   assert.equal(await look(), still);
+  await fake([['pointerdown', 40, 'touch', 600, 500], ['pointerdown', 41, 'touch', 800, 500], ['pointerup', 40, 'touch', 600, 500], ['pointerup', 41, 'touch', 800, 500]]);
+  await page.getByText(/Fingers are being ignored/).waitFor();
   await tap('Pointer');
   await fake([...slide(39, 700, 560, 700), ['pointerup', 39, 'touch', 700, 700]]);
   assert.notEqual(await look(), still);
@@ -474,22 +477,50 @@ await check('a pinch always counts where a pen is used: flat thumbs, right after
       host.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType, clientX: x, clientY: y, buttons: /up|leave|cancel/.test(type) ? 0 : 1, pressure: 0.5, width: wide, height: wide, bubbles: true }));
     }
   }, steps);
-  /** Two fingers go from 40 apart to 200 apart. `mid` happens on the way. */
-  const spread = ({ wait = 0, gap = 0, wide = 20, mid = [], angle = 0 }) => [
+  /** Two fingers go from 40 apart to 200 apart. `mid` gives what happens after each step. */
+  const spread = ({ wait = 0, gap = 0, wide = 20, mid = () => [], angle = 0 }) => [
     ['pointerdown', 50, 'touch', 680, 450, wait, wide], ['pointerdown', 51, 'touch', 720, 450, gap, wide],
-    ...Array.from({ length: 16 }, (_, k) => { const r = 20 + (k + 1) * 5, a = (angle * (k + 1)) / 16; return [['pointermove', 50, 'touch', 700 - r * Math.cos(a), 450 - r * Math.sin(a), 20, wide], ['pointermove', 51, 'touch', 700 + r * Math.cos(a), 450 + r * Math.sin(a), 0, wide], ...(k === 14 ? mid : [])]; }).flat(),
+    ...Array.from({ length: 16 }, (_, k) => { const r = 20 + (k + 1) * 5, a = (angle * (k + 1)) / 16; return [['pointermove', 50, 'touch', 700 - r * Math.cos(a), 450 - r * Math.sin(a), 20, wide], ['pointermove', 51, 'touch', 700 + r * Math.cos(a), 450 + r * Math.sin(a), 0, wide], ...mid(k)]; }).flat(),
     ['pointerup', 50, 'touch', 600, 450], ['pointerup', 51, 'touch', 800, 450]];
-  for (const [name, how, after = []] of [
-    ['flat thumbs', { wait: 1000, wide: 150 }], ['just after the pen', { wait: 400 }], ['the second finger late', { wait: 400, gap: 350 }], ['flat and late', { wait: 1000, gap: 500, wide: 150 }],
-    ['the pen near', { wait: 1000, mid: [['pointermove', 9, 'pen', 300, 300]] }], ['the pen comes next', { wait: 1000 }, [['pointermove', 9, 'pen', 300, 300, 50], ['pointerdown', 9, 'pen', 300, 300], ['pointerup', 9, 'pen', 300, 300]]],
+  const near = ['pointermove', 9, 'pen', 300, 300], gone = ['pointerleave', 9, 'pen', 300, 300], comesAndGoes = (k) => (k % 2 ? [near] : [near, gone]);
+  /** The largest step the zoom takes, as a factor. A page that freezes and catches up shows here. */
+  const watch = () => page.evaluate(() => {
+    const el = document.querySelector('.zoom'), seen = window.zoomsSeen = [100];
+    window.watcher?.disconnect();
+    window.watcher = new MutationObserver(() => { const n = Number.parseInt(el.textContent, 10); if (n !== seen.at(-1)) seen.push(n); });
+    window.watcher.observe(el, { childList: true, characterData: true, subtree: true });
+  });
+  const jump = () => page.evaluate(() => Math.max(...window.zoomsSeen.slice(1).map((z, i) => Math.max(z / window.zoomsSeen[i], window.zoomsSeen[i] / z))));
+  for (const [name, how, first = []] of [
+    ['flat thumbs', { wait: 1000, wide: 150 }], ['just after the pen', { wait: 100 }], ['the second finger late', { wait: 100, gap: 350 }], ['flat and late', { wait: 1000, gap: 500, wide: 150 }],
+    ['the pen comes and goes', { wait: 1000, mid: comesAndGoes }], ['the pen near all along', { mid: () => [near] }, [near]], ['the pen near at first', { mid: (k) => (k === 3 ? [gone] : []) }, [near]],
   ]) {
-    await start();
-    await fake([['pointerleave', 9, 'pen', 300, 300], ...spread(how), ...after]); await settled();
-    const now = await size();
-    assert.ok(now > 250, `${name}: ${now}`);
+    await start(); await watch();
+    await fake([gone, ...first, ...spread(how)]); await settled();
+    const now = await size(), most = await jump();
+    assert.ok(now > 200 && most < 1.35, `${name}: ${now}%, steps up to ${most}`);
+  }
+  // Writing next leaves the zoom as it is.
+  const kept = await size();
+  await fake([['pointerdown', 9, 'pen', 300, 300, 50], ['pointermove', 9, 'pen', 340, 300, 20], ['pointerup', 9, 'pen', 340, 300], gone]); await settled();
+  assert.equal(await size(), kept);
+  // With both fingers, or only one, on something that is chosen: it is the page that grows.
+  for (const [x, reach] of [[448, 24], [500, 60]]) {
+    await start(); await penAway(); await tap('Lasso'); await loop(370, 250, 170, 100); await page.waitForSelector('.selection');
+    await touch('touchStart', [x - reach, 300, 0]);
+    await touch('touchStart', [x - reach, 300, 0], [x + reach, 300, 1]);
+    for (let k = 1; k <= 12; k++) { await touch('touchMove', [x - reach - k * 9, 300, 0], [x + reach + k * 9, 300, 1]); await page.waitForTimeout(16); }
+    await touch('touchEnd'); await settled();
+    assert.ok(await size() > 150, `on a selection: ${await size()}`);
   }
   await start(); await fake([['pointerleave', 9, 'pen', 300, 300], ...spread({ wait: 1000, wide: 150, angle: 0.8 })]); await settled();
   assert.ok(Number.parseInt(await page.getByTitle('Straighten').textContent(), 10) > 25, 'turned');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await more('Copy a touch report');
+  await page.getByText(/^Copied. It says where/).waitFor();
+  const report = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(report, /touch move #50 \d+,\d+ 150x150 pinch/);
+  assert.ok(!/ pen \w+ #?\d+,/.test(report), 'nothing of where the pen went');
 });
 
 await check('papers, layers and a longer page', async () => {

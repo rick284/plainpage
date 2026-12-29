@@ -22,6 +22,8 @@ export interface PointedAt { x: number; y: number; reach: number; client: { x: n
 export interface InkSurfaceEvents {
   /** The first sign of a pen on this device. */
   penFound?(): void;
+  /** Two fingers were ignored, because of `still`. */
+  ignored?(): void;
   started(): void;
   /** The pen lifted. Called before anything else happens to the stroke. */
   stroke(points: InkPoint[], input: InputKind): void;

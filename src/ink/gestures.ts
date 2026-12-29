@@ -25,6 +25,8 @@ export interface GestureEvents {
 }
 
 const TAP_MOVE = 12;
+/** Where a hand may be resting, fingers must go further before anything moves. */
+const CAREFUL_MOVE = 24;
 const TAP_MS = 300;
 /** One finger, or the pen used to point, may take its time. */
 const SLOW_TAP_MS = 700;
@@ -47,6 +49,7 @@ interface Finger { x: number; y: number; x0: number; y0: number }
 export class Gestures {
   #fingers = new Map<number, Finger>();
   #startedAt = 0;
+  #reach = TAP_MOVE;
   #most = 0;
   #isTap = true;
   #total = { x: 0, y: 0, zoom: 1, turn: 0 };
@@ -65,11 +68,13 @@ export class Gestures {
 
   get active(): boolean { return this.#fingers.size > 0; }
 
-  /** Two or more fingers have taken part. Then it is a pinch, a turn or a push, and never a resting hand. */
+  /** Two or more fingers have taken part. */
   get several(): boolean { return this.#most > 1; }
+  /** Fingers are down but have not moved anything. */
+  get waiting(): boolean { return this.active && this.#isTap; }
   get since(): number { return this.#startedAt; }
 
-  down(id: number, x: number, y: number, time: number): void {
+  down(id: number, x: number, y: number, time: number, careful = false): void {
     if (this.#fingers.size === 0) {
       const { width, height } = this.size();
       this.#startedAt = time;
@@ -84,6 +89,7 @@ export class Gestures {
         : y <= height - EDGE && y > height - ZONE ? 'bottom' : null;
       this.#swipes = { next: !this.events.canMove(-1), previous: !this.events.canMove(1) };
     }
+    this.#reach = careful ? CAREFUL_MOVE : TAP_MOVE;
     this.#moved.clear();
     this.#still.clear();
     this.#fingers.set(id, { x, y, x0: x, y0: y });
@@ -99,7 +105,7 @@ export class Gestures {
     if (!finger) return;
     finger.x = x;
     finger.y = y;
-    if (Math.hypot(x - finger.x0, y - finger.y0) > TAP_MOVE) this.#isTap = false;
+    if (Math.hypot(x - finger.x0, y - finger.y0) > this.#reach) this.#isTap = false;
     // Fingers report one at a time. Waiting for them all stops a quick swipe looking like a pinch.
     const again = this.#moved.has(id);
     this.#moved.add(id);
@@ -134,8 +140,6 @@ export class Gestures {
     this.events.move(dx, dy);
   }
 
-  /** When one finger last moved the page briefly. Anything longer, or with two fingers, was meant. */
-  endedAt = -Infinity;
   up(id: number, time: number): void {
     const finger = this.#fingers.get(id);
     if (!finger) return;
@@ -156,7 +160,6 @@ export class Gestures {
       const direction = x < 0 ? 'next' : 'previous';
       if (this.#swipes[direction]) this.events.swipe(direction);
     }
-    this.endedAt = this.#isTap || this.#taken || this.several || took > SWIPE_MS ? -Infinity : time;
     this.events.end();
   }
 
@@ -165,12 +168,7 @@ export class Gestures {
     if (this.#fingers.size === 0) return;
     this.#fingers.clear();
     this.#moved.clear();
-    if (meant || this.#isTap) this.events.end(); else this.takeBack();
-  }
-
-  takeBack(): void {
-    this.endedAt = -Infinity;
-    this.events.takeBack?.();
+    if (meant || this.#isTap) this.events.end(); else this.events.takeBack?.();
   }
 
   #take(action: () => void): void {

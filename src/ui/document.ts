@@ -128,6 +128,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
 
   const ink: InkSurfaceEvents = {
     penFound: () => remember('pen', true),
+    ignored: () => say('Fingers are being ignored. To change that, open More, then Let fingers move the page.'),
     started() { busy = true; selection?.close(); },
     stroke(points, input) {
       busy = false;
@@ -297,6 +298,14 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   }, () => ({ width: stage.clientWidth, height: stage.clientHeight }));
   const surface = new WebInkSurface(host, ink, gestures, brushOf(slots[pen]));
   surface.penKnown = recall('pen', false);
+  // Two fingers are a pinch wherever they land, also with one or both on something chosen.
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch' || !selection) return;
+    const first = selection.release(), on = (e.target as Element).closest('.selection');
+    if (!first && !(on && surface.touched)) return;
+    e.stopPropagation();
+    surface.join(e, first);
+  }, { capture: true });
 
   const spotAt = (client: { x: number; y: number }, finger = false): PointedAt => {
     const box = stage.getBoundingClientRect();
@@ -715,6 +724,12 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     refresh();
   }
 
+  /** For finding out why a pinch went wrong. It says where fingers were, and nothing about the note. */
+  async function touchReport(): Promise<void> {
+    const about = `Plainpage ${__BUILD__}, ${innerWidth}x${innerHeight} at ${devicePixelRatio}, ${phone ? 'phone' : 'computer'}, ${mode}, ${writing ? 'write' : 'read'}${recall('still', false) ? ', fingers ignored' : ''}`;
+    try { await navigator.clipboard.writeText(`${about}\n${surface.report}`); say('Copied. It says where fingers touched, and nothing about the note. Paste it to whoever is helping.'); } catch { say('This browser would not copy it.'); }
+  }
+
   async function linkedEvent(): Promise<void> {
     const { calendar, id } = session.page.event!, event = app.calendar.events.find((e) => e.id === id && e.calendar === calendar);
     if (event) await eventDetails(app, event, true);
@@ -746,6 +761,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       { label: 'Tags', value: () => void tag() },
       { label: favourite ? 'Remove from favourites' : 'Add to favourites', value: () => app.saver.save(itemOps(item, { favourite: !favourite })) },
       ...(phone ? [] : [{ label: recall('still', false) ? 'Let fingers move the page' : 'Ignore fingers while writing', value: () => { remember('still', !recall('still', false)); refresh(); say(recall('still', false) ? 'Fingers and your hand now do nothing while a pen or eraser is chosen. With the Pointer, fingers still move the page.' : 'Fingers move the page again.'); } }]),
+      { label: 'Copy a touch report', value: () => void touchReport() },
       { label: 'Move toolbar', value: () => void moveBar() },
       { label: 'Hide toolbar', value: () => { closeStrip(); barOpen = false; if (!phone) remember('bar', false); refresh(); } },
     ];

@@ -121,6 +121,15 @@ export class Selection {
   set gathering(on: boolean) { this.#more.setAttribute('aria-pressed', String(on)); }
 
   get items(): readonly Drawn[] { return this.ink; }
+  /** A second finger has landed, so the first was not dragging this after all. Gives that one up. */
+  release(): { pointer: number; x: number; y: number } | null {
+    const drag = this.#drag;
+    if (!drag || this.#kind !== 'touch') return null;
+    this.#drop(STILL);
+    return { pointer: drag.pointer, ...drag.at };
+  }
+  #kind = '';
+
   /** Puts its own row of buttons away while another menu is open. */
   set quiet(on: boolean) { this.#quiet = on; this.place(); }
 
@@ -251,6 +260,7 @@ export class Selection {
   #down = (e: PointerEvent): void => {
     e.preventDefault();
     if (this.#drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    this.#kind = e.pointerType;
     const side = e.pointerType === 'pen' && (e.buttons & 2) !== 0;
     if (side || e.pointerType !== 'mouse') this.#holdTimer = window.setTimeout(() => {
       if (!this.#drag || this.#wandered) return;

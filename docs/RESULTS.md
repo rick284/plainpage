@@ -250,7 +250,7 @@ Built in the spec's order. **PDF, photos, Word, Google Docs, slides, sheets, web
 |---|---|
 | Resting a hand and then writing does not move or zoom the page | |
 | Page setup changes lines, margin and size | |
-| Pinching and turning work with the pen in use | Broken in the first version, fixed 29 December. To be tried again |
+| Pinching and turning work with the pen in use | Failed twice, 29 December: jumpy, sometimes nothing. Rules replaced, to be tried again |
 | Each side of a selection stretches | |
 
 | Web pages and sharing, on the real devices | Result |
