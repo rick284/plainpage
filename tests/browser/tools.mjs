@@ -880,7 +880,7 @@ await check('a page of 2,000 strokes: pen delay and page turns', async () => {
     ...Array.from({ length: 2000 }, (_, i) => {
       const [tool, size] = tools[i % 20 === 0 ? 3 : i % 3], x = 40 + (i % 25) * 62, y = 60 + Math.floor(i / 25) * 26;
       const points = Array.from({ length: 24 }, (_, k) => ({ x: x + k * 2.2, y: y + 9 * Math.sin(k / 1.6 + i), pressure: 0.3 + 0.4 * Math.abs(Math.sin(k / 5)), tiltX: 0, tiltY: 0, t: k * 6 }));
-      return { t: 'stroke.add', s: { id: ulid(), page: full, layer: layer.id, tool, color: '#1F1E1C', size, brushVersion: 2, seed: 0, input: 'pen', points: [...encodePoints(points)] } };
+      return { t: 'stroke.add', s: { id: ulid(), page: full, layer: layer.id, tool, color: '#1F1E1C', size, brushVersion: 3, seed: 0, input: 'pen', points: [...encodePoints(points)] } };
     }),
   ].map((op) => ({ opId: ulid(), op }));
   await page.goto(url);

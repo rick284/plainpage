@@ -319,3 +319,4 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - Changing the hours changes only what is printed. Ink stays where it was written.
 - Typed words run across the page and not inside the boxes, so planners are best written on by hand. Events from Google Calendar are not printed on them.
 - Except on the phone, the space just outside each corner of a selection turns it and shows arrows (`public/turn.svg`, our own drawing); the corner square still resizes. The square above the box stays, since a finger cannot hover. A finger near a corner still resizes.
+- The pencils were drawn again (`BRUSH_VERSION` 3) after the owner said they did not look right: every speck had been either solid or bare. They are now up to five see-through coats, each narrower than the last and laid only where the pencil presses harder, over a fine grain fixed to the page. Our own design. Pencil lines made before keep their old look.

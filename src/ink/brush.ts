@@ -1,6 +1,6 @@
 import { getStroke } from 'perfect-freehand';
 import type { InkPoint, InputKind, Tool } from '../model/types';
-import { grain, LEVELS } from './grain';
+import { COATS, grain, graphite, LEVELS } from './grain';
 
 export interface Bounds { x0: number; y0: number; x1: number; y1: number }
 
@@ -13,10 +13,10 @@ export interface Brush {
 type Look = Pick<Brush, 'tool' | 'size' | 'brushVersion'>;
 
 /** Saved on each stroke, so tuning a pen later never changes ink already on the page. */
-export const BRUSH_VERSION = 2;
+export const BRUSH_VERSION = 3;
 
-/** The shape of a stroke: one outline, or several of different darkness for pencils. */
-export interface Outline { path: Path2D; level: number | null }
+/** The shape of a stroke: one outline, or for pencils several, laid one over another in coats. */
+export interface Outline { path: Path2D; level: number | null; /** Set in place of `level` since version 3. */ coat?: number }
 
 const FAST = 4; // page units a millisecond
 const SPAN = 3; // points looked at on each side
@@ -73,6 +73,32 @@ function levelAt(p: InkPoint, tool: Tool, input: InputKind): number {
   return Math.round(unit(dark) * (LEVELS - 1));
 }
 
+/** How hard a pencil marks at one point, 0 to 1. A slow finger marks darker. */
+function markAt(points: readonly InkPoint[], i: number, tool: Tool, input: InputKind): number {
+  const p = points[i]!, pressure = input === 'touch' ? 0.7 - 0.35 * speedAt(points, i) : p.pressure;
+  const press = tool === 'mechanical' ? 0.3 + 0.6 * pressure : 0.08 + 0.95 * pressure;
+  return unit(mix(press, 0.02 + 0.3 * pressure, input === 'pen' ? flatness(p) : 0));
+}
+
+/** The whole line in a light coat, then narrower ones where it is pressed harder, so it is darkest along its middle and has no seams. */
+function coatsOf(points: readonly InkPoint[], widths: readonly number[], look: Look, input: InputKind): Outline[] {
+  const marks = points.map((_, i) => markAt(points, i, look.tool, input)), slim = look.tool === 'mechanical' ? 0.06 : 0.11;
+  const out: Outline[] = [{ path: outline(points, widths, look.size), level: null, coat: 0 }];
+  for (let coat = 1; coat < COATS; coat++) {
+    const least = coat / COATS, thinner = widths.map((w) => w * (1 - slim * coat));
+    let from = -1;
+    for (let i = 0; i <= points.length; i++) {
+      const mark = i < points.length ? marks[i]! : -1;
+      if (from < 0) { if (mark >= least) from = i; continue; }
+      // Small wobbles do not end it.
+      if (mark >= least - 0.07) continue;
+      out.push({ path: outline(points.slice(from, i), thinner.slice(from, i), look.size), level: null, coat });
+      from = -1;
+    }
+  }
+  return out;
+}
+
 function outline(points: readonly InkPoint[], widths: readonly number[], size: number): Path2D {
   const path = new Path2D();
   const edge = getStroke(points.map((p, i) => [p.x, p.y, widths[i]! / 2]), {
@@ -108,6 +134,8 @@ export function outlinesOf(points: readonly InkPoint[], look: Look, input: Input
   const widths = points.map((_, i) => widthAt(points, i, look.tool, input));
   if (look.tool !== 'pencil' && look.tool !== 'mechanical') return [{ path: outline(points, widths, look.size), level: null }];
 
+  if (look.brushVersion >= 3) return coatsOf(points, widths, look, input);
+
   // One outline for each run of the same darkness. Darker grain contains lighter grain, so
   // neighbours can overlap by a point without a darker seam.
   const outlines: Outline[] = [];
@@ -130,8 +158,8 @@ export function paintOutlines(ctx: CanvasRenderingContext2D, outlines: readonly 
   // Each stroke is one filled shape, so a line crossing itself does not darken.
   if (brush.tool === 'highlighter') { ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.45; }
   if (brush.tool === 'shader') { ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.12; }
-  for (const { path, level } of outlines) {
-    ctx.fillStyle = level === null ? brush.color : grain(ctx, brush.color, level);
+  for (const { path, level, coat } of outlines) {
+    ctx.fillStyle = coat !== undefined ? graphite(ctx, brush.color, coat) : level === null ? brush.color : grain(ctx, brush.color, level);
     ctx.fill(path);
   }
   ctx.restore();
