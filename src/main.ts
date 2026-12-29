@@ -21,7 +21,9 @@ import { describe } from './files/bring';
 import { putBehind } from './ink/behind';
 import { Backups } from './ui/backups';
 import { documentScreen, type DocumentScreen } from './ui/document';
-import { deviceSize, lastSize, type App } from './ui/context';
+import { deviceSize, lastSize, recall, remember, type App } from './ui/context';
+import { mayGo, toHold } from './files/uses';
+import { lookAtUses } from './ui/keep';
 import { choose } from './ui/dialog';
 import { h } from './ui/dom';
 import { calendarScreen } from './ui/calendar';
@@ -78,11 +80,24 @@ const backups = new Backups(store, drive, async () => {
 });
 
 const shelf = new Shelf();
+let tidied = 0;
 const files = new FileSync(store, shelf, drive, {
   arrived(sha) { backdrops.forget(sha); open?.fileArrived(sha); },
   describe: (sha) => describe(shelf, sha),
-  // The Surface keeps every file. The phone fetches one when it is opened.
-  async wanted(assets) { return new Set(app.phone ? [] : assets.map((a) => a.sha256)); },
+  // The Surface keeps every file unless told not to. The phone fetches one when it is opened, or told to keep it.
+  async wanted() {
+    const keep = await shelf.keeping();
+    return app.phone && ![...keep.values()].includes(true) ? new Set() : toHold(await lookAtUses(app), keep, app.phone);
+  },
+  async spare() {
+    // It means reading through every note, and nothing leaves in a hurry.
+    if (Date.now() - tidied < 3600_000) return [];
+    tidied = Date.now();
+    const [uses, keep, held] = await Promise.all([lookAtUses(app), shelf.keeping(), shelf.ages()]), since = recall<Record<string, number>>('unused', {});
+    const spare = mayGo(held, uses, keep, app.phone, since);
+    remember('unused', since);
+    return spare;
+  },
   async alone(work) {
     return navigator.locks.request('plainpage-files', { ifAvailable: true }, async (lock) => { if (lock) await work(); return lock !== null; });
   },

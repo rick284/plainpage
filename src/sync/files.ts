@@ -1,6 +1,5 @@
 import { GoogleError } from '../google/client';
 import type { Drive } from '../google/drive';
-import type { Asset } from '../model/types';
 import type { IdbStore } from '../store/idb';
 import { driveName, shaOf, type About, type Sent, type Shelf } from '../files/shelf';
 
@@ -12,7 +11,9 @@ export interface FileHooks {
   /** Reads the words in a file and makes its picture. */
   describe(sha: string): Promise<void>;
   /** Files this device should hold without being asked. */
-  wanted(assets: readonly Asset[]): Promise<ReadonlySet<string>>;
+  wanted(): Promise<ReadonlySet<string>>;
+  /** Files that nothing here needs, or that this device was told not to keep. */
+  spare(): Promise<readonly string[]>;
   alone(work: () => Promise<void>): Promise<boolean>;
 }
 
@@ -43,8 +44,10 @@ export class FileSync {
     for (const { sha256 } of assets) if (held.has(sha256)) await this.hooks.describe(sha256).catch(() => {});
     const { connected, folders } = await this.store.syncState();
     if (assets.length === 0 || !connected || !folders || Date.now() < this.#notBefore) return;
+    const spare = await this.hooks.spare();
+    if (spare.length > 0) await this.letGo(spare);
     await this.hooks.alone(async () => {
-      const known = new Set((await this.shelf.abouts()).map((a) => a.sha)), wanted = await this.hooks.wanted(assets);
+      const known = new Set((await this.shelf.abouts()).map((a) => a.sha)), wanted = assets.every((a) => held.has(a.sha256)) ? held : await this.hooks.wanted();
       let sent = await this.shelf.sent();
       const toSend = () => assets.filter((a) => held.has(a.sha256) && !sent.get(a.sha256)?.file);
       const toSay = () => assets.filter((a) => known.has(a.sha256) && !sent.get(a.sha256)?.about);
@@ -91,6 +94,27 @@ export class FileSync {
       this.#fetching.set(sha, coming);
     }
     return coming;
+  }
+
+  /**
+   * Takes files off this device. Only ones that Drive holds whole, by its own fingerprint of them, and
+   * only once every change here has been sent, so nothing can still be on its way that needs them.
+   * Returns whether all of them went. Drive's copies are never removed.
+   */
+  async letGo(shas: readonly string[]): Promise<boolean> {
+    let left = 0;
+    try {
+      const { connected, folders } = await this.store.syncState(), held = await this.shelf.held(), here = shas.filter((s) => held.has(s));
+      if (here.length === 0) return true;
+      if (!connected || !folders || (await this.store.waiting()) > 0) return false;
+      const sent = await this.shelf.sent();
+      for (const sha of here) {
+        const id = sent.get(sha)?.file;
+        if (!id || (await this.drive.fingerprint(id)) !== sha) { left++; continue; }
+        await this.shelf.drop(sha);
+      }
+    } catch { return false; }
+    return left === 0;
   }
 
   async #fetch(sha: string): Promise<Blob | null> {

@@ -1,3 +1,4 @@
+import { pictureBytes } from '../ink/encode';
 import type { Bounds } from '../ink/brush';
 import { union } from '../ink/brush';
 import type { Drawn } from '../ink/drawn';
@@ -45,9 +46,7 @@ export async function picturesOf(ink: readonly Drawn[], layers: Layer[], draw: D
   return Promise.all(parts.map(async (area) => {
     const scale = Math.min(2, PIXELS / Math.max(area.x1 - area.x0, area.y1 - area.y0));
     const canvas = draw(ink, layers, area, scale, true);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
-    if (!blob) throw new Error('No picture');
-    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const bytes = pictureBytes(canvas, 'image/jpeg', 0.8);
     let text = '';
     for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
     return { canvas, data: btoa(text) };

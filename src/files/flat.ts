@@ -1,3 +1,4 @@
+import { breathe, pictureBytes } from '../ink/encode';
 import { finished, inOrder, paintDrawn, type Drawn } from '../ink/drawn';
 import { webLink } from '../ink/cards';
 import { lies, ready } from '../ink/pictures';
@@ -17,11 +18,6 @@ const MOST_RUNS = 8;
 
 export interface FlatPage { page: Page; ink: readonly Drawn[]; text: TextLayout | null }
 
-const bytesOf = async (canvas: HTMLCanvasElement, type: string, quality?: number) => {
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
-  if (!blob) throw new Error('A page could not be drawn');
-  return new Uint8Array(await blob.arrayBuffer());
-};
 
 /** Ink on its own, see-through, or on white for the kinds that darken what is under them. */
 function layer({ width, height }: Page, white: boolean, paint: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
@@ -73,10 +69,11 @@ export async function flatPdf(title: string, pages: AsyncIterable<FlatPage>, rea
   };
 
   for await (const { page, ink, text } of pages) {
+    await breathe();
     const b = page.background, from = b && (await original(b.file));
     if (!b || !from) {
       const width = Math.round(Math.min(WIDTH, (TALLEST * page.width) / page.height));
-      const picture = await out.embedJpg(await bytesOf(await finished(page, ink, width, text), 'image/jpeg', 0.85));
+      const picture = await out.embedJpg(pictureBytes(await finished(page, ink, width, text), 'image/jpeg', 0.85));
       const { width: w, height: h } = printSize(page);
       const sheet = out.addPage([w, h]);
       sheet.drawImage(picture, { x: 0, y: 0, width: w, height: h });
@@ -118,7 +115,7 @@ export async function flatPdf(title: string, pages: AsyncIterable<FlatPage>, rea
     if (pictures.length > 0) await ready({ width: page.width, height: page.height }, pictures, Math.min(WIDTH / page.width, TALLEST / page.height), null);
     const paint = async (list: readonly Drawn[], dark: boolean, words: TextLayout | null = null) => {
       if (list.length === 0 && !words) return;
-      const picture = await out.embedPng(await bytesOf(layer(page, dark, (ctx) => { if (words) drawText(ctx, words, whole); for (const d of list) paintDrawn(ctx, d, whole); }), 'image/png'));
+      const picture = await out.embedPng(pictureBytes(layer(page, dark, (ctx) => { if (words) drawText(ctx, words, whole); for (const d of list) paintDrawn(ctx, d, whole); }), 'image/png'));
       sheet!.drawImage(picture, { ...size, ...(dark ? { blendMode: BlendMode.Multiply } : {}) });
     };
     const under = ordered.filter((d) => behindWords(page, d)), over = ordered.slice(under.length);

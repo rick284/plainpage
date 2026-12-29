@@ -293,6 +293,18 @@ With PDFs made for the test, not real ones, and a pretend Google Drive. This doe
 - Choosing ink by a tap, a second tap for the word, and a dragged box with pen and finger. Adding and taking out with Shift, Ctrl and Select more. Right-click menus on ink, page, overview and files, with deleting and undo.
 - A second device lists the PDF at once, fetches it only when opened, and then shows it with no connection.
 
+### Cards, Capture, Add space and kept files, tested by machine, 29 December 2026
+
+With made-up files and a pretend Google Drive. This does not count towards the gate.
+
+- Cards for files and links: moved, copied, undone, searched, opened, and followed from a sent PDF. A file comes back out the same.
+- Capture with pen and finger, and the way back to its page. The picture lands in another note.
+- Blank margins on any side with ink, typed words and a PDF: everything keeps its place, also in a sent PDF. Random edits with Undo and Redo end the same.
+- Not kept, a file leaves the device only when Drive's copy is the same. With a damaged copy, or no Drive, it stayed. It came back when asked, and then opened with no connection. At Surface and phone size.
+- A newer version is offered once, opens beside the old one, and the old note keeps its page and ink.
+- Send from My files.
+- To try for real: change a file in Drive and open its note, and open a kept PDF in flight mode on the phone.
+
 ### Linked Google Doc, tested by machine, 29 December 2026
 
 Against a pretend Google Docs written for the test. The real one is untested, and this does not count towards the gate.

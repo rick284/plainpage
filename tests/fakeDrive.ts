@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 // A pretend Google Drive, answering the same requests the app makes. Used by the unit and browser checks.
 export interface Stored { id: string; name: string; mimeType: string; parents: string[]; appProperties: Record<string, string>; createdTime: string; modifiedTime: string; trashed: boolean; bytes: Uint8Array }
 export interface Asked { method: string; url: string; headers: Record<string, string>; body: Uint8Array }
@@ -91,7 +92,7 @@ export class FakeDrive {
     if (method === 'DELETE') { this.files.delete(file.id); this.deleted.push(file); return { status: 204 }; }
     if (method === 'PATCH') { Object.assign(file, JSON.parse(text.decode(body)), { modifiedTime: new Date(this.#time += 1000).toISOString() }); return json({ id }); }
     if (query.get('alt') === 'media') return { status: 200, headers: { 'content-type': file.mimeType }, body: file.bytes };
-    const { bytes: _, ...about } = file;
-    return json({ ...about, webViewLink: `https://docs.google.com/document/d/${file.id}/edit`, trashed: this.binned(file.id) });
+    const { bytes, ...about } = file;
+    return json({ ...about, sha256Checksum: createHash('sha256').update(bytes).digest('hex'), webViewLink: `https://docs.google.com/document/d/${file.id}/edit`, trashed: this.binned(file.id) });
   }
 }

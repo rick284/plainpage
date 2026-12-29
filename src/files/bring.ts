@@ -100,8 +100,8 @@ export function pagesFrom({ asset, sizes }: Brought, item: Id, numbers: readonly
 }
 
 /** A document of its own, with some or all pages of the file. */
-export function documentOf(brought: Brought, parent: Id | null, numbers: readonly number[]): { id: Id; ops: NewOp[] } {
-  const id = ulid(), title = brought.asset.name.replace(/\.[a-z0-9]{1,5}$/i, '').trim() || 'PDF';
+export function documentOf(brought: Brought, parent: Id | null, numbers: readonly number[], name?: string): { id: Id; ops: NewOp[] } {
+  const id = ulid(), title = name || brought.asset.name.replace(/\.[a-z0-9]{1,5}$/i, '').trim() || 'PDF';
   const pages = pagesFrom(brought, id, numbers);
   return { id, ops: [...assetOps(brought), ...itemOps(id, { kind: 'pdf', parent, title }), ...pages.map((p): NewOp => ({ t: 'page.put', p }))] };
 }

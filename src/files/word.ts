@@ -1,3 +1,4 @@
+import { breathe, pictureBytes } from '../ink/encode';
 import { finished, inOrder, paintDrawn, type Drawn } from '../ink/drawn';
 import { webLink } from '../ink/cards';
 import { ready } from '../ink/pictures';
@@ -16,11 +17,6 @@ const FONTS: Record<string, string> = { sans: 'Arial', hand: 'Segoe Print', mono
   // Each is laid out letter for letter like the one named here, so lines break in the same places.
   carlito: 'Calibri', arimo: 'Arial', tinos: 'Times New Roman', caladea: 'Cambria', gelasio: 'Georgia', garamond: 'Garamond', cousine: 'Courier New' };
 
-const bytesOf = async (canvas: HTMLCanvasElement, type: string) => {
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.88));
-  if (!blob) throw new Error('A page could not be drawn');
-  return new Uint8Array(await blob.arrayBuffer());
-};
 
 /** Ink and pictures on their own, cut to fit. */
 async function inkPicture(page: Page, ink: readonly Drawn[]): Promise<{ data: Uint8Array; width: number; height: number; top: number }> {
@@ -33,7 +29,7 @@ async function inkPicture(page: Page, ink: readonly Drawn[]): Promise<{ data: Ui
   ctx.setTransform(k * SHARP, 0, 0, k * SHARP, -x0 * k * SHARP, -y0 * k * SHARP);
   await ready({ width: page.width, height: page.height }, ink, k * SHARP, null);
   for (const d of inOrder(page, ink)) paintDrawn(ctx, d, { x0, y0, x1, y1 });
-  return { data: await bytesOf(canvas, 'image/png'), width: Math.round(w * k), height: Math.round(high * k), top: y0 };
+  return { data: pictureBytes(canvas, 'image/png', 0.88), width: Math.round(w * k), height: Math.round(high * k), top: y0 };
 }
 
 /** What both kinds of Word file are made with. */
@@ -98,13 +94,14 @@ export async function wordFile(title: string, pages: AsyncIterable<FlatPage>): P
   const children: InstanceType<typeof Paragraph>[] = [];
   let first = true;
   for await (const { page, ink, text } of pages) {
+    await breathe();
     if (!first) children.push(new Paragraph({ children: [new PageBreak()] }));
     first = false;
     apart();
     const shown = inOrder(page, ink);
     if (page.background) {
       const k = Math.min(WIDE / page.width, HIGH / page.height), canvas = await finished(page, ink, Math.round(page.width * k * SHARP), text);
-      children.push(picture('jpg', await bytesOf(canvas, 'image/jpeg'), Math.round(page.width * k), Math.round(page.height * k), 'A page with handwriting'), ...links(shown));
+      children.push(picture('jpg', pictureBytes(canvas, 'image/jpeg', 0.88), Math.round(page.width * k), Math.round(page.height * k), 'A page with handwriting'), ...links(shown));
       continue;
     }
     for (const line of page.heading?.lines ?? []) children.push(new Paragraph({ children: [new TextRun(line.text)], ...(line.style === 'title' ? { heading: HeadingLevel.HEADING_1 } : {}) }));

@@ -1,3 +1,4 @@
+import { pictureFile } from '../ink/encode';
 import { boxOnScreen, toPage, toScreen } from '../ink/place';
 import { boundsOf, type Bounds, union } from '../ink/brush';
 import { inOrder, isInk, paintDrawn, PAPER_COLOUR, type Drawn } from '../ink/drawn';
@@ -269,8 +270,8 @@ export class Selection {
 
   async #image(): Promise<void> {
     const canvas = picture(this.ink, this.to.session.page.layers, this.#area, 2, true);
-    const blob = new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('No picture'))), 'image/png'));
     try {
+      const blob = pictureFile(canvas, 'image/png');
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       this.to.say('Copied as an image.');
     } catch {

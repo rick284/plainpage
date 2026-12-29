@@ -1,3 +1,4 @@
+import { pictureFile } from '../ink/encode';
 import { Notebook, Plus } from 'lucide';
 import { describe, store } from '../files/bring';
 import type { Bounds } from '../ink/brush';
@@ -31,9 +32,7 @@ async function taken(session: DocumentSession, area: Bounds): Promise<Blob> {
   paintSheet(ctx, page, inOrder(page, ink), area, text);
   // Photos would make very large PNG files.
   const photo = page.background || ink.some((d) => d.picture?.kind === 'image');
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, photo ? 'image/jpeg' : 'image/png', 0.92));
-  if (!blob) throw new Error('No picture');
-  return blob;
+  return pictureFile(canvas, photo ? 'image/jpeg' : 'image/png', 0.92);
 }
 
 /** Below what is on the last page, if there is room, or else on a new page after it. */

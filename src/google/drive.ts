@@ -156,6 +156,17 @@ export class Drive {
     }
   }
 
+  /** The fingerprint Drive works out for a file it holds. Null when it has none, or the file is gone or in the bin. */
+  async fingerprint(id: string): Promise<string | null> {
+    try {
+      const { sha256Checksum, trashed } = (await (await this.#ask(`${API}/${encodeURIComponent(id)}?fields=sha256Checksum,trashed`)).json()) as { sha256Checksum?: string; trashed?: boolean };
+      return trashed ? null : sha256Checksum ?? null;
+    } catch (error) {
+      if (error instanceof GoogleError && error.code === 'drive 404') return null;
+      throw error;
+    }
+  }
+
   /** For good, without the bin. Only for temporary copies this app made. */
   async removeTemp(id: string): Promise<void> {
     const file = await this.get(id);

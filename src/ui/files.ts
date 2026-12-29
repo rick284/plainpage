@@ -1,5 +1,5 @@
 import { paperName } from '../model/tools';
-import { ArrowDownUp, CalendarDays, ChevronLeft, Cloud, CopyPlus, FileInput, FileText, Folder, FolderInput, FolderPlus, Globe, Inbox, LayoutGrid, List, Maximize2, Menu, Notebook, PencilLine, Plus, RefreshCw, Search, Settings, SquareCheck, Star, Tag, Trash2 } from 'lucide';
+import { ArrowDownUp, CalendarDays, ChevronLeft, Cloud, CloudDownload, HardDriveDownload, Send, CopyPlus, FileInput, FileText, Folder, FolderInput, FolderPlus, Globe, Inbox, LayoutGrid, List, Maximize2, Menu, Notebook, PencilLine, Plus, RefreshCw, Search, Settings, SquareCheck, Star, Tag, Trash2 } from 'lucide';
 import { todayStrip } from './calendar';
 import { ulid } from '../model/id';
 import { itemOps } from '../model/make';
@@ -10,6 +10,9 @@ import { askName, askNotebook, choose } from './dialog';
 import { button, h, iconButton } from './dom';
 import { onRightClick, openMenu } from './menu';
 import { KIND_NAMES, shape } from './shapes';
+import { keepingOf, keepItems, type Keeping } from './keep';
+import { sendAs } from './send';
+import { lookAt } from './session';
 import { askTags } from './tags';
 import { askLink, openNew, pickFile, take, takeFromDrive } from './bring';
 import { inbox } from '../files/inbox';
@@ -145,6 +148,29 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
     reload();
   }
 
+  /** Which notes have files, and are kept. Not known until it has been looked up. */
+  let keeping: Keeping | null = null;
+  const said = (text: string) => { notice.hidden = false; notice.replaceChildren(h('span', {}, text), button('OK', () => { notice.hidden = true; app.watch?.(app.sync.status); })); };
+  async function keep(on: boolean): Promise<void> {
+    const ids = [...chosen!].filter((id) => keeping?.files.has(id));
+    said(await keepItems(app, ids, on, said));
+    keeping = await keepingOf(app);
+  }
+  /** The switch, for whatever is chosen. It is only of use to notes with files. */
+  function keepSwitch(list: readonly StoredItem[]): { label: string; on: boolean } | null {
+    const some = list.filter((i) => keeping?.files.has(i.id));
+    if (some.length === 0) return null;
+    const on = !some.every((i) => keeping!.kept(i.id));
+    return { label: on ? 'Keep on this device' : 'Do not keep on this device', on };
+  }
+
+  async function send(): Promise<void> {
+    const item = items.get([...chosen!][0]!)!;
+    async function* each() { for (const page of await app.store.pages(item.id)) yield { page, ...lookAt(page, await app.store.content(page.id)) }; }
+    const text = await sendAs(app, item.title, each);
+    if (text) said(text);
+  }
+
   const picked = () => [...chosen!].map((id) => items.get(id)!);
   async function tag(): Promise<void> {
     const change = await askTags(picked(), [...items.values()]);
@@ -191,7 +217,7 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
 
   /** The menu of a right click on a note or folder. Among several chosen, it is for all of them. */
   function itemMenu(item: StoredItem, at: { x: number; y: number }): void {
-    const many = chosen !== null && chosen.size > 1 && chosen.has(item.id), list = many ? picked() : [item], favourites = list.every((i) => i.favourite);
+    const many = chosen !== null && chosen.size > 1 && chosen.has(item.id), list = many ? picked() : [item], favourites = list.every((i) => i.favourite), holding = keepSwitch(list);
     const on = (work: () => Promise<void>) => () => {
       const before = chosen;
       if (!many) chosen = new Set([item.id]);
@@ -208,6 +234,8 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
       { label: 'Tag', run: on(tag), node: Tag },
       { label: favourites ? 'Not favourite' : 'Favourite', run: on(() => favourite(!favourites)), node: Star },
       ...(list.every((i) => i.kind !== 'folder') ? [{ label: 'Duplicate', run: on(duplicate), node: CopyPlus }] : []),
+      ...(list.length === 1 && item.kind !== 'folder' ? [{ label: 'Send', run: on(send), node: Send }] : []),
+      ...(holding ? [{ label: holding.label, run: on(() => keep(holding.on)), node: holding.on ? HardDriveDownload : CloudDownload }] : []),
       'line',
       { label: 'Move to Trash', run: on(trash), node: Trash2 },
     ]);
@@ -285,6 +313,7 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
         iconButton(list ? LayoutGrid : List, list ? 'Show as grid' : 'Show as list', () => { list = !list; remember('list', list); draw(); }),
         button('Sort', () => void changeSort()));
     const allFavourite = chosen !== null && picked().every((i) => i.favourite);
+    const holding = chosen !== null ? keepSwitch(picked()) : null;
     // A list being chosen from is not redrawn under the finger.
     screen.toggleAttribute('data-choosing', chosen !== null);
     screen.replaceChildren(
@@ -301,12 +330,15 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
           button('Tag', () => void tag()),
           button(allFavourite ? 'Not favourite' : 'Favourite', () => void favourite(!allFavourite)),
           picked().every((i) => i.kind !== 'folder') && button('Duplicate', () => void duplicate()),
+          chosen.size === 1 && picked()[0]!.kind !== 'folder' && button('Send', () => void send()),
+          holding && button(holding.label, () => void keep(holding.on).then(() => { if (chosen) draw(); })),
           button('Trash', () => void trash(), Trash2),
-        ].filter((b) => b !== false) : []))
+        ].filter((b) => b !== false && b !== null) : []))
         : h('footer', { class: 'bar' }, button('Search', () => app.go('search'), Search), h('span', { class: 'title' }), !gathered && newButton),
     );
   }
   draw();
   void findPictures();
+  void keepingOf(app).then((k) => { keeping = k; if (chosen) draw(); }, () => {});
   return screen;
 }

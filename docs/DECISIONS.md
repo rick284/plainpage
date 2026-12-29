@@ -367,3 +367,20 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - Taking space away stops at whatever is drawn in it. A line at the edge may hang over by 2.7 mm, as it always could.
 - A PDF sent from here has larger pages with the original where it was. What a printer trims off, outside the page, is covered in white.
 - A page that is made wider or narrower now still fills the screen's width.
+
+## Keep on this device, and when a stored file goes
+
+- The switch belongs to one device and is not synced. The Surface keeps every note's files unless told not to. The phone keeps only those it is told to, and otherwise fetches a file when it is opened. Ink and typed words always stay.
+- A file leaves a device only when every change there has been sent and Drive's own SHA-256 of its copy is the same as ours. Otherwise it stays, and the app says so.
+- A file is needed while any page, placed picture or card uses it, for 30 days after its page or note went to Trash, and while the note it belongs to has not arrived. What pages were made from goes with them.
+- One that nothing has needed for 7 days leaves by itself, so Undo still works meanwhile. Looked at no more than once an hour.
+- Copies in Drive are never removed by the app. Another device may have work not yet sent that uses one, and this one cannot know. The owner can delete them in Drive.
+
+## A newer version
+
+- Looked for when a note is opened with a connection, for at most five Drive files. Compared with when the file was fetched, with a minute allowed for clocks that differ.
+- It always becomes a new document, named with the date it was changed. The note being read is never altered. Each version is spoken of once.
+
+## Pictures are made at once
+
+`canvas.toBlob` waits for quiet moments in the browser. It was measured at 7 seconds for one page, against 20 ms usually, so Send could seem stuck. Where someone is waiting, `src/ink/encode.ts` uses `toDataURL`, which does not wait. Thumbnails and backups still use `toBlob`.

@@ -178,7 +178,7 @@ async function newFromCard(app: App, card: Card, parent: Id | null): Promise<voi
 export const placedCard = ({ title, url, asset }: Card, page: { width: number }) => ({ kind: 'card' as const, title, ...(url ? { url } : {}), ...(asset ? { file: asset.sha256 } : {}), ...cardSize(page) });
 
 /** Opens what was brought in as a document of its own. */
-export const openNew = (app: App, got: Got, parent: Id | null): Promise<void> => ('pages' in got ? newDocument(app, got.pages, parent) : 'card' in got ? newFromCard(app, got.card, parent) : newFromWords(app, got, parent));
+export const openNew = (app: App, got: Got, parent: Id | null, title?: string): Promise<void> => ('pages' in got ? newDocument(app, got.pages, parent, title) : 'card' in got ? newFromCard(app, got.card, parent) : newFromWords(app, title ? { ...got, title } : got, parent));
 
 /** Pictures of every page to tap, and a line to write their numbers in. Each keeps up with the other. */
 function pagePicker(app: App, { asset, sizes }: Brought): { body: HTMLElement[]; use: (close: (numbers: number[]) => void) => HTMLButtonElement; stop: () => void } {
@@ -278,10 +278,10 @@ export function layOut({ asset, sizes }: Brought, numbers: readonly number[], se
 }
 
 /** Makes a document of the file, or of some of its pages, and opens it. */
-export async function newDocument(app: App, brought: Brought, parent: Id | null): Promise<void> {
+export async function newDocument(app: App, brought: Brought, parent: Id | null, title?: string): Promise<void> {
   const numbers = await choosePages(app, brought);
   if (!numbers) return;
-  const { id, ops } = documentOf(brought, parent, numbers);
+  const { id, ops } = documentOf(brought, parent, numbers, title);
   app.saver.save(ops);
   await app.saver.idle();
   app.go(`item/${id}`);

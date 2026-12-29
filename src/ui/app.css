@@ -380,3 +380,5 @@ dialog:has(.beside) { width: min(960px, calc(100vw - 32px)); }
 .step { display: flex; align-items: center; min-height: var(--hit); border-bottom: 1px solid var(--rule); }
 .step .name { flex: 1; }
 .step .size { width: 72px; text-align: center; font-size: 15px; }
+.newer { background: var(--paper); }
+.newer .choices { display: flex; flex: none; }

@@ -56,6 +56,8 @@ export class Shelf {
   async get(sha: string): Promise<Blob | null> { return (await this.#read<Kept | undefined>('files', (s) => s.get(sha)))?.blob ?? null; }
   async has(sha: string): Promise<boolean> { return (await this.#read<number>('files', (s) => s.count(sha))) > 0; }
   async held(): Promise<Set<string>> { return new Set(await this.#read<string[]>('files', (s) => s.getAllKeys())); }
+  /** When each file came. */
+  async ages(): Promise<Map<string, number>> { return new Map((await this.#read<Kept[]>('files', (s) => s.getAll())).map((k) => [k.sha, k.at])); }
   put(sha: string, blob: Blob): Promise<void> { return this.#write('files', (s) => s.put({ sha, blob, at: Date.now() } satisfies Kept)); }
   drop(sha: string): Promise<void> { return this.#write('files', (s) => s.delete(sha)); }
 

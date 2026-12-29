@@ -1,3 +1,4 @@
+import { pictureBytes } from '../ink/encode';
 import { Readability } from '@mozilla/readability';
 import { parsed, partsOf, type Part } from '../text/html';
 import { Refused } from './bring';
@@ -94,8 +95,7 @@ async function pictureAt(src: string): Promise<{ data: Uint8Array; width: number
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     bitmap.close();
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
-    return blob && { data: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height };
+    return { data: pictureBytes(canvas, 'image/jpeg', 0.85), width: canvas.width, height: canvas.height };
   } catch { return null; }
 }
 

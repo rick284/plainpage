@@ -1,6 +1,6 @@
 import { behind } from '../ink/behind';
 import { followWords, type Printed } from '../ink/follow';
-import { ArrowDown, ArrowDownToLine, ArrowUp, BoxSelect, BringToFront, Camera, ChevronLeft, ChevronRight, ClipboardPaste, Cloud, CopyPlus, Ellipsis, Eraser, ExternalLink, FileText, Globe, Image, Lasso, Layers, Link2, Menu, MousePointer2, Paperclip, Plus, Expand, Redo2, Scan, Send, SendToBack, SlidersHorizontal, SquareArrowDown, SquareArrowUp, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
+import { CloudDownload, HardDriveDownload, ArrowDown, ArrowDownToLine, ArrowUp, BoxSelect, BringToFront, Camera, ChevronLeft, ChevronRight, ClipboardPaste, Cloud, CopyPlus, Ellipsis, Eraser, ExternalLink, FileText, Globe, Image, Lasso, Layers, Link2, Menu, MousePointer2, Paperclip, Plus, Expand, Redo2, Scan, Send, SendToBack, SlidersHorizontal, SquareArrowDown, SquareArrowUp, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
 import { inOrder, isInk, type Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
 import type { InkOptions, InkSurfaceEvents, PointedAt } from '../ink/InkSurface';
@@ -15,6 +15,8 @@ import type { Id, Item } from '../model/types';
 import type { Touched } from '../store/idb';
 import { isCard } from '../ink/cards';
 import { capture } from './capture';
+import { keepingOf, keepItems } from './keep';
+import { offerNewer } from './newer';
 import { askSpace } from './space';
 import { openPlaced } from './cards';
 import { askLink, choosePages, layOut, PHOTO, pickFile, placedCard, put, take, takeFromDrive, type Brought, type Card, type Got } from './bring';
@@ -843,7 +845,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     panel.close();
     editor?.flush();
     await app.saver.idle();
-    const about = await details(), favourite = about?.favourite === true, source = await original();
+    const about = await details(), favourite = about?.favourite === true, source = await original(), keeping = await keepingOf(app), kept = keeping.kept(item);
     const options: { label: string; value: () => void; node?: IconNode }[] = [
       ...bar.folded.filter((i) => !(i.el as HTMLButtonElement).disabled).map((i) => ({ label: i.el === tools.write ? tools.write.title : i.name, value: i.run })),
       ...(clip.length > 0 ? [{ label: 'Paste', value: () => paste() }] : []),
@@ -852,6 +854,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       { label: 'Page setup', value: () => void setup(), node: SlidersHorizontal },
       { label: 'Add space', value: () => void space(), node: Expand },
       ...(source ? [{ label: 'Open original', value: () => { window.open(source, '_blank', 'noopener,noreferrer'); }, node: ExternalLink }] : []),
+      ...(keeping.files.has(item) ? [{ label: kept ? 'Do not keep on this device' : 'Keep on this device', value: () => void keepItems(app, [item], !kept, say).then((said) => { if (!stopped) say(said); }), node: kept ? CloudDownload : HardDriveDownload }] : []),
       { label: 'Capture part of the page', value: startCapture, node: Scan },
       { label: 'Go to page', value: scrub },
       ...(phone ? [{ label: strip ? 'Close writing strip' : 'Writing strip', value: strip ? closeStrip : openStrip }] : []),
@@ -990,7 +993,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
 
   return {
     el, item,
-    async start() { await showPage(session.index); void document.fonts.ready.then(() => { if (shown && !busy) view.redraw(); }); },
+    async start() { await showPage(session.index); void offerNewer(app, session.pages, parent, (el) => { if (!stopped) desk.prepend(el); }).catch(() => { /* Asked again next time it opens. */ }); void document.fonts.ready.then(() => { if (shown && !busy) view.redraw(); }); },
     arrived(touched) {
       for (const id of touched.pages) incoming.add(id);
       void takeIn();
