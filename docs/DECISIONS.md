@@ -277,3 +277,15 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - In a Word file or Google Doc, ink is a picture placed after the paragraph it starts beside. A page made from a file goes in whole, as a picture.
 - Google's file chooser needs Google's own scripts. It runs in a frame, on a page from our server with its own rules, so the app's page still loads no script but its own. It needs an API key, `GOOGLE_PICKER_KEY`, which only the signed-in owner's browser is given.
 - The security rules now also allow `docs.googleapis.com` and frames from our own site.
+
+**Stretching a selection**, asked for by the owner, 29 December 2026
+- Each side can be pulled by itself, anywhere along it. The far side stays put. Corners still keep the shape.
+- The pen's thickness does not change when ink is stretched. A turned picture keeps square corners, so it is stretched along its own sides and not slanted.
+
+**Web pages, and getting things in**
+- The server only fetches. The article is found in the browser, off screen, where nothing in the page can run. This keeps a second copy of a browser's page reader off the server. `BUILD-SPEC.md` 10.6 had it on the server.
+- The fetcher takes http and https on their usual ports only. It checks every address a name leads to, connects to that same address, and checks again at each redirect. It gives the page back as plain bytes, so it can never be shown as part of this site.
+- Pictures are drawn again on the device and put in a Word file, which Google turns into pages. Nothing else from the page reaches Google but its words.
+- What another app shares is kept on the device by the service worker before the app even opens. It leaves that list only once it has a place, or is thrown away.
+- A link shared with no connection is finished later with no more questions, as pages after the last one.
+- Copying ink also puts the word "Handwriting" on the device's clipboard, so that Ctrl+V means the ink and not a picture copied before it.

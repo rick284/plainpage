@@ -1,6 +1,7 @@
 import { finished, inOrder, paintDrawn, type Drawn } from '../ink/drawn';
 import { ready } from '../ink/pictures';
 import type { Block, Page, Run } from '../model/types';
+import type { Draft } from '../text/blocks';
 import type { FlatPage } from './flat';
 import type { ParagraphChild } from 'docx';
 
@@ -30,12 +31,10 @@ async function inkPicture(page: Page, ink: readonly Drawn[]): Promise<{ data: Ui
   return { data: await bytesOf(canvas, 'image/png'), width: Math.round(w * k), height: Math.round(high * k), top: y0 };
 }
 
-/**
- * A new Word file. Typed words stay words. Ink goes in as a picture, after the paragraph it starts
- * beside. A page made from a file goes in whole, as a picture.
- */
-export async function wordFile(title: string, pages: AsyncIterable<FlatPage>): Promise<Blob> {
+/** What both kinds of Word file are made with. */
+async function maker() {
   const { Document, HeadingLevel, ImageRun, Packer, PageBreak, Paragraph, TextRun } = await import('docx');
+  type Line = InstanceType<typeof Paragraph>;
   const picture = (type: 'png' | 'jpg', data: Uint8Array, width: number, height: number, alt: string) =>
     new Paragraph({ children: [new ImageRun({ type, data, transformation: { width, height }, altText: { name: alt, title: alt, description: alt } })] });
   const run = ({ text, bold, italic, color, font, mark }: Run): ParagraphChild => new TextRun({
@@ -43,7 +42,7 @@ export async function wordFile(title: string, pages: AsyncIterable<FlatPage>): P
   });
   // Each list starts again from 1.
   let list = 0, was = '';
-  const paragraph = ({ style, runs, checked }: Block) => {
+  const paragraph = ({ style, runs, checked }: Pick<Block, 'style' | 'runs' | 'checked'>) => {
     if (style === 'numbered' && was !== 'numbered') list++;
     was = style;
     return new Paragraph({
@@ -52,12 +51,44 @@ export async function wordFile(title: string, pages: AsyncIterable<FlatPage>): P
       ...(style === 'bullet' ? { bullet: { level: 0 } } : style === 'numbered' ? { numbering: { reference: 'numbers', level: 0, instance: list } } : {}),
     });
   };
+  /** The next paragraph starts any list afresh. */
+  const apart = () => { was = ''; };
+  const margin = 1080;
+  const file = (title: string, children: Line[]) => Packer.toBlob(new Document({
+    title, creator: 'Plainpage', numbering: { config: [{ reference: 'numbers', levels: [{ level: 0, format: 'decimal', text: '%1.', style: { paragraph: { indent: { left: 540, hanging: 360 } } } }] }] },
+    sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: margin, bottom: margin, left: margin, right: margin } } }, children }],
+  }));
+  return { HeadingLevel, PageBreak, Paragraph, TextRun, picture, paragraph, apart, file };
+}
+
+/** Paragraphs and pictures in order, under a title and a few lines about where they came from. */
+export async function wordFrom(title: string, about: readonly string[], parts: readonly (Draft | { data: Uint8Array; width: number; height: number; alt: string })[]): Promise<Blob> {
+  const { Paragraph, TextRun, picture, paragraph, apart, file } = await maker();
+  return file(title, [
+    paragraph({ style: 'title', runs: [{ text: title }] }),
+    ...about.map((text) => new Paragraph({ children: [new TextRun({ text, color: '5B5952', size: 18 })] })),
+    ...parts.map((p) => {
+      if (!('data' in p)) return paragraph(p);
+      apart();
+      // No larger than it was, and never past the margins.
+      const k = Math.min(1, WIDE / p.width, (HIGH * 0.7) / p.height);
+      return picture('jpg', p.data, Math.round(p.width * k), Math.round(p.height * k), p.alt || 'Picture');
+    }),
+  ]);
+}
+
+/**
+ * A new Word file. Typed words stay words. Ink goes in as a picture, after the paragraph it starts
+ * beside. A page made from a file goes in whole, as a picture.
+ */
+export async function wordFile(title: string, pages: AsyncIterable<FlatPage>): Promise<Blob> {
+  const { HeadingLevel, PageBreak, Paragraph, TextRun, picture, paragraph, apart, file } = await maker();
   const children: InstanceType<typeof Paragraph>[] = [];
   let first = true;
   for await (const { page, ink, text } of pages) {
     if (!first) children.push(new Paragraph({ children: [new PageBreak()] }));
     first = false;
-    was = '';
+    apart();
     const shown = inOrder(page, ink);
     if (page.background) {
       const k = Math.min(WIDE / page.width, HIGH / page.height), canvas = await finished(page, ink, Math.round(page.width * k * SHARP), text);
@@ -73,9 +104,5 @@ export async function wordFile(title: string, pages: AsyncIterable<FlatPage>): P
     }
     put();
   }
-  const margin = 1080;
-  return Packer.toBlob(new Document({
-    title, creator: 'Plainpage', numbering: { config: [{ reference: 'numbers', levels: [{ level: 0, format: 'decimal', text: '%1.', style: { paragraph: { indent: { left: 540, hanging: 360 } } } }] }] },
-    sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: margin, bottom: margin, left: margin, right: margin } } }, children }],
-  }));
+  return file(title, children);
 }

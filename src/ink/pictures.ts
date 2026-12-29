@@ -31,9 +31,12 @@ export function pictured(o: Placed): Drawn {
 }
 
 export function movedPicture(o: Placed, c: Change): Placed {
-  const w = o.w * c.scale, h = o.h * c.scale, x = o.x + o.w / 2 - c.cx, y = o.y + o.h / 2 - c.cy;
+  const { x: sx, y: sy } = c.stretch ?? { x: 1, y: 1 }, ox = Math.cos(o.angle), oy = Math.sin(o.angle);
+  // A turned picture stays square at its corners, so each side takes its share of the stretch.
+  const w = o.w * c.scale * Math.hypot(ox * sx, oy * sy), h = o.h * c.scale * Math.hypot(oy * sx, ox * sy);
+  const angle = c.stretch ? Math.atan2(oy * sy, ox * sx) : o.angle, x = (o.x + o.w / 2 - c.cx) * sx, y = (o.y + o.h / 2 - c.cy) * sy;
   const cos = Math.cos(c.angle) * c.scale, sin = Math.sin(c.angle) * c.scale;
-  return { ...o, w, h, angle: tidyAngle(o.angle + c.angle), x: c.cx + x * cos - y * sin + c.dx - w / 2, y: c.cy + x * sin + y * cos + c.dy - h / 2 };
+  return { ...o, w, h, angle: tidyAngle(angle + c.angle), x: c.cx + x * cos - y * sin + c.dx - w / 2, y: c.cy + x * sin + y * cos + c.dy - h / 2 };
 }
 
 const WHOLE: Rect = { x: 0, y: 0, w: 1, h: 1 };

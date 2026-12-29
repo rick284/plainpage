@@ -41,6 +41,8 @@ Choices that add to or differ from it are in `docs/DECISIONS.md`. Gate results a
 - `src/files`: backups, with our own ZIP and PDF writers. Files brought in: `bring.ts` checks them, `shelf.ts` keeps them, `pdfs.ts` reads them, `backdrops.ts` draws them under ink, `flat.ts` makes the PDF that is sent.
 - `src/files/office.ts`: Word, slides and sheets into pages through a temporary copy in Drive. `src/files/word.ts` writes Word files. `src/text/html.ts` takes words out of HTML, which is never shown.
 - `netlify/lib/picker.ts`: Google's own file chooser, alone in a frame. `src/ui/drive.ts` opens it.
+- `netlify/lib/fetchPage.ts`: fetches web pages for the owner, and refuses private addresses. `src/files/web.ts` finds the article.
+- `src/ui/receive.ts`: things shared, dropped, pasted or opened with the app. `src/files/inbox.ts` keeps them until they have a place; `src/sw.template.js` writes to it too.
 - `src/sync/files.ts`: copies whole files to and from Drive, after notes and apart from them
 - `spike/`, `ink.html`, `google.html`: the Phase 0 test pages, kept until their checks are done
 - `netlify/lib/auth.ts`: all sign-in logic. The files in `netlify/functions` only connect it to Netlify.

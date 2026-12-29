@@ -1,7 +1,7 @@
 import { boxOnScreen, toPage, toScreen } from '../ink/place';
 import { boundsOf, type Bounds, union } from '../ink/brush';
 import { inOrder, isInk, paintDrawn, PAPER_COLOUR, type Drawn } from '../ink/drawn';
-import { wordAround, type Change } from '../ink/select';
+import { wordAround, type Change, moved } from '../ink/select';
 import type { View } from '../ink/View';
 import type { Layer } from '../model/types';
 import { askCrop } from './crop';
@@ -60,14 +60,14 @@ export class Selection {
   readonly #more: HTMLButtonElement;
   #change: Change = STILL;
   #area: Bounds;
-  #drag: { pointer: number; kind: 'move' | 'size' | 'turn'; x: number; y: number; at: { x: number; y: number } } | null = null;
+  #drag: { pointer: number; kind: 'move' | 'size' | 'turn' | 'across' | 'down'; x: number; y: number; at: { x: number; y: number } } | null = null;
   #scroller = 0;
   #holdTimer = 0;
   #quiet = false;
 
   constructor(private readonly to: SelectionHost, private ink: Drawn[]) {
     this.#area = this.#measure();
-    for (const corner of ['nw', 'ne', 'se', 'sw', 'turn']) this.#box.append(h('div', { class: `handle ${corner}`, 'data-handle': corner }));
+    for (const corner of ['n', 'e', 's', 'w', 'nw', 'ne', 'se', 'sw', 'turn']) this.#box.append(h('div', { class: `handle ${corner}`, 'data-handle': corner }));
     const { session } = to;
     const move = button('Move to page', () => void this.#toPage());
     move.disabled = session.pages.length < 2;
@@ -173,7 +173,7 @@ export class Selection {
     s.width = `${(a.x1 - a.x0) * scale}px`;
     s.height = `${(a.y1 - a.y0) * scale}px`;
     s.transformOrigin = '0 0';
-    s.transform = `translate(${from.x}px, ${from.y}px) rotate(${place.angle}rad) translate(${c.dx * scale + ox}px, ${c.dy * scale + oy}px) rotate(${c.angle}rad) scale(${c.scale}) translate(${-ox}px, ${-oy}px)`;
+    s.transform = `translate(${from.x}px, ${from.y}px) rotate(${place.angle}rad) translate(${c.dx * scale + ox}px, ${c.dy * scale + oy}px) rotate(${c.angle}rad) scale(${c.scale * (c.stretch?.x ?? 1)}, ${c.scale * (c.stretch?.y ?? 1)}) translate(${-ox}px, ${-oy}px)`;
     this.#menu.hidden = this.#drag !== null || this.#quiet;
     if (this.#menu.hidden) return;
     const room = this.to.stage, gap = 56;
@@ -182,6 +182,11 @@ export class Selection {
     const menuTop = top - gap - high >= 0 ? top - gap - high : bottom + 24 + high <= room.clientHeight ? bottom + 24 : 0;
     this.#menu.style.top = `${menuTop}px`;
     this.#menu.style.left = `${Math.max(0, Math.min(left, room.clientWidth - this.#menu.offsetWidth))}px`;
+  }
+
+  /** How far the lines and pictures reach, leaving out the thickness of the pen, which a stretch does not change. */
+  #extent(): Bounds {
+    return union(this.ink.map((d) => (d.picture || d.points.length === 0 ? d.bounds : boundsOf(d.points, 0))));
   }
 
   #measure(): Bounds {
@@ -257,13 +262,18 @@ export class Selection {
     const handle = (e.target as HTMLElement).dataset['handle'];
     const at = { x: e.clientX, y: e.clientY }, a = this.#area;
     this.#box.setPointerCapture(e.pointerId);
-    this.#drag = { pointer: e.pointerId, kind: !handle ? 'move' : handle === 'turn' ? 'turn' : 'size', ...this.#spot(at), at };
-    // Corners resize about the opposite corner; turning is about the middle.
+    this.#drag = { pointer: e.pointerId, kind: !handle ? 'move' : handle === 'turn' ? 'turn' : /^[ew]$/.test(handle) ? 'across' : /^[ns]$/.test(handle) ? 'down' : 'size', ...this.#spot(at), at };
+    // Corners resize about the opposite corner, and sides stretch away from the opposite side; turning is about the middle.
     this.#change = {
       ...STILL,
       cx: handle === 'turn' || !handle ? (a.x0 + a.x1) / 2 : handle.includes('w') ? a.x1 : a.x0,
       cy: handle === 'turn' || !handle ? (a.y0 + a.y1) / 2 : handle.includes('n') ? a.y1 : a.y0,
     };
+    if (/^[nesw]$/.test(handle ?? '')) {
+      // The far side of the ink itself stays put, and not the far side of the box around it.
+      const e = this.#extent();
+      Object.assign(this.#change, { cx: handle === 'w' ? e.x1 : e.x0, cy: handle === 'n' ? e.y1 : e.y0 });
+    }
     // The ink itself is lifted off the page while it moves.
     const { view, session } = this.to;
     const lifted = picture(this.ink, session.page.layers, a, view.place.scale * devicePixelRatio, false);
@@ -288,6 +298,11 @@ export class Selection {
     if (drag.kind === 'size') {
       const scale = Math.hypot(to.x - c.cx, to.y - c.cy) / Math.hypot(drag.x - c.cx, drag.y - c.cy);
       this.#change = { ...c, scale: Math.min(10, Math.max(0.1, scale)) };
+    }
+    if (drag.kind === 'across' || drag.kind === 'down') {
+      const across = drag.kind === 'across', axis = across ? 'x' : 'y', e = this.#extent(), size = Math.max(LEAST / 4 / this.to.view.place.scale, across ? e.x1 - e.x0 : e.y1 - e.y0);
+      const by = (to[axis] - drag[axis]) * (drag[axis] < (across ? c.cx : c.cy) ? -1 : 1);
+      this.#change = { ...c, stretch: { x: 1, y: 1, [axis]: Math.min(10, Math.max(0.1, (size + by) / size)) } };
     }
     if (drag.kind === 'turn') {
       const angle = Math.atan2(to.y - c.cy, to.x - c.cx) - Math.atan2(drag.y - c.cy, drag.x - c.cx);
@@ -322,7 +337,7 @@ export class Selection {
     this.#change = STILL;
     this.#box.querySelector('.lifted')?.remove();
     const { view, session } = this.to;
-    const same = Math.hypot(c.dx, c.dy) < 1 && Math.abs(c.scale - 1) < 0.005 && Math.abs(c.angle) < 0.005;
+    const same = Math.hypot(c.dx, c.dy) < 1 && Math.abs(c.scale - 1) < 0.005 && Math.abs((c.stretch?.x ?? 1) - 1) < 0.005 && Math.abs((c.stretch?.y ?? 1) - 1) < 0.005 && Math.abs(c.angle) < 0.005;
     const ink = same ? this.ink : session.transform(this.ink, this.#kept(c));
     view.hide(new Set());
     this.#hold(ink);
@@ -331,10 +346,7 @@ export class Selection {
   /** Ink cannot be dropped wholly off the page, where it could never be seen again. */
   #kept(c: Change): Change {
     const page = this.to.session.page, a = this.#area;
-    const cos = Math.cos(c.angle) * c.scale, sin = Math.sin(c.angle) * c.scale;
-    const corners = [[a.x0, a.y0], [a.x1, a.y0], [a.x1, a.y1], [a.x0, a.y1]].map(([x, y]) => ({
-      x: c.cx + (x! - c.cx) * cos - (y! - c.cy) * sin + c.dx, y: c.cy + (x! - c.cx) * sin + (y! - c.cy) * cos + c.dy,
-    }));
+    const corners = moved([[a.x0, a.y0], [a.x1, a.y0], [a.x1, a.y1], [a.x0, a.y1]].map(([x, y]) => ({ x: x!, y: y!, pressure: 0, tiltX: 0, tiltY: 0, t: 0 })), c);
     const b = boundsOf(corners, 0), least = 40;
     const back = (low: number, high: number, size: number) => (high < least ? least - high : low > size - least ? size - least - low : 0);
     return { ...c, dx: c.dx + back(b.x0, b.x1, page.width), dy: c.dy + back(b.y0, b.y1, page.height) };

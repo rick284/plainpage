@@ -19,8 +19,10 @@ import { putBehind } from './ink/behind';
 import { Backups } from './ui/backups';
 import { documentScreen, type DocumentScreen } from './ui/document';
 import { deviceSize, lastSize, type App } from './ui/context';
+import { choose } from './ui/dialog';
 import { h } from './ui/dom';
 import { calendarScreen } from './ui/calendar';
+import { Receiver } from './ui/receive';
 import { FAVOURITES, filesScreen, NOTEBOOKS, PDFS, tagged } from './ui/files';
 import { searchScreen } from './ui/search';
 import { settingsScreen } from './ui/settings';
@@ -91,6 +93,8 @@ function warn(text: string): void {
   warning.hidden = text === '';
 }
 
+/** Another app has just handed something over. */
+let shared: 'here' | 'lost' | null = null;
 async function screenFor(route: string): Promise<HTMLElement | DocumentScreen> {
   const [path, query] = route.split('?');
   const [kind, id] = path!.split('/');
@@ -107,6 +111,10 @@ async function screenFor(route: string): Promise<HTMLElement | DocumentScreen> {
   if (kind === 'item' && id) {
     const item = (await store.items()).find((i) => i.id === id);
     if (item && item.kind !== 'folder') return documentScreen(app, item.id, item.title, item.parent, item.kind === 'quick' ? deviceSize(app.phone) : lastSize(app.phone));
+  }
+  if (kind === 'shared') {
+    history.replaceState(null, '', '#/');
+    shared = id === 'lost' ? 'lost' : 'here';
   }
   return filesScreen(app, null);
 }
@@ -130,6 +138,10 @@ async function restart(): Promise<void> {
 }
 whenUpdated(() => { newer = true; void restart(); });
 
+const receiver = new Receiver(app, () => open);
+receiver.listen();
+const finish = () => void receiver.finish((id) => { if (open?.item === id) open.arrived({ pages: new Set(['*']), items: new Set() }); else if (!open && !document.querySelector('dialog, [data-choosing]')) void show(true); });
+
 let showing = 0;
 let open: DocumentScreen | null = null;
 async function show(again = false): Promise<void> {
@@ -147,6 +159,10 @@ async function show(again = false): Promise<void> {
     root.replaceChildren(screen instanceof HTMLElement ? screen : screen.el);
     if (scrolled) root.querySelector('.items')?.scrollTo(0, scrolled);
     await open?.start();
+    const was = shared;
+    shared = null;
+    if (was === 'here') void receiver.ask();
+    else if (was) void choose('What was shared could not be kept. Share it again.', []);
   } catch {
     if (turn !== showing) return;
     root.replaceChildren(h('main', { class: 'sheet' },
@@ -162,14 +178,14 @@ addEventListener('beforeunload', (e) => { if (waiting > 0) e.preventDefault(); }
 document.addEventListener('visibilitychange', () => { void sync.now(); lookAtCalendar(); });
 const lookAtCalendar = () => { if (document.visibilityState === 'visible') void calendar.refresh(); };
 setInterval(lookAtCalendar, 5 * 60_000);
-addEventListener('online', () => { void sync.now(); lookAtCalendar(); });
+addEventListener('online', () => { void sync.now(); lookAtCalendar(); finish(); });
 
 void prepareOffline().then((ready) => { app.offlineReady = ready; });
 void (navigator.storage?.persist?.() ?? Promise.resolve(false)).then((ok) => { app.persisted = ok; }, () => { app.persisted = false; });
 // Test ink that cannot be read stays where it is, and is tried again next time.
 void copyPhase0(store, app.phone).catch(() => 0).then(() => calendar.start())
   // Printed headings and typed words need the app's own fonts. Not waited for long.
-  .then(() => Promise.race([Promise.all([measurer(), loadTextFonts().then(forgetWidths)]), new Promise((resolve) => setTimeout(resolve, 1500))])).then(() => show()).then(() => { void calendar.refresh(); return sync.start(); });
+  .then(() => Promise.race([Promise.all([measurer(), loadTextFonts().then(forgetWidths)]), new Promise((resolve) => setTimeout(resolve, 1500))])).then(() => show()).then(() => { void calendar.refresh(); return sync.start(); }).then(finish);
 
 // Turns with the phone. Only an installed app may ask, and only some devices listen.
 if (matchMedia('(display-mode: standalone)').matches) {

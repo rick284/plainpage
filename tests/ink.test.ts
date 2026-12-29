@@ -280,3 +280,15 @@ describe('choosing handwriting by tapping it', () => {
     expect(ids(wordAround(all, far))).toEqual(['far']);
   });
 });
+
+test('a side stretches one way only, and a turned picture keeps square corners', () => {
+  const across = { cx: 100, cy: 200, scale: 1, angle: 0, dx: 0, dy: 0, stretch: { x: 2, y: 1 } };
+  expect(moved([point(120, 260)], across)[0]).toMatchObject({ x: 140, y: 260 });
+  const o = { id: 'o', page: 'p', layer: 'l', order: 'a', kind: 'image' as const, title: '', file: 'f', x: 100, y: 200, w: 80, h: 40, angle: 0 };
+  expect(movedPicture(o, across)).toMatchObject({ x: 100, y: 200, w: 160, h: 40, angle: 0 });
+  // Lying on its side, it is its own height that runs across the page.
+  const side = movedPicture({ ...o, angle: Math.PI / 2 }, across);
+  expect(side.w).toBeCloseTo(80);
+  expect(side.h).toBeCloseTo(80);
+  expect(side.angle).toBeCloseTo(Math.PI / 2);
+});

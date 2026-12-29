@@ -65,13 +65,13 @@ export function wordAround(ink: Iterable<Drawn>, seed: Drawn): Drawn[] {
   return [...word].filter((d) => d === seed || size(d) <= usual * 4);
 }
 
-/** Resize and turn about a middle point, then move. */
-export interface Change { cx: number; cy: number; scale: number; angle: number; dx: number; dy: number }
+/** Resize and turn about a middle point, then move. `stretch` is across and down the page, before turning. */
+export interface Change { cx: number; cy: number; scale: number; angle: number; dx: number; dy: number; stretch?: { x: number; y: number } }
 
 export function moved(points: readonly InkPoint[], c: Change): InkPoint[] {
   const cos = Math.cos(c.angle) * c.scale, sin = Math.sin(c.angle) * c.scale;
   return points.map((p) => {
-    const x = p.x - c.cx, y = p.y - c.cy;
+    const x = (p.x - c.cx) * (c.stretch?.x ?? 1), y = (p.y - c.cy) * (c.stretch?.y ?? 1);
     return { ...p, x: c.cx + x * cos - y * sin + c.dx, y: c.cy + x * sin + y * cos + c.dy };
   });
 }

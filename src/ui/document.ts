@@ -1,6 +1,6 @@
 import { behind } from '../ink/behind';
 import { followWords, type Printed } from '../ink/follow';
-import { ArrowDownToLine, BoxSelect, Camera, ChevronLeft, ChevronRight, ClipboardPaste, Cloud, CopyPlus, Ellipsis, Eraser, FileText, Image, Lasso, Layers, Menu, MousePointer2, Paperclip, Plus, Redo2, Send, SlidersHorizontal, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
+import { ArrowDownToLine, BoxSelect, Camera, ChevronLeft, ChevronRight, ClipboardPaste, Cloud, CopyPlus, Ellipsis, Eraser, ExternalLink, FileText, Globe, Image, Lasso, Layers, Menu, MousePointer2, Paperclip, Plus, Redo2, Send, SlidersHorizontal, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
 import { isInk, type Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
 import type { InkOptions, InkSurfaceEvents, PointedAt } from '../ink/InkSurface';
@@ -13,7 +13,7 @@ import { trashedBy } from '../model/library';
 import { itemOps, sizeOf, type PageSize } from '../model/make';
 import type { Id, Item } from '../model/types';
 import type { Touched } from '../store/idb';
-import { choosePages, FILES, layOut, PHOTO, pickFile, put, take, takeFromDrive, type Brought, type Got } from './bring';
+import { askLink, choosePages, FILES, layOut, PHOTO, pickFile, put, take, takeFromDrive, type Brought, type Got } from './bring';
 import { assetOps, pagesFrom } from '../files/bring';
 import { sendAs } from './send';
 import { pageSetup } from './setup';
@@ -46,6 +46,7 @@ const LONGEST_PAGE = 20000;
 let clip: Drawn[] = [];
 
 export interface DocumentScreen {
+  readonly item: Id;
   el: HTMLElement;
   /** Call once it is on the page, because drawing needs its size. */
   start(): Promise<void>;
@@ -53,6 +54,10 @@ export interface DocumentScreen {
   arrived(touched: Touched): void;
   /** A file has come that pages here may be drawn on. */
   fileArrived(sha: string): void;
+  /** Something from outside to put in this note: dropped, pasted or shared. */
+  give(get: () => Promise<Got | null>): Promise<void>;
+  /** Pastes ink copied in the app. */
+  pasteInk(): void;
   stop(): void;
 }
 
@@ -311,7 +316,11 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     byWord = words;
     selection = new Selection({
       stage, view, session, moved, say,
-      copy: (list) => { clip = [...list]; },
+      copy(list) {
+        clip = [...list];
+        // So that Ctrl+V means this, and not a picture copied somewhere else before it.
+        void navigator.clipboard?.writeText('Handwriting').catch(() => {});
+      },
       tapped: (at, add, finger) => { if (mode === 'point') tapped(spotAt(at, finger), add); },
       menu: (at) => pageMenu(spotAt(at)),
       convert: (list) => void toText(list),
@@ -592,20 +601,28 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     });
   }
 
+  /** Where this page came from, if that can still be opened: a web page, or a file in Drive. */
+  async function original(): Promise<string | null> {
+    const file = session.page.background?.file, origin = file && (await app.store.assets()).find((a) => a.id === file)?.value?.origin;
+    if (!origin || !origin.ref) return null;
+    return origin.kind === 'web' && /^https?:/i.test(origin.ref) ? origin.ref : origin.kind === 'drive' ? `https://drive.google.com/open?id=${encodeURIComponent(origin.ref)}` : null;
+  }
+
   async function insert(): Promise<void> {
     if (busy) return;
     selection?.close();
     editor?.flush();
     panel.close();
-    const what = await choose<'photo' | 'camera' | 'file' | 'drive'>('Insert', [
+    const what = await choose<'photo' | 'camera' | 'file' | 'drive' | 'web'>('Insert', [
       { label: 'Photo', value: 'photo', node: Image },
       ...(phone ? [{ label: 'Take a photo', value: 'camera' as const, node: Camera }] : []),
       { label: 'File', value: 'file', node: FileText, note: 'PDF, Word and more' },
       { label: 'From Google Drive', value: 'drive', node: Cloud },
+      { label: 'Web page', value: 'web', node: Globe },
     ]);
     if (!what) return;
-    const file = what === 'drive' ? null : await pickFile(what === 'file' ? FILES : PHOTO, what === 'camera');
-    const got = what === 'drive' ? await takeFromDrive(app) : file && (await take(app, file, { kind: what === 'camera' ? 'camera' : 'device', fetchedAt: Date.now() }));
+    const file = what === 'drive' || what === 'web' ? null : await pickFile(what === 'file' ? FILES : PHOTO, what === 'camera');
+    const got = what === 'web' ? await askLink(app) : what === 'drive' ? await takeFromDrive(app) : file && (await take(app, file, { kind: what === 'camera' ? 'camera' : 'device', fetchedAt: Date.now() }));
     if (got && !stopped) await add(got);
     void app.files.run();
   }
@@ -708,13 +725,14 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     panel.close();
     editor?.flush();
     await app.saver.idle();
-    const favourite = (await details())?.favourite === true;
+    const favourite = (await details())?.favourite === true, source = await original();
     const options: { label: string; value: () => void; node?: IconNode }[] = [
       ...bar.folded.filter((i) => !(i.el as HTMLButtonElement).disabled).map((i) => ({ label: i.el === tools.write ? tools.write.title : i.name, value: i.run })),
       ...(clip.length > 0 ? [{ label: 'Paste', value: () => paste() }] : []),
       { label: 'New page', value: () => session.addPage(), node: Plus },
       ...(session.pages.length > 1 ? [{ label: 'Delete page', value: deletePage, node: Trash2 }] : []),
       { label: 'Page setup', value: () => void setup(), node: SlidersHorizontal },
+      ...(source ? [{ label: 'Open original', value: () => { window.open(source, '_blank', 'noopener,noreferrer'); }, node: ExternalLink }] : []),
       { label: 'Go to page', value: scrub },
       ...(phone ? [{ label: strip ? 'Close writing strip' : 'Writing strip', value: strip ? closeStrip : openStrip }] : []),
       ...(view.isWhole ? [] : [{ label: 'Full page', value: () => { view.showWhole(); moved(); } }]),
@@ -824,7 +842,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     if (editor || busy || pages || !writing || at.closest('input, textarea, select, dialog, [contenteditable]') || document.querySelector('dialog')) return;
     const name = e.key.toLowerCase();
     const work = e.ctrlKey || e.metaKey
-      ? e.shiftKey || e.altKey ? null : { a: selectAll, v: clip.length > 0 ? act(() => paste()) : null, ...(selection && { x: () => selection?.cut(), c: () => selection?.copy(), d: () => selection?.duplicate() }) }[name]
+      ? e.shiftKey || e.altKey ? null : { a: selectAll, ...(selection && { x: () => selection?.cut(), c: () => selection?.copy(), d: () => selection?.duplicate() }) }[name]
       : selection && { delete: () => selection?.remove(), backspace: () => selection?.remove(), escape: () => selection?.close() }[name];
     if (!work) return;
     e.preventDefault();
@@ -846,7 +864,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   observer.observe(stage);
 
   return {
-    el,
+    el, item,
     async start() { await showPage(session.index); void document.fonts.ready.then(() => { if (shown && !busy) view.redraw(); }); },
     arrived(touched) {
       for (const id of touched.pages) incoming.add(id);
@@ -855,6 +873,16 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
         void app.store.items().then((items) => { title = items.find((i) => i.id === item)?.title ?? title; refresh(); });
       }
     },
+    async give(get) {
+      if (busy) return;
+      selection?.close();
+      editor?.flush();
+      panel.close();
+      const got = await get();
+      if (got && !stopped) await add(got);
+      void app.files.run();
+    },
+    pasteInk() { if (clip.length > 0) act(() => paste())(); },
     fileArrived(sha) {
       const page = session.page;
       void session.ink(page).then((list) => { if (!stopped && page.id === shown && [...list.values()].some((d) => d.picture?.file === sha)) { view.redraw(); strip?.redraw(); } });

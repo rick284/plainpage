@@ -227,6 +227,19 @@ input[type='range']::-webkit-slider-thumb { appearance: none; width: 24px; heigh
 .handle.sw { left: -20px; bottom: -20px; cursor: nesw-resize; }
 .handle.turn { left: calc(50% - 20px); top: -52px; cursor: grab; }
 .handle.turn::after { background: var(--ink); }
+/* The whole of each side can be held. The corners and the turning handle lie over the ends of these. */
+.handle.n, .handle.s { left: 20px; right: 20px; width: auto; height: 28px; cursor: ns-resize; }
+.handle.e, .handle.w { top: 20px; bottom: 20px; height: auto; width: 28px; cursor: ew-resize; }
+.handle.n { top: -20px; }
+.handle.s { bottom: -20px; }
+.handle.e { right: -20px; }
+.handle.w { left: -20px; }
+.handle.n::after, .handle.s::after { inset: auto; left: calc(50% - 9px); width: 18px; height: 6px; }
+.handle.e::after, .handle.w::after { inset: auto; top: calc(50% - 9px); width: 6px; height: 18px; }
+.handle.n::after { top: 16px; }
+.handle.s::after { bottom: 16px; }
+.handle.e::after { right: 16px; }
+.handle.w::after { left: 16px; }
 /* Clear of the picture's edges, so that the corners can be held. */
 .crop { position: relative; margin: 0 auto calc(3 * var(--u)); overflow: hidden; }
 .crop canvas { display: block; width: 100%; background: #FFFFFF; }

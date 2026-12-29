@@ -1,5 +1,5 @@
 import { PAPERS } from '../model/tools';
-import { ArrowDownUp, CalendarDays, ChevronLeft, Cloud, CopyPlus, FileInput, FileText, Folder, FolderInput, FolderPlus, LayoutGrid, List, Maximize2, Menu, Notebook, PencilLine, Plus, RefreshCw, Search, Settings, SquareCheck, Star, Tag, Trash2 } from 'lucide';
+import { ArrowDownUp, CalendarDays, ChevronLeft, Cloud, CopyPlus, FileInput, FileText, Folder, FolderInput, FolderPlus, Globe, Inbox, LayoutGrid, List, Maximize2, Menu, Notebook, PencilLine, Plus, RefreshCw, Search, Settings, SquareCheck, Star, Tag, Trash2 } from 'lucide';
 import { todayStrip } from './calendar';
 import { ulid } from '../model/id';
 import { itemOps } from '../model/make';
@@ -11,7 +11,8 @@ import { button, h, iconButton } from './dom';
 import { onRightClick, openMenu } from './menu';
 import { KIND_NAMES, shape } from './shapes';
 import { askTags } from './tags';
-import { FILES, openNew, pickFile, take, takeFromDrive } from './bring';
+import { askLink, FILES, openNew, pickFile, take, takeFromDrive } from './bring';
+import { inbox } from '../files/inbox';
 import { copyItem } from '../model/copy';
 import { needsPerson, syncLine, syncText } from './sync';
 import { moveTargets, parentOf, pathTo, sortItems, trashedBy, type Sort, type SortBy } from '../model/library';
@@ -88,16 +89,17 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
   }
 
   async function add(): Promise<void> {
-    const kind = await choose<'notebook' | 'quick' | 'folder' | 'file' | 'drive'>('New', [
+    const kind = await choose<'notebook' | 'quick' | 'folder' | 'file' | 'drive' | 'web'>('New', [
       { label: 'Notebook', value: 'notebook', node: Notebook, note: 'Lined, plain, grid and more' },
       { label: 'Quick sheet', value: 'quick', node: FileText, note: PAPERS.find(([id]) => id === lastPaper())![1] },
       { label: 'Folder', value: 'folder', node: FolderPlus },
       { label: 'File from this device', value: 'file', node: FileInput, note: 'PDF, photo, Word and more' },
       { label: 'File from Google Drive', value: 'drive', node: Cloud },
+      { label: 'Web page', value: 'web', node: Globe, note: 'From its address' },
     ]);
-    if (kind === 'file' || kind === 'drive') {
+    if (kind === 'file' || kind === 'drive' || kind === 'web') {
       const file = kind === 'file' ? await pickFile(FILES) : null;
-      const got = kind === 'drive' ? await takeFromDrive(app) : file && (await take(app, file));
+      const got = kind === 'web' ? await askLink(app) : kind === 'drive' ? await takeFromDrive(app) : file && (await take(app, file));
       if (got) await openNew(app, got, parent);
       void app.files.run();
     } else if (kind) await make(kind);
@@ -252,9 +254,11 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
     newButton.classList.add('main');
     onHold(newButton, () => void make('quick'));
     const menu = async () => {
+      const waiting = (await inbox.all().catch(() => [])).length;
       const to = await choose<string>('Menu', [
         { label: 'My files', value: '', node: Folder }, { label: 'Calendar', value: 'calendar', node: CalendarDays },
         { label: 'Notebooks', value: 'notebooks', node: Notebook }, { label: 'PDFs', value: 'pdfs', node: FileText }, { label: 'Favourites', value: 'favourites', node: Star }, { label: 'Tags', value: 'tags', node: Tag }, { label: 'Trash', value: 'trash', node: Trash2 },
+        ...(waiting > 0 ? [{ label: `Shared, waiting (${waiting})`, value: 'shared', node: Inbox }] : []),
         { label: 'Settings', value: 'settings', node: Settings }, { label: syncLine(app.sync.status), value: 'sync', node: RefreshCw },
       ]);
       if (to === 'sync' && app.sync.status.kind === 'ok') void app.sync.now();

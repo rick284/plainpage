@@ -606,6 +606,32 @@ await check('lasso: move, resize, turn, colour, duplicate, cut, paste and move t
   assert.ok(await inked(780, 260, 170, 80) > 100);
 });
 
+await check('stretching: each side of a selection pulls one way only, with undo', async () => {
+  await newNote(); await usePen('B'); await draw(400, 300); await draw(400, 360); await penAway();
+  await tap('Lasso'); await loop(370, 260, 170, 150);
+  await page.waitForSelector('.selection');
+  const box = () => page.locator('.selection').boundingBox(), near = (a, b, m) => assert.ok(Math.abs(a - b) < 3, `${m}: ${a}, ${b}`);
+  const was = await box();
+  await shot('stretch');
+  const pull = async (name, dx, dy) => { const [x, y] = await middle(`.handle.${name}`); await drag([[x, y], [x + dx / 2, y + dy / 2], [x + dx, y + dy]]); await settled(); return box(); };
+  const right = await pull('e', 200, 60);
+  near(right.width, was.width + 200, 'wider'); near(right.height, was.height, 'no taller'); near(right.x, was.x, 'left stays');
+  const down = await pull('s', 40, 120);
+  near(down.height, was.height + 120, 'taller'); near(down.width, right.width, 'no wider'); near(down.y, was.y, 'top stays');
+  const left = await pull('w', -100, 0);
+  near(left.x, was.x - 100, 'left moves'); near(left.x + left.width, down.x + down.width, 'right stays');
+  const up = await pull('n', 0, 50);
+  near(up.y, was.y + 50, 'top moves'); near(up.y + up.height, left.y + left.height, 'foot stays');
+  // The middle still moves it.
+  const [mx, my] = await middle('.selection');
+  await drag([[mx, my], [mx + 50, my + 30]]); await settled();
+  const moved = await box();
+  near(moved.width, up.width, 'moved, not stretched'); near(moved.x, up.x + 50, 'moved');
+  for (let i = 0; i < 5; i++) await tap('Undo');
+  await settled();
+  assert.ok(await inked(390, 285, 120, 90) > 200);
+});
+
 await check('pages: reorder by dragging and by button, duplicate, move out, delete with undo', async () => {
   await newNote();
   await usePen('B');

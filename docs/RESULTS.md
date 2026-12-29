@@ -209,7 +209,7 @@ With a pretend reader. This does not count towards the gate: no real handwriting
 
 ## Phase 6: bringing in and sending out
 
-Built in the spec's order. **PDF, photos, Word, Google Docs, slides and sheets are built.** Linking a note to a tab in a Google Doc, web pages, cards and capture are not.
+Built in the spec's order. **PDF, photos, Word, Google Docs, slides, sheets, web pages and sharing are built.** Linking a note to a tab in a Google Doc, cards, capture, extra space and Keep on this device are not.
 
 **Gate:** the checks below. The rest of the gate is added as each part is built.
 
@@ -250,6 +250,14 @@ Built in the spec's order. **PDF, photos, Word, Google Docs, slides and sheets a
 |---|---|
 | Resting a hand and then writing does not move or zoom the page | |
 | Page setup changes lines, margin and size | |
+| Pinching and turning work with the pen in use | Broken in the first version, fixed 29 December. To be tried again |
+| Each side of a selection stretches | |
+
+| Web pages and sharing, on the real devices | Result |
+|---|---|
+| Five real web pages are drawn on (needs Google) | |
+| A link, a photo and a PDF arrive from the phone's Share menu | |
+| A file dragged in, a picture pasted, and a PDF opened with the app, on the Surface | |
 
 ### Tested by machine, 29 December 2026
 

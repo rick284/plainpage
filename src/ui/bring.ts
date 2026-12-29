@@ -1,17 +1,18 @@
 import type { Bounds } from '../ink/brush';
 import type { Id, Placed } from '../model/types';
 import { bringIn, checkSize, describe, documentOf, kindOf, numbersText, pageNumbers, Refused, store, type Brought } from '../files/bring';
-import { DOC, OFFICE_FILES, officeOf, OWN, pagesOf, whyNot, type Office } from '../files/office';
+import { DOC, DOCX, OFFICE_FILES, officeOf, OWN, pagesOf, whyNot, type Office } from '../files/office';
 import type { Found } from '../google/drive';
 import type { Asset } from '../model/types';
 import { ulid } from '../model/id';
 import { itemOps } from '../model/make';
-import { wordsOf } from '../text/html';
+import type { Article } from '../files/web';
+import { draftsIn, wordsOf } from '../text/html';
 import { overPages } from '../text/pages';
 import type { Draft } from '../text/blocks';
 import { Pdf } from '../files/pdfs';
 import { deviceSize, lastPaper, type App } from './context';
-import { choose, show } from './dialog';
+import { askName, choose, show } from './dialog';
 import { button, h } from './dom';
 import { fetched, fromDrive } from './drive';
 
@@ -55,7 +56,7 @@ async function explain(error: unknown, link?: string): Promise<null> {
 
 const SPLITS = 'Wide sheets are cut across several pages. To keep an area whole, save it as a PDF in the sheet and bring that in.';
 /** Whether to draw on the file as it looks, or take its words. Null when neither. */
-async function askHow(name: string, words: boolean, sheet: boolean): Promise<'pages' | 'words' | null> {
+async function askHow(name: string, words: boolean, sheet: boolean): Promise<How | null> {
   if (!words) return !sheet || (await choose(SPLITS, [{ label: 'Go on', value: true }])) ? 'pages' : null;
   return choose(name, [
     { label: 'Write on it', value: 'pages', note: 'Looks the same' },
@@ -70,20 +71,59 @@ async function readWords(file: Blob, name: string): Promise<Got> {
   return { words: drafts, title: name.replace(/\.[a-z0-9]{1,5}$/i, ''), note: lost };
 }
 
-/** Checks a file of any kind the app can use, and keeps it on this device. Says why if it cannot. */
-export async function take(app: App, file: File, origin: Asset['origin'] = { kind: 'device', fetchedAt: Date.now() }, how: 'pages' | 'words' | null = null): Promise<Got | null> {
+type How = 'pages' | 'words';
+/** Checks a file of any kind the app can use, and keeps it on this device. `ask` says how it is wanted, where there is a choice. */
+export async function bringAny(app: App, file: File, origin: Asset['origin'], ask: (name: string, words: boolean, sheet: boolean) => Promise<How | null>): Promise<Got | null> {
+  checkSize(file.size, file.name);
+  const start = new Uint8Array(await file.slice(0, 2048).arrayBuffer()), office = kindOf(start) ? null : officeOf(start, file.name);
+  if (!office) {
+    const pages = await during(`Bringing in ${file.name}`, bringIn(app.shelf, file, file.name, origin));
+    void describe(app.shelf, pages.asset.sha256).catch(() => {});
+    return { pages };
+  }
+  const how = await ask(file.name, /\.docx$/i.test(file.name), office.what === 'Excel');
+  if (how === 'words') return during(`Reading ${file.name}`, readWords(file, file.name));
+  return how && { pages: await during(`Google is turning ${file.name} into pages`, asPages(app, file, office, origin)) };
+}
+
+/** The same, saying why when it cannot. */
+export async function take(app: App, file: File, origin: Asset['origin'] = { kind: 'device', fetchedAt: Date.now() }, how: How | null = null): Promise<Got | null> {
+  try { return await bringAny(app, file, origin, how ? async () => how : askHow); } catch (error) { return explain(error); }
+}
+
+/** What is at a web address, to draw on or for its words. A snapshot: it never changes afterwards. */
+export async function bringLink(app: App, link: string, ask: (article: Article) => Promise<How | null>): Promise<Got | null> {
+  if (!(await app.store.syncState()).connected) throw new Refused('Web pages need Google connected. Go to Settings, then Connect Google.');
+  const web = await import('../files/web'), found = await during('Fetching the page', web.fetchLink(link));
+  const origin = (ref: string): Asset['origin'] => ({ kind: 'web', ref, fetchedAt: Date.now() });
+  if (found instanceof File) return bringAny(app, found, origin(link), askHow);
+  if (found.parts.length === 0) throw new Refused(`No article was found on that page. It may need a login, or be built by its scripts. ${web.PRINT}`);
+  const how = await ask(found);
+  if (how === 'words') return { words: [{ id: ulid(), style: 'body', runs: [{ text: `${found.from}, ${found.url}`, italic: true }] }, ...draftsIn(found.parts)], title: found.title, note: '' };
+  if (!how) return null;
+  const name = found.title, { file } = await during('Fetching its pictures', web.articleFile(found));
+  const pdf = await during('Google is turning it into pages', pagesOf(app.drive, file, name, { mime: DOCX, as: DOC }));
+  const pages = await bringIn(app.shelf, pdf, `${name}.pdf`, origin(found.url));
+  void describe(app.shelf, pages.asset.sha256).catch(() => {});
+  return { pages };
+}
+export async function takeLink(app: App, link: string): Promise<Got | null> {
+  if (!navigator.onLine) { await choose('Offline. Fetching a web page needs a connection.', []); return null; }
   try {
-    checkSize(file.size, file.name);
-    const start = new Uint8Array(await file.slice(0, 2048).arrayBuffer()), office = kindOf(start) ? null : officeOf(start, file.name);
-    if (!office) {
-      const pages = await during(`Bringing in ${file.name}`, bringIn(app.shelf, file, file.name, origin));
-      void describe(app.shelf, pages.asset.sha256).catch(() => {});
-      return { pages };
-    }
-    how ??= await askHow(file.name, /\.docx$/i.test(file.name), office.what === 'Excel');
-    if (how === 'words') return await during(`Reading ${file.name}`, readWords(file, file.name));
-    return how && { pages: await during(`Google is turning ${file.name} into pages`, asPages(app, file, office, origin)) };
+    return await bringLink(app, link, ({ title, short }) => choose<How>(short ? `Only a few words came through from ${title}. For all of it, open it in the browser, choose Print, then Save as PDF.` : title, [
+      { label: 'Write on it', value: 'pages', note: 'As pages, easy to read' }, { label: 'Use the text', value: 'words', note: 'Typed words to change' }]));
   } catch (error) { return explain(error); }
+}
+
+/** Asks for an address. */
+export async function askLink(app: App): Promise<Got | null> {
+  const { onlyLink } = await import('../files/web');
+  const text = await askName('Address of the web page', '', 'Fetch');
+  if (!text) return null;
+  const link = onlyLink(text);
+  if (link) return takeLink(app, link);
+  await choose('That is not a web address. It should look like example.com/page', []);
+  return null;
 }
 
 /** The file itself is kept untouched beside the pages made from it. */
