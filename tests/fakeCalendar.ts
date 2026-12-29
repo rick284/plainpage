@@ -85,6 +85,14 @@ export class FakeCalendar {
     const event = id && this.find(calendar, id);
     if (!event) return problem(404, 'notFound');
     if (method === 'GET') return json(show(event));
+    if (method === 'DELETE') {
+      if (event.status === 'cancelled') return problem(410, 'deleted');
+      if (headers['if-match'] && headers['if-match'] !== `"${event.version}"`) return problem(412, 'conditionNotMet');
+      if (q.get('sendUpdates') !== 'none') for (const p of event.attendees ?? []) if (!p.self && !p.resource) this.emails.push(p.email);
+      if (event.weeks) for (const e of this.#of(calendar).values()) if (e.recurringEventId === event.id) this.#store(calendar, { ...e, status: 'cancelled' });
+      this.#store(calendar, { ...event, status: 'cancelled' });
+      return { status: 204, headers: {}, body: '' };
+    }
     if (method === 'PATCH') {
       const expected = headers['if-match'];
       if (expected && expected !== `"${event.version}"`) return problem(412, 'conditionNotMet');

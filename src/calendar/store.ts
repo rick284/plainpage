@@ -80,6 +80,18 @@ export class CalendarStore {
 
   async put(event: CalendarEvent): Promise<void> { await this.#write((events) => { events.put(event); }); }
 
+  /** Takes out one event, or every date of a series, with any note still waiting to be marked on it. */
+  async drop(calendar: string, id: string, series: string | null): Promise<void> {
+    await this.#write(async (events, meta) => {
+      const held = (await done(events.getAll(range(calendar)))) as CalendarEvent[];
+      for (const e of held) if (e.id === id || (series !== null && (e.id === series || e.recurringEventId === series))) events.delete([calendar, e.id]);
+      const state = (await done(meta.get('state'))) as CalendarState | undefined;
+      if (!state) return;
+      state.links = state.links.filter((l) => l.calendar !== calendar || l.event !== (series ?? id));
+      meta.put(state, 'state');
+    });
+  }
+
   async events(): Promise<CalendarEvent[]> {
     return (await done((await this.#open()).transaction('events').objectStore('events').getAll())) as CalendarEvent[];
   }

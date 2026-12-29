@@ -25,7 +25,7 @@ async function device(extra) {
   await context.route('https://www.googleapis.com/**', async (route) => {
     if (!online) return route.abort();
     const r = route.request();
-    const cors = { 'access-control-allow-origin': url, 'access-control-expose-headers': 'location', 'access-control-allow-headers': '*, authorization', 'access-control-allow-methods': '*, PATCH, PUT' };
+    const cors = { 'access-control-allow-origin': url, 'access-control-expose-headers': 'location', 'access-control-allow-headers': '*, authorization', 'access-control-allow-methods': '*, PATCH, PUT, DELETE' };
     if (r.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: cors });
     const asked = { method: r.method(), url: r.url(), headers: await r.allHeaders(), body: new Uint8Array(r.postDataBuffer() ?? []) };
     const reply = new URL(r.url()).pathname.startsWith('/calendar/') ? google.answer(asked) : cloud.answer(asked);
@@ -217,9 +217,32 @@ await check('attach a PDF of the note, warned about guests first, emailing nobod
   await a.tap('Close');
 });
 
+await check('delete asks first, can be backed out of, and keeps the note', async () => {
+  await a.go('calendar/2026-12-30');
+  await a.event('Lunch').click(); await a.tap('Delete');
+  await a.shot('delete');
+  await a.tap('Cancel');
+  assert.notEqual(google.all(ME).find((e) => e.summary === 'Lunch').status, 'cancelled');
+  await a.event('Lunch').click(); await a.tap('Delete'); await a.tap('Delete event');
+  await until('gone', async () => (await a.event('Lunch').count()) === 0);
+  assert.equal(google.all(ME).find((e) => e.summary === 'Lunch').status, 'cancelled');
+  await a.go('calendar/2027-01-05');
+  await a.event('Weekly catch-up').click(); await a.shot('actions'); await a.tap('Delete');
+  await a.tap('All events, past ones too');
+  await a.page.getByText('Its note is kept. 2 people invited.').waitFor();
+  await a.tap('Delete without emailing');
+  await until('gone', async () => (await a.event('Weekly catch-up').count()) === 0);
+  await a.go('calendar/2026-12-29');
+  await a.page.waitForTimeout(200);
+  assert.equal(await a.page.locator('.event').filter({ hasText: /Fortnightly|Weekly/ }).count(), 0);
+  assert.deepEqual(google.emails, []);
+  assert.equal((await a.pages()).filter((p) => p.event?.series === 'week').length, 2);
+  await a.go('calendar/2026-12-28');
+});
+
 await check('a read-only calendar offers no Edit, and a calendar can be hidden', async () => {
   await a.event('Boxing Day observed').click();
-  assert.equal(await a.dialog.getByRole('button', { name: 'Edit' }).count(), 0);
+  assert.equal(await a.dialog.getByRole('button', { name: /Edit|Delete/ }).count(), 0);
   await a.tap('Close');
   await a.tap('Calendars');
   await a.dialog.getByText('Holidays').click();

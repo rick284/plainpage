@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { Calendar, canEdit, NOTE_MARK } from '../src/calendar/calendar';
+import { Calendar, canDelete, canEdit, NOTE_MARK } from '../src/calendar/calendar';
 import { headingFor, wrap } from '../src/calendar/note';
 import { CalendarStore } from '../src/calendar/store';
 import { addDays, at, boxes, dayOf, isDay, nextToday, onDay, spanOf, weekOf } from '../src/calendar/times';
@@ -25,7 +25,7 @@ beforeEach(() => {
     const body = init.body ? new Uint8Array(await new Response(init.body).arrayBuffer()) : new Uint8Array();
     const reply = google.answer({ method, url, headers: Object.fromEntries(new Headers(init.headers)), body });
     if (luck === 'back') throw new TypeError('lost');
-    return new Response(reply.body as BodyInit, { status: reply.status });
+    return new Response(reply.status === 204 ? null : reply.body as BodyInit, { status: reply.status });
   });
   calendar = new Calendar(new CalendarApi(new Account()), new CalendarStore(`cal-${n++}`), async () => true, () => clockNow);
 });
@@ -139,6 +139,44 @@ test('a repeating event: this date alone, or all of them, but never a whole seri
   expect((await calendar.save(again, { summary: 'Mine' }, true, 'none')).kind).toBe('changed');
   expect(google.find(ME, 'w')!.summary).toBe('Weekly');
   expect(google.emails).toEqual([]);
+});
+
+test('deleting: one date or all, never one that changed first, and a lost answer does no harm', async () => {
+  const guests = [{ email: ME, self: true }, { email: 'aroha@example.com' }];
+  google.put(ME, { id: 'one', summary: 'One', attendees: guests, ...timed('2026-12-28', '09:00', '10:00') });
+  google.put(ME, { id: 'week', summary: 'Weekly', weeks: 3, ...timed('2026-12-29', '09:00', '10:00') });
+  await calendar.refresh();
+  // Changed at Google since it was looked at.
+  const old = named('One');
+  google.change(ME, 'one', { summary: 'One, moved' });
+  expect((await calendar.remove(old, false, 'all')).kind).toBe('changed');
+  expect([google.find(ME, 'one')!.status, google.emails, named('One, moved') !== undefined]).toEqual([undefined, [], true]);
+  // The request arrives, the answer does not. Trying again emails nobody twice.
+  await calendar.link(named('One, moved'), 'note-1');
+  weather = (m) => (m === 'DELETE' ? 'back' : 'fine');
+  await expect(calendar.remove(named('One, moved'), false, 'all')).rejects.toThrow('offline');
+  expect(named('One, moved')).toBeDefined();
+  weather = () => 'fine';
+  expect((await calendar.remove(named('One, moved'), false, 'all')).kind).toBe('saved');
+  expect([google.emails, named('One, moved'), (await calendar.store.state()).links]).toEqual([['aroha@example.com'], undefined, []]);
+  // One date, then the rest.
+  const dates = () => calendar.events.filter((e) => e.summary === 'Weekly').map((e) => e.id).sort();
+  await calendar.remove(calendar.events.find((e) => e.id === 'week_1')!, false, 'none');
+  expect(dates()).toEqual(['week_0', 'week_2']);
+  await calendar.refresh();
+  expect(dates()).toEqual(['week_0', 'week_2']);
+  weather = (m) => (m === 'DELETE' ? 'there' : 'fine');
+  await expect(calendar.remove(calendar.events.find((e) => e.id === 'week_2')!, true, 'none')).rejects.toThrow('offline');
+  expect([dates().length, google.find(ME, 'week')!.status]).toEqual([2, undefined]);
+  weather = () => 'fine';
+  expect((await calendar.remove(calendar.events.find((e) => e.id === 'week_2')!, true, 'none')).kind).toBe('saved');
+  expect(dates()).toEqual([]);
+  await calendar.refresh();
+  expect(calendar.events).toEqual([]);
+  // Somebody else's event can be open to changes, but is not one's own to delete.
+  const info = { id: ME, name: '', color: '', writable: true, primary: true, shown: true, token: null, loadedAt: 1 };
+  const theirs = { ...old, organizer: { email: 'x@example.com' }, guestsCanModify: true };
+  expect([canEdit(theirs, info), canDelete(theirs, info), canDelete(old, info), canDelete(old, { ...info, writable: false })]).toEqual([true, false, true, false]);
 });
 
 test('a note made offline is marked on the event later, on the series, emailing nobody', async () => {

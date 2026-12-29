@@ -30,6 +30,11 @@ export function canEdit(event: CalendarEvent, calendar: CalendarInfo | undefined
   return !event.organizer || !!event.organizer.self || !!event.guestsCanModify;
 }
 
+/** Only events of one's own. Removing somebody else's would only hide it here, or answer their invitation. */
+export function canDelete(event: CalendarEvent, calendar: CalendarInfo | undefined): boolean {
+  return canEdit(event, calendar) && (!event.organizer || !!event.organizer.self);
+}
+
 /** Keeps this device's copy of the calendar in step, and sends edits. */
 export class Calendar {
   status: CalendarStatus = 'off';
@@ -184,6 +189,30 @@ export class Calendar {
       return this.#settled(calendar, await this.api.get(calendar, id), changes);
     }
     return { kind: 'saved' };
+  }
+
+  /** Deletes one date, or every date of a series, unless it has changed at Google since it was looked at. */
+  async remove(event: CalendarEvent, every: boolean, tell: Tell): Promise<Exclude<Outcome, { kind: 'days' }>> {
+    const { calendar, id, etag } = event, series = every ? event.recurringEventId ?? null : null;
+    return this.#edit(async () => {
+      const gone = async () => { await this.store.drop(calendar, id, series); await this.#show(); return { kind: 'saved' as const }; };
+      // Already deleted, perhaps by an earlier try whose answer was lost.
+      const missing = (error: unknown) => /^calendar 4(04|10)$/.test(code(error));
+      try {
+        if (series !== null) {
+          const now = await this.api.get(calendar, id), whole = await this.api.get(calendar, series);
+          if (whole.status === 'cancelled') return await gone();
+          if (now.status !== 'cancelled' && now.etag !== etag) return { kind: 'changed' as const, event: await this.#keep(calendar, now) };
+          await this.api.remove(calendar, series, whole.etag, tell);
+        } else await this.api.remove(calendar, id, etag, tell);
+        return await gone();
+      } catch (error) {
+        if (missing(error)) return gone();
+        if (code(error) !== 'calendar 412') throw error;
+      }
+      const fresh = await this.api.get(calendar, id);
+      return fresh.status === 'cancelled' ? gone() : { kind: 'changed' as const, event: await this.#keep(calendar, fresh) };
+    });
   }
 
   async #settled(calendar: string, fresh: GoogleEvent, changes: Changes): Promise<Outcome> {

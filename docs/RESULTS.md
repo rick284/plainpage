@@ -252,6 +252,9 @@ Built in the spec's order. **PDF, photos, Word, Google Docs, slides, sheets, web
 | Page setup changes lines, margin and size | |
 | Justified text, indents, superscript and highlighter colours look right on the phone and Surface | |
 | A week, month and year planner are comfortable to write on with the pen | |
+| Signing in with Google works on both devices | Owner, 29 December: Surface and phone both connected |
+| The calendar shows real events; adding, moving and editing work | Owner, 29 December: synced, can add, move and edit |
+| Deleting an event works, and asks first | |
 | Pinching and turning work with the pen in use | Failed twice, 29 December: jumpy, sometimes nothing. Rules replaced, to be tried again |
 | Each side of a selection stretches | |
 | Typed words stand on the lines, also on a page that was plain first | |

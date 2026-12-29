@@ -90,6 +90,11 @@ export class CalendarApi {
     });
   }
 
+  /** One date, or a whole series when given the id of the series. Refused with 412 if it has changed since. */
+  async remove(calendar: string, id: string, etag: string, tell: Tell): Promise<void> {
+    await this.account.ask('calendar', `${this.#event(calendar, id)}?${new URLSearchParams({ sendUpdates: tell })}`, { method: 'DELETE', headers: { 'if-match': etag } });
+  }
+
   /** The id is chosen by the app, so a repeat of a request that did arrive makes nothing twice. */
   async create(calendar: string, id: string, event: Changes): Promise<GoogleEvent> {
     const query = new URLSearchParams({ sendUpdates: 'none', fields: EVENT });

@@ -1,4 +1,4 @@
-import { alreadyHas, canEdit } from '../calendar/calendar';
+import { alreadyHas, canDelete, canEdit } from '../calendar/calendar';
 import { guestsOf, hasMarkup, nameOf, peopleOf, plainText, titleOf } from '../calendar/note';
 import type { CalendarEvent } from '../calendar/store';
 import { addDays, at, clock, dayOf, isDay, spanOf, timeOf, whenText, type Day } from '../calendar/times';
@@ -36,19 +36,46 @@ export async function eventDetails(app: App, event: CalendarEvent, inNote = fals
     about('People', names.join(', ') + (event.attendeesOmitted ? ' and others' : '')), about('Agenda', agenda), about('Calendar', calendar?.name ?? ''),
     !page && meetings.onItsWay(event) && h('p', { class: 'about' }, 'A note was made on your other device and has not arrived here yet.'),
   ].filter((e) => e instanceof HTMLElement);
-  const act = await show<'note' | 'edit' | 'attach'>(titleOf(event), body, (close) => {
+  const act = await show<'note' | 'edit' | 'attach' | 'delete'>(titleOf(event), body, (close) => {
     const note = button(page ? 'Open note' : 'Make note', () => close('note'));
     note.classList.add('main');
     return [
       outside(event.hangoutLink, 'Join call'), outside(event.htmlLink, 'Google Calendar'),
       page && calendar?.writable && button('Attach note', () => close('attach')),
+      canDelete(event, calendar) && button('Delete', () => close('delete')),
       canEdit(event, calendar) && button('Edit', () => close('edit')),
       button('Close', () => close(null)), !inNote && note,
     ].filter((e): e is HTMLElement => e instanceof HTMLElement);
   });
   if (act === 'note') await openNote(app, event);
   if (act === 'edit') await editEvent(app, event);
+  if (act === 'delete') await deleteEvent(app, event, page !== null && page !== undefined);
   if (act === 'attach' && page) await attach(app, event, page.item);
+}
+
+/** Asks what to delete, and whether to email anyone, before anything happens. */
+async function deleteEvent(app: App, event: CalendarEvent, hasNote: boolean): Promise<void> {
+  const name = titleOf(event), kept = hasNote ? ' Its note is kept.' : '';
+  const every = event.recurringEventId ? await choose(`"${name}" repeats. Delete`, [{ label: 'This event', value: false }, { label: 'All events, past ones too', value: true }]) : false;
+  if (every === null) return;
+  const guests = guestsOf(event).length + (event.attendeesOmitted ? 1 : 0), which = every ? `every "${name}"` : `"${name}"`;
+  const tell = await choose<Tell>(`Delete ${which} from Google Calendar?${kept}${guests > 0 ? ` ${people(guests)} invited. Email them that it is cancelled?` : ''}`, guests > 0
+    ? [{ label: 'Delete without emailing', value: 'none' }, { label: 'Delete and email them', value: 'all' }] : [{ label: 'Delete event', value: 'none' }]);
+  if (tell === null) return;
+  // The same choices are used when trying again, so nobody is asked twice.
+  for (;;) {
+    let said = 'This event changed in Google first, so it was not deleted. Look at it again before deleting it.';
+    try {
+      if ((await app.calendar.remove(event, every, tell)).kind === 'saved') return;
+    } catch (error) {
+      const code = error instanceof GoogleError ? error.code : '';
+      said = code === 'offline' ? 'Offline, or Google did not answer. It may not have been deleted.' : code === 'calendar 403' || code === 'reconnect' || code === 'signed-out' ? problem(error) : 'Google did not delete it.';
+      if (await choose(said, [{ label: 'Try again', value: true }])) continue;
+      return;
+    }
+    await choose(said, []);
+    return;
+  }
 }
 
 async function attach(app: App, event: CalendarEvent, item: string): Promise<void> {

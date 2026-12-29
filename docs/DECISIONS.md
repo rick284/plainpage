@@ -163,7 +163,7 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - Edits need a connection. They are not queued: a change sent hours later could undo one made since, or email people unexpectedly. The form keeps what was typed until Google has it.
 - Anyone invited means a question before each save. Closing the question saves nothing. New events have no guests, because inviting people is not offered.
 - All events can change words and times, but cannot move to other days or become all-day. That is done in Google Calendar.
-- There is no delete. The spec asks only for create and edit.
+- Delete was added when the owner asked for it. It always asks first, asks before emailing guests, and stops if the event changed in Google since it was looked at. Only one's own events offer it. The note made for an event is kept.
 - Which calendars show is chosen on the calendar screen, separately on each device.
 
 **Meeting notes**
