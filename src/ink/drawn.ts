@@ -7,6 +7,7 @@ import { behind } from './behind';
 import { boundsOf, outlinesOf, overlaps, paintOutlines, reachOf, type Bounds, type Outline } from './brush';
 import { drawPrint } from './papers';
 import { paintPicture, ready } from './pictures';
+import { behindWords, layerIndex, stacked } from './stack';
 
 /** A stroke, or a picture placed on the page, ready to draw. */
 export interface Drawn {
@@ -40,17 +41,9 @@ export const PAPER_COLOUR = '#F6F3EA';
 
 type Sheet = Pick<Page, 'width' | 'height' | 'paper' | 'layers' | 'heading' | 'background'>;
 
-/** Which layer a stroke draws on. Ink whose layer has gone shows on the lowest, never vanishes. */
-export function layerIndex(page: Pick<Page, 'layers'>, layer: Id): number {
-  return Math.max(0, page.layers.findIndex((l) => l.id === layer));
-}
-
-/** Everything visible in drawing order: pictures first, highlighter, then each layer from the bottom, oldest first. */
+/** Everything visible in drawing order. */
 export function inOrder(page: Pick<Page, 'layers'>, ink: Iterable<Drawn>, hidden?: ReadonlySet<Id>): Drawn[] {
-  const rank = (d: Drawn) => (d.picture ? -2 : d.stroke.tool === 'highlighter' ? -1 : layerIndex(page, d.stroke.layer));
-  return [...ink]
-    .filter((d) => !hidden?.has(d.stroke.id) && page.layers[layerIndex(page, d.stroke.layer)]?.visible !== false)
-    .sort((a, b) => rank(a) - rank(b) || (a.picture && b.picture && a.picture.order !== b.picture.order ? (a.picture.order < b.picture.order ? -1 : 1) : 0) || (a.stroke.id < b.stroke.id ? -1 : 1));
+  return stacked(page, [...ink].filter((d) => !hidden?.has(d.stroke.id) && page.layers[layerIndex(page, d.stroke.layer)]?.visible !== false));
 }
 
 /** Paints part of a page, from ink already put in order. The context must already be scaled to page units. */
@@ -60,8 +53,7 @@ export function paintSheet(ctx: CanvasRenderingContext2D, page: Sheet, ordered: 
   if (page.background) behind.draw(ctx, page, area);
   drawPrint(ctx, page, area);
   const paint = (d: Drawn) => { if (overlaps(d.bounds, area)) paintDrawn(ctx, d, area); };
-  // Pictures and highlighter go under the words, and all other ink over them.
-  const first = text ? ordered.findIndex((d) => !d.picture && d.stroke.tool !== 'highlighter') : 0, over = first < 0 ? ordered.length : first;
+  const first = text ? ordered.findIndex((d) => !behindWords(page, d)) : 0, over = first < 0 ? ordered.length : first;
   ordered.slice(0, over).forEach(paint);
   if (text) drawText(ctx, text, area);
   ordered.slice(over).forEach(paint);

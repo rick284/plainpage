@@ -1,7 +1,7 @@
 import { behind } from '../ink/behind';
 import { followWords, type Printed } from '../ink/follow';
-import { ArrowDownToLine, BoxSelect, Camera, ChevronLeft, ChevronRight, ClipboardPaste, Cloud, CopyPlus, Ellipsis, Eraser, ExternalLink, FileText, Globe, Image, Lasso, Layers, Menu, MousePointer2, Paperclip, Plus, Redo2, Send, SlidersHorizontal, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
-import { isInk, type Drawn } from '../ink/drawn';
+import { ArrowDown, ArrowDownToLine, ArrowUp, BoxSelect, BringToFront, Camera, ChevronLeft, ChevronRight, ClipboardPaste, Cloud, CopyPlus, Ellipsis, Eraser, ExternalLink, FileText, Globe, Image, Lasso, Layers, Menu, MousePointer2, Paperclip, Plus, Redo2, Send, SendToBack, SlidersHorizontal, SquareArrowDown, SquareArrowUp, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
+import { inOrder, isInk, type Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
 import type { InkOptions, InkSurfaceEvents, PointedAt } from '../ink/InkSurface';
 import { boxOnPage, toPage } from '../ink/place';
@@ -173,11 +173,14 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     },
   };
   /** The topmost picture at a spot on the page. */
-  const pictureAt = (at: { x: number; y: number }) => session.visible().filter((d) => touches(d, at)).sort((a, b) => (a.picture!.order < b.picture!.order ? 1 : -1))[0];
+  const pictureAt = (at: { x: number; y: number }) => inOrder(session.page, session.visible()).findLast((d) => touches(d, at));
   /** What was chosen before a box that adds to it. */
   let kept: Drawn[] = [];
-  /** What the pointer is on: ink first, because it lies on top of pictures. */
-  const thingAt = (at: PointedAt) => lineAt(session.visible(), at, at.reach) ?? pictureAt(at) ?? null;
+  /** The line or picture at a spot. A line is easily missed, so it counts unless a picture hides it. */
+  function thingAt(at: PointedAt): Drawn | null {
+    const all = inOrder(session.page, session.visible()), line = lineAt(all, at, at.reach), over = all.findLast((d) => touches(d, at)) ?? null;
+    return line && over ? (all.indexOf(over) > all.indexOf(line) ? over : line) : line ?? over;
+  }
   let lastTap = { x: 0, y: 0, time: 0 };
   /** Two taps close together, wherever they were noticed. */
   function second({ x, y }: { x: number; y: number }): boolean {
@@ -232,7 +235,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       const [only] = chosen.items, one = chosen.items.length === 1 && isInk(only!) ? only! : null;
       const word = one && wordAround(session.visible(), one);
       chosen.quiet = true;
-      openMenu(at.client, 'Selected', chosen.entries([pasting], word && word.length > 1 ? () => select(word) : null), () => { if (selection === chosen) chosen.quiet = false; });
+      openMenu(at.client, 'Selected', chosen.entries(at.client, [pasting], word && word.length > 1 ? () => select(word) : null), () => { if (selection === chosen) chosen.quiet = false; });
       return;
     }
     openMenu(at.client, 'Page', [
@@ -248,6 +251,28 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       { label: 'Duplicate page', run: act(() => void session.duplicatePages(new Set([session.page.id]))), node: CopyPlus },
       { label: 'Delete page', run: act(deletePage), node: Trash2, off: session.pages.length < 2 },
     ]);
+  }
+
+  function arrangeMenu(at: { x: number; y: number }): void {
+    const chosen = selection;
+    if (!chosen || busy) return;
+    chosen.quiet = true;
+    openMenu(at, 'Arrange', [
+      { label: 'Bring to front', run: () => chosen.arrange('front'), node: BringToFront, keys: 'Ctrl+Shift+]' },
+      { label: 'Bring forward', run: () => chosen.arrange('forward'), node: ArrowUp, keys: 'Ctrl+]' },
+      { label: 'Send backward', run: () => chosen.arrange('backward'), node: ArrowDown, keys: 'Ctrl+[' },
+      { label: 'Send to back', run: () => chosen.arrange('back'), node: SendToBack, keys: 'Ctrl+Shift+[' },
+      'line',
+      { label: 'Select item above', run: () => selectNext('above'), node: SquareArrowUp, keys: 'Alt+]' },
+      { label: 'Select item below', run: () => selectNext('below'), node: SquareArrowDown, keys: 'Alt+[' },
+    ], () => { if (selection === chosen) chosen.quiet = false; });
+  }
+
+  /** Steps through things that lie over each other, such as one hidden under another. */
+  function selectNext(way: 'above' | 'below'): void {
+    const next = selection && session.nextTo(selection.items, way);
+    if (next) select([next], false);
+    else if (selection) say(`Nothing that touches it is ${way === 'above' ? 'in front of' : 'behind'} it.`);
   }
 
   function selectAll(): void {
@@ -333,7 +358,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
         void navigator.clipboard?.writeText('Handwriting').catch(() => {});
       },
       tapped: (at, add, finger) => { if (mode === 'point') tapped(spotAt(at, finger), add); },
-      menu: (at) => pageMenu(spotAt(at)),
+      menu: (at) => pageMenu(spotAt(at)), arrange: arrangeMenu,
       convert: (list) => void toText(list),
       gather: () => gather(!gathering),
       closed: () => { selection = null; if (!swapping) gathering = false; refresh(); if (!swapping) void takeIn(); },
@@ -858,8 +883,10 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   function key(e: KeyboardEvent): void {
     const at = e.target as HTMLElement;
     if (editor || busy || pages || !writing || at.closest('input, textarea, select, dialog, [contenteditable]') || document.querySelector('dialog')) return;
-    const name = e.key.toLowerCase();
-    const work = e.ctrlKey || e.metaKey
+    const name = e.key.toLowerCase(), up = e.code === 'BracketRight', ctrl = e.ctrlKey || e.metaKey;
+    const work = selection && (up || e.code === 'BracketLeft') && ctrl !== e.altKey
+      ? () => { if (e.altKey) selectNext(up ? 'above' : 'below'); else selection?.arrange(e.shiftKey ? (up ? 'front' : 'back') : up ? 'forward' : 'backward'); }
+      : e.ctrlKey || e.metaKey
       ? e.shiftKey || e.altKey ? null : { a: selectAll, ...(selection && { x: () => selection?.cut(), c: () => selection?.copy(), d: () => selection?.duplicate() }) }[name]
       : selection && { delete: () => selection?.remove(), backspace: () => selection?.remove(), escape: () => selection?.close() }[name];
     if (!work) return;

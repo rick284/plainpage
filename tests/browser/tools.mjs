@@ -812,6 +812,38 @@ await check('just outside a corner of what is chosen turns it, with arrows; the 
   await shot('corner-after');
 });
 
+await check('arrange: to the front and back, a step at a time, by menu and keys, and choosing what lies underneath', async () => {
+  await newNote(); await usePen('B'); await tapPen('B'); await tap('Marker'); await page.getByLabel('Thickness').fill('45'); await page.keyboard.press('Escape');
+  const colour = async (name) => { await tapPen('B'); await tap(name); await page.keyboard.press('Escape'); };
+  // Red across, then blue down over it, then black across below both.
+  await colour('Red'); await drag([[400, 400], [500, 400], [700, 400]]);
+  await colour('Blue'); await drag([[550, 250], [550, 400], [550, 600]]);
+  await drag([[900, 300], [1000, 300]]); await penAway(); await tap('Pointer'); await settled();
+  const at = (x, y) => page.evaluate(([x, y]) => { const c = document.querySelector('.paper'), b = c.getBoundingClientRect(); const [r, , v] = c.getContext('2d').getImageData((x - b.left) * devicePixelRatio, (y - b.top) * devicePixelRatio, 1, 1).data; return r > v ? 'red' : 'blue'; }, [x, y]);
+  assert.equal(await at(550, 400), 'blue');
+  // Taps that come soon after each other would choose a word.
+  const only = async (x, y) => { await page.keyboard.press('Escape'); await page.waitForTimeout(450); await page.mouse.click(x, y); await settled(); return chosenBox(); };
+  await only(450, 400);
+  await rightClick(450, 400); await item('Arrange').click(); await shot('arrange');
+  await page.getByRole('menuitem', { name: 'Bring to front' }).click(); await settled();
+  assert.equal(await at(550, 400), 'red');
+  assert.equal(await page.locator('.selection').count(), 1, 'still chosen');
+  await page.keyboard.press('Control+BracketLeft'); await settled(); assert.equal(await at(550, 400), 'blue');
+  await page.keyboard.press('Control+BracketLeft'); await page.getByText('Nothing that touches it is behind it.').waitFor();
+  await page.keyboard.press('Control+BracketRight'); await settled(); assert.equal(await at(550, 400), 'red');
+  await page.keyboard.press('Control+Shift+BracketLeft'); await settled(); assert.equal(await at(550, 400), 'blue');
+  await tap('Undo'); await settled(); assert.equal(await at(550, 400), 'red');
+  // Down to the one underneath, and back.
+  let b = await only(450, 400); assert.ok(b.width > b.height);
+  await page.keyboard.press('Alt+BracketLeft'); await settled(); b = await chosenBox(); assert.ok(b.height > b.width, 'the one below');
+  await tap('Arrange'); await page.getByRole('menuitem', { name: 'Select item above' }).click(); await settled(); b = await chosenBox(); assert.ok(b.width > b.height, 'the one above');
+  // New ink goes over what was brought to the front.
+  await page.keyboard.press('Escape'); await usePen('B'); await drag([[650, 300], [650, 400], [650, 500]]); await settled(); assert.equal(await at(650, 400), 'blue');
+  // It is kept.
+  const { shown } = await onDisk(); await page.reload(); await page.waitForSelector('.paper'); await page.waitForTimeout(700);
+  assert.equal(await at(550, 400), 'red'); assert.equal(await at(650, 400), 'blue'); assert.equal((await onDisk()).shown, shown);
+});
+
 await check('turning: any amount, ink lands under the pen, circling works there, and it straightens', async () => {
   await newNote(); await usePen('B');
   await penAway();

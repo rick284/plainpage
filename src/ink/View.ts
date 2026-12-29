@@ -3,7 +3,8 @@ import type { TextLayout } from '../text/layout';
 import { ready } from './pictures';
 import { overlaps, paintOutlines, type Bounds } from './brush';
 import { boxOnPage, boxOnScreen, squared, tidyAngle, toPage, toScreen, type Place } from './place';
-import { inOrder, layerIndex, paintSheet, PAPER_COLOUR, thumbnail, type Drawn } from './drawn';
+import { inOrder, paintSheet, PAPER_COLOUR, thumbnail, type Drawn } from './drawn';
+import { isTop } from './stack';
 
 const TILE = 512;
 const MOST_TILES = 96;
@@ -243,8 +244,7 @@ export class View {
     this.#overview = this.#ordered = null;
     const added = add.length === 1 && remove.length === 0 ? add[0]! : null;
     // New ink usually goes on top of everything, and can simply be added to what is there.
-    const onTop = added && !added.picture && added.stroke.tool !== 'highlighter'
-      && layerIndex(page, added.stroke.layer) === page.layers.length - 1 && !added.stroke.id.includes('~');
+    const onTop = added && !added.picture && added.stroke.tool !== 'highlighter' && isTop(page, this.#ink.values(), added);
     const areas = [...remove, ...add].map((d) => d.bounds);
     for (const [key, tile] of this.#tiles) {
       const area = this.#areaOf(key);
@@ -429,7 +429,7 @@ export class View {
     }
     if (rough) return;
     this.#lookAhead();
-    if ((page.background || this.#now.ordered[0]?.picture) && area.x1 > area.x0 && area.y1 > area.y0) this.#back(page, k, area);
+    if ((page.background || this.#now.ordered.some((d) => d.picture)) && area.x1 > area.x0 && area.y1 > area.y0) this.#back(page, k, area);
   }
 
   #asked = 0;

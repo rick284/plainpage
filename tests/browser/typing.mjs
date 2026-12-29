@@ -243,7 +243,8 @@ await check('sizes, underline, fonts, alignment and spacing work as in Word, and
   await newNote('Notebook');
   await tap('Type');
   const label = (name) => page.getByRole('button', { name, exact: true }).textContent();
-  assert.equal(await label('Font size'), '10');
+  // The bar fills in just after it appears.
+  await page.getByRole('button', { name: 'Font size', exact: true }).filter({ hasText: '10' }).waitFor();
   // For what is typed next.
   await tap('Font size'); await shot('sizes'); await pick('24').click();
   assert.equal(await label('Font size'), '24');

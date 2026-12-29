@@ -1,6 +1,6 @@
 import { finished, inOrder, paintDrawn, type Drawn } from '../ink/drawn';
 import { ready } from '../ink/pictures';
-import { paintOutlines } from '../ink/brush';
+import { behindWords } from '../ink/stack';
 import { drawText, type TextLayout } from '../text/layout';
 import { printSize } from '../model/make';
 import type { Page } from '../model/types';
@@ -10,6 +10,8 @@ import type { PDFDocument as Source } from 'pdf-lib';
 /** Pixels across a page. Enough to print sharply at A4. */
 const WIDTH = 1654;
 const TALLEST = 12000;
+/** So that a page with very many things in turn does not make a huge file. */
+const MOST_RUNS = 8;
 
 export interface FlatPage { page: Page; ink: readonly Drawn[]; text: TextLayout | null }
 
@@ -84,23 +86,29 @@ export async function flatPdf(title: string, pages: AsyncIterable<FlatPage>, rea
     const ordered = inOrder(page, ink), darkens = (d: Drawn) => d.stroke.tool === 'highlighter' || d.stroke.tool === 'shader';
     // Its lower left corner as seen, and turned so that it is upright once the page is.
     const [x, y] = place(0, page.height), size = { x, y, width: page.width * k, height: page.height * k, rotate: degrees(turn) };
-    const pictures = ordered.filter((d) => d.picture), under = ordered.filter(darkens), over = ordered.filter((d) => !d.picture && !darkens(d));
-    if (pictures.length > 0) {
-      await ready({ width: page.width, height: page.height }, pictures, Math.min(WIDTH / page.width, TALLEST / page.height), null);
-      const picture = await out.embedPng(await bytesOf(layer(page, false, (ctx) => { for (const d of pictures) paintDrawn(ctx, d, { x0: 0, y0: 0, x1: page.width, y1: page.height }); }), 'image/png'));
-      sheet!.drawImage(picture, size);
+    const pictures = ordered.filter((d) => d.picture), whole = { x0: 0, y0: 0, x1: page.width, y1: page.height };
+    if (pictures.length > 0) await ready({ width: page.width, height: page.height }, pictures, Math.min(WIDTH / page.width, TALLEST / page.height), null);
+    const paint = async (list: readonly Drawn[], dark: boolean, words: TextLayout | null = null) => {
+      if (list.length === 0 && !words) return;
+      const picture = await out.embedPng(await bytesOf(layer(page, dark, (ctx) => { if (words) drawText(ctx, words, whole); for (const d of list) paintDrawn(ctx, d, whole); }), 'image/png'));
+      sheet!.drawImage(picture, { ...size, ...(dark ? { blendMode: BlendMode.Multiply } : {}) });
+    };
+    const under = ordered.filter((d) => behindWords(page, d)), over = ordered.slice(under.length);
+    if (!ordered.some((d) => (d.picture ?? d.stroke).z)) {
+      await paint(pictures, false);
+      await paint(ordered.filter(darkens), true);
+      await paint(ordered.filter((d) => !d.picture && !darkens(d)), false, text);
+      continue;
     }
-    if (under.length > 0) {
-      const picture = await out.embedPng(await bytesOf(layer(page, true, (ctx) => { for (const d of under) paintOutlines(ctx, d.outlines, d.stroke); }), 'image/png'));
-      sheet!.drawImage(picture, { ...size, blendMode: BlendMode.Multiply });
-    }
-    if (over.length > 0 || text) {
-      const picture = await out.embedPng(await bytesOf(layer(page, false, (ctx) => {
-        if (text) drawText(ctx, text, { x0: 0, y0: 0, x1: page.width, y1: page.height });
-        for (const d of over) paintOutlines(ctx, d.outlines, d.stroke);
-      }), 'image/png'));
-      sheet!.drawImage(picture, size);
-    }
+    // Things were moved over and under each other, so each run that is laid down alike is a picture of its own.
+    const runs = (list: readonly Drawn[]) => {
+      const all: Drawn[][] = [];
+      for (const d of list) { const last = all.at(-1); if (last && (darkens(last[0]!) === darkens(d) || all.length >= MOST_RUNS)) last.push(d); else all.push([d]); }
+      return all;
+    };
+    for (const run of runs(under)) await paint(run, darkens(run[0]!));
+    await paint([], false, text);
+    for (const run of runs(over)) await paint(run, darkens(run[0]!));
   }
   return new Blob([(await out.save()) as BlobPart], { type: 'application/pdf' });
 }

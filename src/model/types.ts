@@ -60,6 +60,9 @@ export interface Reading { text: string; model: string; version: string; at: num
 /** Words printed at the top of a page when it was made, already laid out, so nothing can later move them under the ink. */
 export interface Heading { height: number; lines: { text: string; y: number; style: 'title' | 'detail' | 'body' }[] }
 
+/** A place given by hand among the things on a page: the layer it lies in, and a key that sorts there. */
+export interface Stacked { layer: Id; key: string }
+
 /** A picture or card that sits on a page, under the ink. */
 export interface Placed {
   id: Id;
@@ -78,6 +81,7 @@ export interface Placed {
   h: number;
   angle: number;
   crop?: Rect;
+  z?: Stacked;
 }
 
 export interface Asset {
@@ -101,6 +105,7 @@ export interface Stroke {
   seed: number;
   input: InputKind;
   anchor?: { block: Id; dx: number; dy: number };
+  z?: Stacked;
   /** Raw input (see codec.ts), never computed widths. */
   points: Uint8Array;
 }

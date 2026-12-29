@@ -3,6 +3,7 @@ import { isInk, standIn, toDrawn, type Drawn } from '../ink/drawn';
 import { cropped, movedPicture, pictured } from '../ink/pictures';
 import { eraseFrom } from '../ink/erase';
 import { moved, type Change } from '../ink/select';
+import { arranged, nextTo, onTopOf, overAll, stacked, withPlace, type Arrange } from '../ink/stack';
 import { encodePoints } from '../model/codec';
 import { ulid } from '../model/id';
 import { newPage, sizeOf, type PageStyle } from '../model/make';
@@ -456,11 +457,11 @@ export class DocumentSession {
     const page = this.page;
     this.#do([{
       removed: null,
-      added: [this.#tie(toDrawn({
+      added: [this.#tie(this.#over(toDrawn({
         id: ulid(), page: page.id, layer: this.layer.id, input,
         tool: brush.tool, color: brush.color, size: brush.size, brushVersion: brush.brushVersion,
         seed: Math.floor(Math.random() * 2 ** 31), points: encodePoints(points),
-      }))],
+      })))],
     }]);
   }
 
@@ -512,6 +513,15 @@ export class DocumentSession {
     return this.#onPage().filter((d) => !hidden.has(known.has(d.stroke.layer) ? d.stroke.layer : lowest.id));
   }
 
+  /** Moves things over or under what they touch, or all else. Returns what stands in for them, or null when there was nothing to pass. */
+  arrange(ink: readonly Drawn[], how: Arrange): Drawn[] | null {
+    const to = arranged(this.page, this.#onPage(), new Set(this.visible()), new Set(ink), this.layout(), how);
+    return to && this.#replace([...to.keys()], (d) => (d.picture ? withPlace(d, to.get(d)!) : this.#keepTie(d, standIn(d, d.points, { z: to.get(d)! }))));
+  }
+  /** What lies next over or under some of the things on this page. */
+  nextTo(ink: readonly Drawn[], way: 'above' | 'below'): Drawn | null { return nextTo(this.page, this.visible(), ink, way); }
+  #over(d: Drawn): Drawn { return onTopOf(this.page, this.#onPage(), d); }
+
   #onPage(): Drawn[] { return [...(this.#ink.get(this.page.id)?.values() ?? [])]; }
 
   remove(ink: readonly Drawn[]): void {
@@ -532,7 +542,7 @@ export class DocumentSession {
   /** Puts pictures on this page, over any already there and under the ink, as one step. */
   place(pictures: readonly Omit<Placed, 'id' | 'page' | 'layer' | 'order' | 'angle'>[]): Drawn[] {
     let order = topPicture(this.#onPage());
-    const added = pictures.map((o) => pictured({ ...o, id: ulid(), page: this.page.id, layer: this.layer.id, order: (order = orderBetween(order, null)), angle: 0 }));
+    const added = pictures.map((o) => this.#over(pictured({ ...o, id: ulid(), page: this.page.id, layer: this.layer.id, order: (order = orderBetween(order, null)), angle: 0 })));
     this.#do(added.map((d) => ({ removed: null, added: [d] })));
     return added;
   }
@@ -550,11 +560,7 @@ export class DocumentSession {
   paste(ink: readonly Drawn[], dx: number, dy: number): Drawn[] {
     const page = this.page.id, layer = this.layer.id;
     const change: Change = { cx: 0, cy: 0, scale: 1, angle: 0, dx, dy };
-    let order = topPicture(this.#onPage());
-    const added = inPictureOrder(ink).map((d) => {
-      const copy = copyTo(d, page, layer, change, d.picture ? (order = orderBetween(order, null)) : '');
-      return copy.picture ? copy : this.#tie(copy);
-    });
+    const added = copies(ink, this.page, this.#onPage(), layer, (d, order) => copyTo(d, page, layer, change, order)).map((d) => (d.picture ? d : this.#tie(d)));
     this.#do(added.map((d) => ({ removed: null, added: [d] })));
     return added;
   }
@@ -563,8 +569,7 @@ export class DocumentSession {
   async moveInk(ink: readonly Drawn[], to: Page): Promise<void> {
     const target = await this.ink(to);
     const layer = to.layers.findLast((l) => l.visible) ?? to.layers[0]!;
-    let order = topPicture(target.values());
-    const added = inPictureOrder(ink).map((d) => copyTo(d, to.id, layer.id, null, d.picture ? (order = orderBetween(order, null)) : ''));
+    const added = copies(ink, this.page, target.values(), layer.id, (d, order) => copyTo(d, to.id, layer.id, null, order), to);
     const step = this.#step(ink.map((removed) => ({ removed, added: [] })));
     step.forward.push(...added.map(adding));
     step.back.push(...taking(added));
@@ -681,16 +686,24 @@ const plainPage = (page: Page) => JSON.stringify(Object.entries({ ...page, chang
 const samePage = (a: Page, b: Page) => plainPage(a) === plainPage(b);
 const removedIn = (parts: readonly Part[]) => parts.flatMap((p) => (p.removed ? [p.removed] : []));
 
-const orderly = (o: Placed) => JSON.stringify([o.page, o.layer, o.order, o.file, o.sheet, o.x, o.y, o.w, o.h, o.angle, o.crop && [o.crop.x, o.crop.y, o.crop.w, o.crop.h]]);
+const orderly = (o: Placed) => JSON.stringify([o.page, o.layer, o.order, o.file, o.sheet, o.x, o.y, o.w, o.h, o.angle, o.crop && [o.crop.x, o.crop.y, o.crop.w, o.crop.h], o.z && [o.z.layer, o.z.key]]);
 const samePicture = (a: Placed, b: Placed | undefined) => b !== undefined && orderly(a) === orderly(b);
 const topPicture = (list: Iterable<Drawn>) => [...list].reduce<string | null>((top, { picture }) => (picture && (top === null || picture.order > top) ? picture.order : top), null);
-/** Copies must lie over each other as the originals do. */
-const inPictureOrder = (list: readonly Drawn[]) => [...list].sort((a, b) => (a.picture && b.picture ? (a.picture.order < b.picture.order ? -1 : a.picture.order > b.picture.order ? 1 : 0) : 0));
+/** Copies lie over each other as the originals do on `from`, and over what is already on the page they go to. */
+function copies(ink: readonly Drawn[], from: Page, there: Iterable<Drawn>, layer: Id, copy: (d: Drawn, order: string) => Drawn, to = from): Drawn[] {
+  const all = [...there];
+  let order = topPicture(all);
+  const made = stacked(from, ink).map((d) => copy(d, d.picture ? (order = orderBetween(order, null)) : ''));
+  return ink.some((d) => (d.picture ?? d.stroke).z) ? overAll(to, all, layer, made) : made.map((d) => onTopOf(to, all, d));
+}
 
 /** `order` is used only for a picture. */
 function copyTo(from: Drawn, page: Id, layer: Id, change: Change | null, order: string): Drawn {
-  if (from.picture) return pictured({ ...(change ? movedPicture(from.picture, change) : from.picture), id: ulid(), page, layer, order });
-  const { anchor: _, ...stroke } = from.stroke;
+  if (from.picture) {
+    const { z: _, ...picture } = from.picture;
+    return pictured({ ...(change ? movedPicture(picture, change) : picture), id: ulid(), page, layer, order });
+  }
+  const { anchor: _, z: __, ...stroke } = from.stroke;
   return toDrawn({ ...stroke, id: ulid(), page, layer, points: encodePoints(change ? moved(from.points, change) : from.points) } satisfies Stroke);
 }
 

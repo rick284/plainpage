@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { degrees, PDFDocument, PDFHexString, rgb, StandardFonts } from 'pdf-lib';
-import { check, context, draw, finish, launch, page, pen, penAway, PHONE, settled, shot, tap, touch, url, usePen } from './harness.mjs';
+import { check, context, draw, finish, launch, page, pen, penAway, PHONE, settled, shot, tap, tapPen, touch, url, usePen } from './harness.mjs';
 
 /** A page with a black square 100 points in from its left and top as it is seen, and words beside it. */
 async function make(pages) {
@@ -224,6 +224,36 @@ await check('a PDF page goes on the page being written on: moved, resized, cropp
   await page.reload(); await opened(); await page.waitForTimeout(600);
   near((await coloured('white')).x1, cut.x1, 2, 'after opening again');
   await page.waitForTimeout(500); await page.goto(`${url}/#/search`); await page.getByRole('searchbox').fill('bravo'); await page.locator('.results').getByText('Bravo').first().waitFor();
+});
+
+await check('photos and PDF pages go in front of ink and of each other, and Send keeps them so', async () => {
+  await fromHome('Paper.pdf', await make([{}])); await opened(); await usePen('B');
+  await insertFile('Photo', 'Site.jpg', await photo()); await tap('On this page'); await page.waitForTimeout(600); await page.keyboard.press('Escape');
+  const red = await coloured('red'), blue = await coloured('blue'), box = await page.locator('.paper').boundingBox();
+  const on = (x, y) => [box.x + x, box.y + y];
+  const spot = on((red.x0 + red.x1) / 2, (red.y0 + red.y1) / 2);
+  const at = ([x, y]) => page.evaluate(([x, y]) => { const c = document.querySelector('.paper'), b = c.getBoundingClientRect(); const [r, g, v] = c.getContext('2d').getImageData((x - b.left) * devicePixelRatio, (y - b.top) * devicePixelRatio, 1, 1).data; return r > 150 && g < 110 ? 'red' : v > 150 && r < 110 ? 'blue' : r < 90 ? 'ink' : 'paper'; }, [x, y]);
+  // A thick line across the photo and off its side.
+  await usePen('B'); await tapPen('B'); await page.getByLabel('Thickness').fill('45'); await page.keyboard.press('Escape');
+  const off = [on(red.x0, 0)[0] - 40, spot[1]];
+  await pen('mousePressed', off[0] - 40, spot[1]); await pen('mouseMoved', ...spot); await pen('mouseMoved', on(blue.x1, 0)[0] + 60, spot[1]); await pen('mouseReleased', on(blue.x1, 0)[0] + 60, spot[1], 0); await settled();
+  assert.deepEqual([await at(spot), await at(off)], ['ink', 'ink']);
+  await penAway(); await tap('Pointer');
+  const arrange = async (where, how) => { await page.keyboard.press('Escape'); await page.waitForTimeout(450); await page.mouse.click(where[0], where[1], { button: 'right' }); await page.getByRole('menuitem', { name: 'Arrange' }).click(); await page.getByRole('menuitem', { name: how }).click(); await page.waitForTimeout(500); await page.keyboard.press('Escape'); };
+  const above = [spot[0], spot[1] - 60];
+  await arrange(above, 'Bring to front');
+  assert.deepEqual([await at(spot), await at(off)], ['red', 'ink'], 'the photo hides the ink');
+  await shot('photo-front');
+  const [saved] = await Promise.all([page.waitForEvent('download'), sendPdf()]), sent = readFileSync(await saved.path());
+  // A PDF page put on this one goes over the photo, and back behind it.
+  await insertFile('PDF', 'Other.pdf', await make([{ text: 'Other' }])); if (await page.getByRole('button', { name: 'On this page' }).count() === 0) await page.waitForTimeout(500);
+  await tap('On this page'); await page.waitForTimeout(800); await page.keyboard.press('Escape'); await shot('pdf-over');
+  const mid = [on(blue.x0, 0)[0] + 60, spot[1] + 60];
+  assert.equal(await at(mid), 'paper', 'a new page lands on top');
+  await arrange(mid, 'Send to back');
+  assert.equal(await at(mid), 'blue');
+  await fromHome('Back.pdf', sent); await opened(); await page.waitForTimeout(700);
+  assert.deepEqual([await at(spot), await at(off)], ['red', 'ink'], 'sent as it was');
 });
 
 await check('a photo is the right way up, on a page, on a PDF page and sent, and several pages fit side by side', async () => {

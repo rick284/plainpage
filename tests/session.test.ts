@@ -104,6 +104,8 @@ const actions: ((s: Session, n: number) => void | Promise<void>)[] = [
   (s, n) => { s.place([n, n + 1].slice(n % 2).map((i) => ({ kind: 'image' as const, file: 'f'.repeat(64), sheet: 1, title: 'f', x: i * 5, y: i * 9, w: 300, h: 200 }))); },
   (s, n) => { const d = s.visible().find((v) => v.picture); if (d) s.crop(d, { x: 0.1, y: n / 100, w: 0.5, h: 0.4 }); },
   (s) => { const d = s.visible().find((v) => v.picture); if (d) s.transform([d], { cx: 5, cy: 5, scale: 1.2, angle: 1, dx: 9, dy: 9 }); },
+  (s, n) => { const all = s.visible(), some = all.filter((_, i) => i % 3 === n % 3); s.arrange(some, (['front', 'forward', 'backward', 'back'] as const)[n % 4]!); },
+  (s, n) => { const all = s.visible(); s.arrange(all.slice(n % (all.length || 1)).slice(0, 1), (['front', 'forward', 'backward', 'back'] as const)[n % 4]!); },
   (s, n) => s.setPage('paper', n % 2 ? 'grid' : 'plain'),
   (s, n) => s.setPage('height', 2000 + n),
   (s, n) => { const to = s.pages[n % s.pages.length]!; const ink = s.visible().slice(0, 2); return ink.length && to !== s.page ? s.moveInk(ink, to) : undefined; },
@@ -235,4 +237,72 @@ test('a page grows to hold what is typed, and undo gives its height back', async
   s.undo();
   expect(s.page.height).toBe(1696);
   expect(s.page.textTop).toBeUndefined();
+});
+
+test('things are moved over and under each other, by what touches them, and new ink always lands on top', async () => {
+  const { store, save } = memory();
+  const s = await DocumentSession.open(store, save, 'item', { width: 1620, height: 2160, paper: 'plain' });
+  await s.ink();
+  const { inOrder } = await import('../src/ink/drawn');
+  const names = new Map<string, string>(), nameOf = (id: string) => names.get(id.split('~')[0]!) ?? '?';
+  const order = () => inOrder(s.page, s.visible()).map((d) => nameOf(d.stroke.id)).join('');
+  const get = (name: string) => s.visible().filter((d) => nameOf(d.stroke.id) === name);
+  const add = (name: string, make: () => void) => { const had = new Set(s.visible().map((d) => d.stroke.id)); make(); names.set(s.visible().find((d) => !had.has(d.stroke.id))!.stroke.id, name); };
+  const cross = (x: number) => Array.from({ length: 12 }, (_, i) => ({ x, y: i * 20, t: i * 8, pressure: 0.5, tiltX: 0, tiltY: 0 }));
+  const photo = { kind: 'image' as const, file: 'f'.repeat(64), sheet: 1, title: 'f', x: 0, y: 0, w: 300, h: 300 };
+  add('a', () => s.addStroke(line(100), 'pen', pen));
+  // Far from the others.
+  add('z', () => s.addStroke(line(1500), 'pen', pen));
+  add('b', () => s.addStroke(cross(95), 'pen', pen));
+  add('P', () => s.place([photo]));
+  add('h', () => s.addStroke(line(90), 'pen', { ...pen, tool: 'highlighter' }));
+  expect(order()).toBe('Phazb');
+  // One step passes only what it touches.
+  expect(s.arrange(get('a'), 'forward')).toHaveLength(1);
+  expect(order()).toBe('Phzba');
+  expect(s.arrange(get('a'), 'forward')).toBeNull();
+  s.undo(); expect(order()).toBe('Phazb'); s.redo();
+  s.arrange(get('P'), 'front');
+  expect(order()).toBe('hzbaP');
+  expect(s.arrange(get('P'), 'front')).toBeNull();
+  // New ink is never hidden, also by highlighter drawn over that picture, and in the order it was drawn.
+  add('n', () => s.addStroke(line(60), 'pen', pen)); add('m', () => s.addStroke(line(62), 'pen', pen)); add('i', () => s.addStroke(line(64), 'pen', { ...pen, tool: 'highlighter' }));
+  expect(order()).toBe('hzbaPinm');
+  // Several go together, and keep their own order.
+  s.arrange([...get('a'), ...get('z')], 'back');
+  expect(order()).toBe('zahbPinm');
+  expect(s.nextTo(get('P'), 'below')?.stroke.id).toBe(get('b')[0]!.stroke.id);
+  expect(s.nextTo(get('b'), 'above')?.stroke.id).toBe(get('P')[0]!.stroke.id);
+  // A copy keeps the pile as it was, on top.
+  const was = new Set(s.visible().map((d) => d.stroke.id));
+  s.paste([...get('P'), ...get('b')], 0, 0);
+  const after = inOrder(s.page, s.visible());
+  expect(after.slice(-2).map((d) => [!!d.picture, was.has(d.stroke.id)])).toEqual([[false, false], [true, false]]);
+  s.undo();
+  // The disk says the same as the screen.
+  const again = await DocumentSession.open(store, save, 'item', { width: 1620, height: 2160, paper: 'plain' });
+  await again.ink();
+  expect(inOrder(again.page, again.visible()).map((d) => nameOf(d.stroke.id)).join('')).toBe('zahbPinm');
+});
+
+test('any run of moves keeps every key sortable, and changes nothing but the order', async () => {
+  const { stacked } = await import('../src/ink/stack');
+  await fc.assert(fc.asyncProperty(fc.array(fc.tuple(fc.nat(9), fc.nat(9), fc.constantFrom('front', 'forward', 'backward', 'back')), { maxLength: 40 }), async (moves) => {
+    const { store, save } = memory();
+    const s = await DocumentSession.open(store, save, 'item', { width: 1620, height: 2160, paper: 'plain' });
+    await s.ink();
+    for (let i = 0; i < 6; i++) { s.addStroke(line(100 + i), 'pen', pen); s.place([{ kind: 'image', file: 'f'.repeat(64), sheet: 1, title: 'f', x: 0, y: 0, w: 300, h: 300 }]); }
+    for (const [a, b, how] of moves) {
+      const list = stacked(s.page, s.visible()), some = [...new Set([list[a]!, list[b]!])];
+      const ids = (l: typeof list) => l.map((d) => d.stroke.id.split('~')[0]), was = ids(list), chosen = new Set(ids(some));
+      const done = s.arrange(some, how), now = ids(stacked(s.page, s.visible()));
+      expect([...now].sort()).toEqual([...was].sort());
+      // The others keep their order, and so do those that moved.
+      expect(now.filter((i) => !chosen.has(i))).toEqual(was.filter((i) => !chosen.has(i)));
+      expect(now.filter((i) => chosen.has(i))).toEqual(was.filter((i) => chosen.has(i)));
+      if (how === 'front') expect(chosen.has(now.at(-1))).toBe(true);
+      if (how === 'back') expect(chosen.has(now[0])).toBe(true);
+      if (done && how === 'forward' && some.length === 1) expect(now.indexOf([...chosen][0])).toBe(was.indexOf([...chosen][0]) + 1);
+    }
+  }), { numRuns: 60 });
 });

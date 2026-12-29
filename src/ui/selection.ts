@@ -2,13 +2,14 @@ import { boxOnScreen, toPage, toScreen } from '../ink/place';
 import { boundsOf, type Bounds, union } from '../ink/brush';
 import { inOrder, isInk, paintDrawn, PAPER_COLOUR, type Drawn } from '../ink/drawn';
 import { wordAround, type Change, moved } from '../ink/select';
+import type { Arrange } from '../ink/stack';
 import type { View } from '../ink/View';
 import type { Layer } from '../model/types';
 import { askCrop } from './crop';
 import { askColour, choose } from './dialog';
 import { button, h, iconButton } from './dom';
 import type { MenuEntry } from './menu';
-import { BoxSelect, SquareDashedMousePointer, X, ClipboardCopy, Copy, CopyPlus, Crop, FileOutput, Palette, Scissors, Trash2, Type } from 'lucide';
+import { BoxSelect, BringToFront, SquareDashedMousePointer, X, ClipboardCopy, Copy, CopyPlus, Crop, FileOutput, Palette, Scissors, Trash2, Type } from 'lucide';
 import type { DocumentSession } from './session';
 
 const EDGE = 40;
@@ -50,6 +51,8 @@ export interface SelectionHost {
   tapped(at: { x: number; y: number }, add: boolean, finger: boolean): void;
   /** Right clicked, or held still. */
   menu(at: { x: number; y: number }): void;
+  /** Offers ways to move it over or under other things. */
+  arrange(at: { x: number; y: number }): void;
   /** Starts or stops adding to it with every tap. */
   gather(): void;
   closed(): void;
@@ -75,6 +78,7 @@ export class Selection {
     const { session } = to;
     const move = button('Move to page', () => void this.#toPage());
     move.disabled = session.pages.length < 2;
+    const arrange = button('Arrange', () => { const b = arrange.getBoundingClientRect(); to.arrange({ x: b.left, y: b.bottom }); });
     this.#more = button('Select more', () => to.gather());
     this.#menu = h('div', { class: 'selection-menu', role: 'toolbar', 'aria-label': 'Selected' },
       button('Cut', () => this.cut()),
@@ -83,7 +87,7 @@ export class Selection {
       button('Delete', () => this.remove(), Trash2),
       ...(ink.length === 1 && ink[0]!.picture ? [button('Crop', () => void this.#crop())] : []),
       ...(ink.some(isInk) ? [button('Colour', () => void this.#colour()), button('Convert to text', () => to.convert(this.ink.filter(isInk)))] : []),
-      button('Copy as image', () => void this.#image()),
+      arrange, button('Copy as image', () => void this.#image()),
       move, this.#more, iconButton(X, 'Deselect', () => this.close()));
     this.#outline();
     this.#box.addEventListener('pointerdown', this.#down);
@@ -139,6 +143,12 @@ export class Selection {
 
   cut(): void { this.to.copy(this.ink); this.remove(); }
   copy(): void { this.to.copy(this.ink); this.to.say('Copied. Paste is in More, and in the menu on the page.'); }
+  /** Moves it over or under other things. */
+  arrange(how: Arrange): void {
+    const now = this.to.session.arrange(this.ink, how), up = how === 'front' || how === 'forward';
+    if (now) this.#hold(now);
+    else this.to.say(how === 'front' ? 'It is at the front already.' : how === 'back' ? 'It is at the back already.' : `Nothing that touches it is ${up ? 'in front of' : 'behind'} it.`);
+  }
   duplicate(): void { this.#hold(this.to.session.paste(this.ink, 40, 40)); }
 
   /** Whether a spot in the window is on it. */
@@ -148,7 +158,7 @@ export class Selection {
   }
 
   /** What can be done with it, for a right click. `word` chooses the whole word, where there is one line. */
-  entries(paste: MenuEntry[], word: (() => void) | null): MenuEntry[] {
+  entries(at: { x: number; y: number }, paste: MenuEntry[], word: (() => void) | null): MenuEntry[] {
     const { session, convert } = this.to, some = this.ink.some(isInk);
     return [
       { label: 'Cut', run: () => this.cut(), node: Scissors, keys: 'Ctrl+X' },
@@ -161,6 +171,7 @@ export class Selection {
       ...(word ? [{ label: 'Select whole word', run: word, node: BoxSelect }] : []),
       ...(some ? [{ label: 'Colour', run: () => void this.#colour(), node: Palette }, { label: 'Convert to text', run: () => convert(this.ink.filter(isInk)), node: Type }] : []),
       ...(this.ink.length === 1 && this.ink[0]!.picture ? [{ label: 'Crop', run: () => void this.#crop(), node: Crop }] : []),
+      { label: 'Arrange', run: () => this.to.arrange(at), node: BringToFront },
       { label: 'Copy as image', run: () => void this.#image(), node: ClipboardCopy },
       { label: 'Move to page', run: () => void this.#toPage(), node: FileOutput, off: session.pages.length < 2 },
       'line',
