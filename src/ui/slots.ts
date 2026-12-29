@@ -1,6 +1,6 @@
 import { Feather, Highlighter, PaintbrushVertical, Pen, PenLine, PenTool, Pencil, PencilLine, SprayCan, type IconNode } from 'lucide';
 import { BRUSH_VERSION, type Brush } from '../ink/brush';
-import { colourName, COLOURS, isColour, stepOf, thickest, thinnest, TOOLS, widthAt, widthText } from '../model/tools';
+import { colourName, COLOURS, FAINTEST, isColour, percent, stepOf, thickest, thinnest, TOOLS, usualOpacity, widthAt, widthText } from '../model/tools';
 import type { Tool } from '../model/types';
 import { recall, remember } from './context';
 
@@ -9,10 +9,11 @@ export const TOOL_ICONS: Record<Tool, IconNode> = {
   brush: PaintbrushVertical, calligraphy: Feather, highlighter: Highlighter, shader: SprayCan,
 };
 
-export interface Slot { tool: Tool; /** In page units. */ width: number; color: string }
+export interface Slot { tool: Tool; /** In page units. */ width: number; color: string; /** Left out for what is usual for the tool. */ opacity?: number }
 
 const isSlot = (s: Slot | undefined): s is Slot =>
-  !!s && s.tool in TOOLS && s.width >= thinnest(s.tool) && s.width <= thickest(s.tool) && isColour(s.color);
+  !!s && s.tool in TOOLS && s.width >= thinnest(s.tool) && s.width <= thickest(s.tool) && isColour(s.color)
+  && (s.opacity === undefined || (s.opacity >= FAINTEST && s.opacity <= 1));
 
 /** Before there was a slider, a pen kept 0, 1 or 2 for thin, medium or thick. */
 function upToDate(s: Slot & { size?: number } | undefined): Slot | undefined {
@@ -20,8 +21,9 @@ function upToDate(s: Slot & { size?: number } | undefined): Slot | undefined {
   return { tool: s.tool, width: TOOLS[s.tool].sizes[s.size ?? 1] ?? 0, color: s.color };
 }
 
-/** Another tool, just as far along its own slider. A marker as thin as a fineliner would not be a marker. */
-export const withTool = (s: Slot, tool: Tool): Slot => ({ ...s, tool, width: widthAt(tool, stepOf(s.tool, s.width)) });
+/** Another tool, just as far along its own slider. A marker as thin as a fineliner would not be a marker, and a fineliner as faint as a shader could not be read. */
+export const withTool = (s: Slot, tool: Tool): Slot => ({ tool, width: widthAt(tool, stepOf(s.tool, s.width)), color: s.color });
+export function withOpacity({ opacity: _, ...s }: Slot, to: number): Slot { return to === usualOpacity(s.tool) ? s : { ...s, opacity: to }; }
 
 /** Two pens, each remembering its own tool, thickness and colour. */
 export function readSlots(phone: boolean): [Slot, Slot] {
@@ -36,6 +38,6 @@ export function readSlots(phone: boolean): [Slot, Slot] {
 export const saveSlots = (slots: readonly Slot[]) => remember('slots', slots);
 
 export const brushOf = (s: Slot): Brush =>
-  ({ tool: s.tool, color: s.color, size: s.width, brushVersion: BRUSH_VERSION });
+  ({ tool: s.tool, color: s.color, size: s.width, brushVersion: BRUSH_VERSION, ...(s.opacity === undefined ? {} : { opacity: s.opacity }) });
 
-export const slotName = (s: Slot) => `${TOOLS[s.tool].name}, ${widthText(s.width)}, ${colourName(s.color).toLowerCase()}`;
+export const slotName = (s: Slot) => `${TOOLS[s.tool].name}, ${widthText(s.width)}, ${colourName(s.color).toLowerCase()}${s.opacity === undefined ? '' : `, ${percent(s.opacity)}`}`;

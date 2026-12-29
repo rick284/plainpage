@@ -22,6 +22,12 @@ export const thickest = (tool: Tool) => TOOLS[tool].sizes[2] * 2;
 /** Each step of the slider, 0 to 100, is the same change to the eye, so thin lines are as easy to set as thick ones. */
 export const widthAt = (tool: Tool, step: number) => Math.round(thinnest(tool) * (thickest(tool) / thinnest(tool)) ** (step / 100) * 100) / 100;
 export const stepOf = (tool: Tool, width: number) => Math.round((100 * Math.log(width / thinnest(tool))) / Math.log(thickest(tool) / thinnest(tool)));
+/** How solid each tool is unless it is set otherwise, from 0 to 1. */
+export const usualOpacity = (tool: Tool) => (tool === 'highlighter' ? 0.45 : tool === 'shader' ? 0.12 : 1);
+export const opacityOf = (s: { tool: Tool; opacity?: number }) => s.opacity ?? usualOpacity(s.tool);
+/** Fainter than this could not be found again on the page. */
+export const FAINTEST = 0.05;
+export const percent = (part: number) => `${Math.round(part * 100)}%`;
 /** On paper, where nine page units are a millimetre. */
 export const widthText = (width: number) => `${(width / 9).toFixed(width < 9 ? 2 : 1)} mm`;
 

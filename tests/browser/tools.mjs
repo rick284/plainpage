@@ -340,7 +340,14 @@ await check('more colours: shades, strong ones and any other, kept by the pen an
   assert.equal(await page.getByRole('button', { name: 'Bright red', exact: true }).getAttribute('aria-pressed'), 'true');
   await tap('More colours');
   await page.getByRole('button', { name: 'Bright red, used lately' }).waitFor();
-  await page.locator('.other input').fill('#12ab9f');
+  // By dragging: right and up is stronger and brighter, and the bar changes the hue.
+  const code = page.getByLabel('Colour code'), slideTo = async (name, x, y) => { const b = await page.getByRole('slider', { name, exact: true }).boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + b.width * x, b.y + b.height * y, { steps: 5 }); await page.mouse.up(); };
+  await slideTo('Hue', 1 / 3, 0.5); await slideTo('Shade', 2, -1); await shot('colour-box');
+  assert.match(await code.inputValue(), /^#0[0-2]FF0[0-2]$/);
+  await slideTo('Shade', 0.5, 0.5); const [r, g, v] = (await code.inputValue()).slice(1).match(/../g).map((x) => parseInt(x, 16));
+  assert.ok(Math.abs(g - 128) < 4 && Math.abs(r - 64) < 6 && Math.abs(v - 64) < 6, `${r} ${g} ${v}`);
+  await page.getByRole('slider', { name: 'Shade' }).press('ArrowUp'); assert.ok(parseInt((await code.inputValue()).slice(3, 5), 16) > g);
+  await code.fill('12ab9f'); await tap('Use this colour');
   await page.locator('dialog').waitFor({ state: 'detached' });
   await page.keyboard.press('Escape');
   await draw(300, 500); await settled();
@@ -348,6 +355,29 @@ await check('more colours: shades, strong ones and any other, kept by the pen an
   await penAway();
   await usePen('B'); await tapPen('B'); await tap('Black');
   await page.keyboard.press('Escape');
+});
+
+await check('opacity: a slider for every tool, kept with the pen and the ink, and what lies under shows through', async () => {
+  await newNote(); await usePen('B');
+  const set = async (n) => { await tapPen('B'); await page.getByLabel('Opacity').fill(String(n)); await page.keyboard.press('Escape'); };
+  const at = (x, y) => page.evaluate(([x, y]) => { const c = document.querySelector('.paper'), b = c.getBoundingClientRect(); return c.getContext('2d').getImageData((x - b.left) * devicePixelRatio, (y - b.top) * devicePixelRatio, 1, 1).data[0]; }, [x, y]);
+  await tapPen('B'); await tap('Marker'); await tap('Black'); await page.getByLabel('Thickness').fill('60'); await page.keyboard.press('Escape');
+  await drag([[300, 200], [600, 200]]); await settled(); const full = await at(450, 200), paper = await at(450, 260);
+  await set(50); await drag([[300, 300], [600, 300], [600, 340], [450, 340], [450, 260]]); await settled();
+  const half = await at(400, 300); assert.ok(Math.abs(half - (full + paper) / 2) < 4, `${full} ${half} ${paper}`);
+  assert.equal(await at(450, 300), half, 'one line crossing itself is no darker');
+  await drag([[350, 250], [350, 400]]); await settled(); assert.ok(await at(350, 300) < half - 20, 'another line over it is');
+  assert.match(await page.getByRole('button', { name: /^Pen B: / }).getAttribute('aria-label'), /50%/);
+  await page.reload(); await page.waitForSelector('.document'); await settled(); await page.waitForTimeout(400);
+  assert.equal(await at(400, 300), half, 'kept');
+  // Every tool has it, starting from its own.
+  await usePen('B'); await tapPen('B');
+  for (const [tool, usual] of [['Fineliner', 100], ['Ballpoint', 100], ['Marker', 100], ['Pencil', 100], ['Mechanical pencil', 100], ['Brush', 100], ['Calligraphy', 100], ['Highlighter', 45], ['Shader', 12]]) { await page.getByRole('button', { name: tool, exact: true }).click(); assert.equal(await page.getByLabel('Opacity').inputValue(), String(usual), tool); }
+  await page.keyboard.press('Escape');
+  await set(60); await drag([[700, 200], [1000, 200]]); await settled(); const strong = await at(850, 200); await set(12); await drag([[700, 300], [1000, 300]]); await settled(); assert.ok(strong < await at(850, 300) - 40);
+  await tapPen('B'); await tap('Pencil'); await page.getByLabel('Thickness').fill('100'); await page.getByLabel('Opacity').fill('40'); await shot('opacity'); await page.keyboard.press('Escape');
+  await drag([[700, 400], [1000, 400]]); await tapPen('B'); await page.getByLabel('Opacity').fill('100'); await page.keyboard.press('Escape'); await drag([[700, 460], [1000, 460]]); await penAway(); await shot('opacity-page');
+  await usePen('B'); await tapPen('B'); await tap('Ballpoint'); await page.keyboard.press('Escape');
 });
 
 await check('highlighter goes under ink, and one stroke crossing itself does not darken', async () => {
@@ -1013,6 +1043,9 @@ await check('phone: opens to read, writes on request, and the writing strip land
   await tapPen('A');
   assert.deepEqual((await page.locator('.panel .choices button').allTextContents()).slice(0, 2), ['Fineliner', 'Highlighter']);
   await shot('phone-panel');
+  await tap('More colours'); await shot('phone-colours');
+  { const b = await page.locator('dialog').boundingBox(), box = await page.getByRole('slider', { name: 'Shade' }).boundingBox(); assert.ok(box.x >= b.x && box.x + box.width <= b.x + b.width && b.width <= 412); }
+  await page.keyboard.press('Escape');
   await context.close();
 });
 

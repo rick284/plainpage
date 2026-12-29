@@ -255,6 +255,7 @@ Built in the spec's order. **PDF, photos, Word, Google Docs, slides, sheets, web
 | Signing in with Google works on both devices | Owner, 29 December: Surface and phone both connected |
 | The calendar shows real events; adding, moving and editing work | Owner, 29 December: synced, can add, move and edit |
 | Deleting an event works, and asks first | |
+| The colour box follows the pen and a finger, and faint pens and pencils build up shading well | |
 | Arrange: a photo in front of and behind real handwriting, and the same order on the other device | |
 | Both pencils look and shade like pencils, with the real pen | |
 | Dragging events with the mouse, the pen and a finger; the right-click and held-finger menu; colours show in Google Calendar | |

@@ -460,6 +460,7 @@ export class DocumentSession {
       added: [this.#tie(this.#over(toDrawn({
         id: ulid(), page: page.id, layer: this.layer.id, input,
         tool: brush.tool, color: brush.color, size: brush.size, brushVersion: brush.brushVersion,
+        ...(brush.opacity === undefined ? {} : { opacity: brush.opacity }),
         seed: Math.floor(Math.random() * 2 ** 31), points: encodePoints(points),
       })))],
     }]);

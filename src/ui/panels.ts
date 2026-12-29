@@ -3,13 +3,13 @@ import { askColour } from './dialog';
 import { Eye, EyeOff, Trash2, Palette, SlidersHorizontal } from 'lucide';
 import { dayOf } from '../calendar/times';
 import { isPlanner, kindOf, readPlanner, writePlanner } from '../model/planner';
-import { colourName, COLOURS, PAPERS, stepOf, TOOLS, widthAt, widthText } from '../model/tools';
+import { colourName, COLOURS, FAINTEST, opacityOf, PAPERS, percent, stepOf, TOOLS, widthAt, widthText } from '../model/tools';
 import type { Tool } from '../model/types';
 import { button, h, iconButton, swatch } from './dom';
 import type { DocumentSession } from './session';
 import { outlinesOf, paintOutlines } from '../ink/brush';
 import { PAPER_COLOUR } from '../ink/drawn';
-import { brushOf, TOOL_ICONS, withTool, type Slot } from './slots';
+import { brushOf, TOOL_ICONS, withOpacity, withTool, type Slot } from './slots';
 
 /** One small panel beside the toolbar. Opening another, or touching anything else, closes it. */
 export class Panel {
@@ -83,6 +83,8 @@ function sample(slot: Slot, scale: number): HTMLCanvasElement {
   const ctx = canvas.getContext('2d')!, brush = brushOf(slot);
   ctx.fillStyle = PAPER_COLOUR;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // Something behind it, to show how much comes through.
+  if (opacityOf(slot) < 1) { ctx.fillStyle = '#1F1E1C'; ctx.fillRect((wide / 2 - 1) * k, 0, 2 * k, canvas.height); }
   ctx.setTransform(k * scale, 0, 0, k * scale, 0, 0);
   const points = Array.from({ length: 41 }, (_, i) => ({ x: (32 + (i * (wide - 64)) / 40) / scale, y: (high / 2 - 8 * Math.sin((i / 40) * Math.PI * 2)) / scale, pressure: 0.5, tiltX: 0, tiltY: 0, t: i * 12 }));
   paintOutlines(ctx, outlinesOf(points, brush, 'pen'), brush);
@@ -99,20 +101,26 @@ export function penPanel(slot: Slot, phone: boolean, scale: number, change: (slo
   const follow = pressed(button('Follow printed words', () => { const on = !recall('follow-words', true); remember('follow-words', on); pressed(follow, on); }), recall('follow-words', true));
   const wide = h('output', {}, widthText(slot.width)), line = h('div', {}, sample(slot, scale));
   const slider = h('input', { type: 'range', min: '0', max: '100', value: String(stepOf(slot.tool, slot.width)), 'aria-label': 'Thickness', 'aria-valuetext': widthText(slot.width) });
-  const now = (): Slot => ({ ...slot, width: widthAt(slot.tool, slider.valueAsNumber) });
-  slider.addEventListener('input', () => {
+  const solid = h('output', {}, percent(opacityOf(slot)));
+  const strength = h('input', { type: 'range', min: String(FAINTEST * 100), max: '100', value: String(Math.round(opacityOf(slot) * 100)), 'aria-label': 'Opacity', 'aria-valuetext': percent(opacityOf(slot)) });
+  // The thickness is only worked out again if it was moved, so setting one never nudges the other.
+  const now = (): Slot => withOpacity(slider.valueAsNumber === stepOf(slot.tool, slot.width) ? slot : { ...slot, width: widthAt(slot.tool, slider.valueAsNumber) }, strength.valueAsNumber / 100);
+  const slide = () => {
     const next = now();
+    solid.textContent = percent(opacityOf(next));
+    strength.setAttribute('aria-valuetext', percent(opacityOf(next)));
     wide.textContent = widthText(next.width);
     slider.setAttribute('aria-valuetext', widthText(next.width));
     line.replaceChildren(sample(next, scale));
     sliding(next);
-  });
-  slider.addEventListener('change', () => change(now()));
+  };
+  for (const s of [slider, strength]) { s.addEventListener('input', slide); s.addEventListener('change', () => change(now())); }
   return [
     h('h2', {}, 'Pen'),
     h('div', { class: 'choices' }, ...tools.map((t) => pressed(button(TOOLS[t].name, () => change(withTool(slot, t)), TOOL_ICONS[t]), t === slot.tool))),
     ...(slot.tool === 'highlighter' ? [h('div', { class: 'rows' }, follow)] : []),
     h('h2', {}, 'Thickness: ', wide), line, slider,
+    h('h2', {}, 'Opacity: ', solid), strength,
     h('h2', {}, `Colour: ${colourName(slot.color).toLowerCase()}`),
     h('div', { class: 'choices colours' }, ...near.map(([name, c]) => pressed(
       h('button', { type: 'button', class: 'icon', 'aria-label': name, title: name, onclick: () => change({ ...slot, color: c }) }, swatch(c)), c === slot.color))),

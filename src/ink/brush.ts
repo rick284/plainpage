@@ -1,5 +1,6 @@
 import { getStroke } from 'perfect-freehand';
 import type { InkPoint, InputKind, Tool } from '../model/types';
+import { opacityOf } from '../model/tools';
 import { COATS, grain, graphite, LEVELS } from './grain';
 
 export interface Bounds { x0: number; y0: number; x1: number; y1: number }
@@ -8,6 +9,7 @@ export interface Brush {
   tool: Tool;
   color: string;
   size: number;
+  opacity?: number;
   brushVersion: number;
 }
 type Look = Pick<Brush, 'tool' | 'size' | 'brushVersion'>;
@@ -153,11 +155,11 @@ export function outlinesOf(points: readonly InkPoint[], look: Look, input: Input
 }
 
 /** Draws a stroke. The context must already be scaled to page units. */
-export function paintOutlines(ctx: CanvasRenderingContext2D, outlines: readonly Outline[], brush: Pick<Brush, 'tool' | 'color'>): void {
+export function paintOutlines(ctx: CanvasRenderingContext2D, outlines: readonly Outline[], brush: Pick<Brush, 'tool' | 'color' | 'opacity'>): void {
   ctx.save();
   // Each stroke is one filled shape, so a line crossing itself does not darken.
-  if (brush.tool === 'highlighter') { ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.45; }
-  if (brush.tool === 'shader') { ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.12; }
+  if (brush.tool === 'highlighter' || brush.tool === 'shader') ctx.globalCompositeOperation = 'multiply';
+  ctx.globalAlpha = opacityOf(brush);
   for (const { path, level, coat } of outlines) {
     ctx.fillStyle = coat !== undefined ? graphite(ctx, brush.color, coat) : level === null ? brush.color : grain(ctx, brush.color, level);
     ctx.fill(path);

@@ -77,8 +77,18 @@ dialog button.main:disabled { background: none; color: var(--ink-2); }
 .palette { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; margin-bottom: calc(1.5 * var(--u)); }
 .palette button { min-width: 0; min-height: 32px; padding: 0; border: 1px solid var(--rule); }
 .palette button[aria-pressed='true'] { position: relative; z-index: 1; outline: 2px solid var(--ink); outline-offset: 1px; }
-.other { flex: 1; display: flex; align-items: center; gap: var(--u); min-height: var(--hit); cursor: pointer; }
-dialog .other input { width: 48px; min-height: 32px; height: 32px; padding: 2px; margin: 0; cursor: pointer; }
+/* Colours are the one place where one runs into another, because that is what they are for. */
+.colour-box { display: grid; gap: var(--u); margin-bottom: calc(1.5 * var(--u)); }
+.field { position: relative; touch-action: none; cursor: crosshair; border: 1px solid var(--rule); }
+.field canvas { display: block; width: 100%; height: 100%; }
+.shades { height: 176px; }
+.hues { height: var(--hit); }
+.spot { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border: 2px solid var(--ink); outline: 2px solid #fff; outline-offset: -4px; pointer-events: none; }
+.hues .spot { height: 100%; margin-top: 0; top: 0 !important; }
+.using { display: flex; flex-wrap: wrap; gap: var(--u); align-items: stretch; }
+.chosen-colour { flex: 1; min-width: 48px; min-height: var(--hit); border: 1px solid var(--rule); }
+dialog .using .main { flex: 1 0 100%; }
+dialog .using input { width: 104px; margin: 0; }
 .size-name { display: flex; justify-content: space-between; align-items: baseline; }
 .size-name h2 { margin-bottom: var(--u); }
 .sizes { display: grid; grid-template-columns: repeat(5, auto); }

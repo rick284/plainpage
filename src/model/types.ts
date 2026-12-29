@@ -101,6 +101,8 @@ export interface Stroke {
   tool: Tool;
   color: string;
   size: number;
+  /** How solid it is, up to 1. Left out for what is usual for the tool. */
+  opacity?: number;
   brushVersion: number;
   seed: number;
   input: InputKind;

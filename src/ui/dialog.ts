@@ -3,6 +3,7 @@ import { paperSample } from '../ink/drawn';
 import { kindOf } from '../model/planner';
 import { colourName, COLOURS, isColour, PAPERS, SHADED, STRONG } from '../model/tools';
 import { recall, remember } from './context';
+import { colourBox } from './colourbox';
 import { button, h, swatch } from './dom';
 import { PlannerOptions } from './planner';
 
@@ -103,7 +104,7 @@ export async function askSize(now: number | null): Promise<number | null> {
   return answer;
 }
 
-/** Every colour there is: the nine for paper, shades, strong ones, those used lately, and any other. */
+/** Every colour there is: a box to drag in, the nine for paper, shades, strong ones and those used lately. */
 export async function askColour(now: string): Promise<string | null> {
   const recent = recall<unknown[]>('colours', []);
   const lately = (Array.isArray(recent) ? recent : []).filter(isColour).slice(0, 10);
@@ -116,13 +117,10 @@ export async function askColour(now: string): Promise<string | null> {
         return b;
       })),
     ];
-    const other = h('input', { type: 'color', value: isColour(now) ? now.toLowerCase() : '#000000' });
-    other.addEventListener('change', () => close(other.value.toUpperCase()));
     return [
-      h('div', { class: 'palettes' },
+      h('div', { class: 'palettes' }, h('h3', {}, 'Any colour'), colourBox(isColour(now) ? now : COLOURS[3][1], close),
         ...grid('For paper', COLOURS), ...grid('Shades', SHADED), ...grid('Strong', STRONG),
         ...(lately.length > 0 ? grid('Used lately', lately.map((c) => [`${colourName(c)}, used lately`, c] as const)) : [])),
-      h('label', { class: 'other' }, 'Any other colour', other),
       button('Cancel', () => close(null)),
     ];
   });

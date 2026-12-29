@@ -1,4 +1,5 @@
 import type { InkPoint, InputKind } from '../model/types';
+import { opacityOf } from '../model/tools';
 import { boundsOf, outlinesOf, paintOutlines, reachOf, type Bounds, type Brush } from './brush';
 import type { Gestures } from './gestures';
 import type { InkOptions, InkSurface, InkSurfaceEvents, Placing, PointedAt } from './InkSurface';
@@ -114,9 +115,9 @@ export class WebInkSurface implements InkSurface {
     const at = this.#over, { mode, reading } = this.#options, s = this.#tip.style;
     this.#tip.hidden = !at || reading || this.#erasing !== null || this.#live?.kind === 'draw';
     if (!at || this.#tip.hidden) return;
-    const ring = mode === 'erase', draws = mode === 'draw', { tool, color, size } = this.brush;
+    const ring = mode === 'erase', draws = mode === 'draw', { color, size } = this.brush;
     const wide = ring ? 2 * ERASER_PEN : draws ? Math.max(LEAST_DOT, size * this.#place.scale) : LEAST_DOT;
-    this.#tip.className = `tip${ring ? ' ring' : draws && (tool === 'highlighter' || tool === 'shader') ? ' soft' : ''}`;
+    this.#tip.className = `tip${ring ? ' ring' : draws && opacityOf(this.brush) < 1 ? ' soft' : ''}`;
     s.width = s.height = `${wide}px`;
     s.background = ring ? 'none' : draws ? color : '#1F1E1C';
     // White would not show on the page.
@@ -588,7 +589,7 @@ export class WebInkSurface implements InkSurface {
   // See-through ink would show twice as dark for that moment, so it is cleared at once.
   #clearSoon(): void {
     clearTimeout(this.#clearTimer);
-    if (this.#canvas.style.mixBlendMode) { this.#clear(); return; }
+    if (opacityOf(this.brush) < 1) { this.#clear(); return; }
     this.#clearTimer = window.setTimeout(() => { if (!this.#live) this.#clear(); }, 50);
   }
 }
