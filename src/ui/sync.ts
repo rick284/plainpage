@@ -47,6 +47,7 @@ const PROBLEMS: Record<string, string> = {
   expired: 'That sign-in took too long or was opened twice. Try again.',
   refused: 'Google did not complete the sign-in. Try again and allow access.',
   google: 'Google did not answer as expected. Try again.',
+  secret: 'Google does not accept the client secret. Copy it again from Google into GOOGLE_CLIENT_SECRET in Netlify, deploy again, then connect.',
   'not-owner': 'That Google account is not the owner of this app.',
   'no-refresh': 'Google did not give a lasting sign-in. Try again.',
   scopes: 'Some permissions were left unticked. Sign in again and allow all of them.',
@@ -58,7 +59,7 @@ export function signInProblem(result: URLSearchParams): string | null {
   const error = result.get('error');
   if (!error) return null;
   if (error === 'no-owner') return `Your Google account ID is ${result.get('sub')}. Save it in Netlify as OWNER_GOOGLE_SUB, deploy again, then connect.`;
-  return `${PROBLEMS[error] ?? PROBLEMS['google']!} ${result.get('missing') ?? ''}`.trim();
+  return `${PROBLEMS[error] ?? PROBLEMS['google']!} ${result.get('missing') ?? ''}`.trim() + (result.get('why') ? ` (${result.get('why')})` : '');
 }
 
 /** Uses the sign-in this device already has, or goes to Google for one. Returns a problem to show, if any. */

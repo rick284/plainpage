@@ -157,7 +157,12 @@ export async function authCallback(req: Request, deps: Deps): Promise<Response> 
   } catch {
     return fail({ error: 'google' });
   }
-  if (!reply.ok) return fail({ error: 'google' });
+  if (!reply.ok) {
+    // Google's reason is a fixed word, never anything secret. Only that word is passed on.
+    const { error } = (await reply.json().catch(() => ({}))) as { error?: unknown };
+    const why = typeof error === 'string' && /^[a-z_]{1,40}$/.test(error) ? error : `status_${reply.status}`;
+    return fail(why === 'invalid_client' ? { error: 'secret' } : { error: 'google', why });
+  }
   const tokens = (await reply.json()) as { refresh_token?: string; id_token?: string; access_token?: string; scope?: string };
 
   const sub = readSub(tokens.id_token, config.clientId, deps.now());

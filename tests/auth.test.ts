@@ -151,3 +151,11 @@ test('missing settings are named', async () => {
   const to = (await authStart(new Request(`${ORIGIN}/api/auth-start`), deps)).headers.get('location')!;
   expect(to).toContain('error=settings&missing=TOKEN_KEY');
 });
+
+test('what Google objects to is said, but only as one plain word', async () => {
+  const says = async (body: string, status: number) => { deps.fetch = (async () => new Response(body, { status })) as unknown as typeof fetch; return (await signIn()).to; };
+  expect(await says('{"error":"invalid_client","error_description":"Unauthorized"}', 401)).toMatch(/error=secret$/);
+  expect(await says('{"error":"redirect_uri_mismatch"}', 400)).toMatch(/error=google&why=redirect_uri_mismatch$/);
+  expect(await says('{"error":"<b>odd</b>"}', 500)).toMatch(/error=google&why=status_500$/);
+  expect(saved.size).toBe(0);
+});
