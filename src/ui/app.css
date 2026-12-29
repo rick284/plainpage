@@ -255,7 +255,7 @@ input[type='range']::-webkit-slider-thumb { appearance: none; width: 24px; heigh
 .selection { position: absolute; border: 1px dashed var(--ink); touch-action: none; cursor: move; }
 .selection .lifted { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .selection.adding { pointer-events: none; }
-.selection.adding .handle { display: none; }
+.selection.adding .handle, .selection.fine.adding .around { display: none; }
 .held { position: absolute; border: 1px solid var(--ink); pointer-events: none; }
 .handle { position: absolute; width: 40px; height: 40px; touch-action: none; }
 .handle::after { content: ''; position: absolute; inset: 14px; background: var(--paper); border: 1px solid var(--ink); }
@@ -263,7 +263,7 @@ input[type='range']::-webkit-slider-thumb { appearance: none; width: 24px; heigh
 .handle.ne { right: -20px; top: -20px; cursor: nesw-resize; }
 .handle.se { right: -20px; bottom: -20px; cursor: nwse-resize; }
 .handle.sw { left: -20px; bottom: -20px; cursor: nesw-resize; }
-.handle.turn { left: calc(50% - 20px); top: -52px; cursor: grab; }
+.handle.turn { left: calc(50% - 20px); top: -52px; cursor: url('/turn.svg') 14 14, grab; }
 .handle.turn::after { background: var(--ink); }
 /* The whole of each side can be held. The corners and the turning handle lie over the ends of these. */
 .handle.n, .handle.s { left: 20px; right: 20px; width: auto; height: 28px; cursor: ns-resize; }
@@ -278,6 +278,20 @@ input[type='range']::-webkit-slider-thumb { appearance: none; width: 24px; heigh
 .handle.s::after { bottom: 16px; }
 .handle.e::after { right: 16px; }
 .handle.w::after { left: 16px; }
+/* Except on the phone, just outside a corner turns. The corner itself still resizes. */
+.around { display: none; }
+.selection.fine .around { display: block; position: absolute; width: 50px; height: 50px; touch-action: none; }
+.around.nw { left: -38px; top: -38px; }
+.around.ne { right: -38px; top: -38px; }
+.around.se { right: -38px; bottom: -38px; }
+.around.sw { left: -38px; bottom: -38px; }
+.selection.fine .handle:is(.nw, .ne, .se, .sw) { width: 24px; height: 24px; }
+.selection.fine .handle:is(.nw, .ne, .se, .sw)::after { inset: 6px; }
+.selection.fine .handle:is(.nw, .sw) { left: -12px; }
+.selection.fine .handle:is(.ne, .se) { right: -12px; }
+.selection.fine .handle:is(.nw, .ne) { top: -12px; }
+.selection.fine .handle:is(.se, .sw) { bottom: -12px; }
+.around, .selection.turning, .selection.turning * { cursor: url('/turn.svg') 14 14, grab; }
 /* Clear of the picture's edges, so that the corners can be held. */
 .crop { position: relative; margin: 0 auto calc(3 * var(--u)); overflow: hidden; }
 .crop canvas { display: block; width: 100%; background: #FFFFFF; }

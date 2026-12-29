@@ -10,7 +10,7 @@ import { extname, join } from 'node:path';
 export const { chromium } = createRequire(import.meta.url)('playwright');
 export const shots = process.env.SHOTS;
 const csp = /Content-Security-Policy = "(.*)"/.exec(readFileSync('netlify.toml', 'utf8'))[1];
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain' };
 /** Files to serve in place of the built ones, as if a newer version had been published. */
 export const published = new Map();
 export const server = createServer((req, res) => {

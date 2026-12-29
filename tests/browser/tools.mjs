@@ -783,6 +783,35 @@ const twist = async (x, y, { dx = 0, dy = 0, spread = 1, angle = 0, reach = 70, 
   await touch('touchEnd'); await settled();
 };
 
+await check('just outside a corner of what is chosen turns it, with arrows; the corner itself resizes', async () => {
+  await newNote(); await usePen('B'); await draw(500, 400); await draw(500, 440); await tap('Lasso'); await loop(470, 350, 170, 130);
+  await page.waitForSelector('.selection'); await page.mouse.move(100, 700); await settled();
+  const box = () => page.locator('.selection').boundingBox();
+  const cursor = (x, y) => page.evaluate(([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor, [x, y]);
+  let b = await box();
+  const corners = [[b.x, b.y, -1, -1], [b.x + b.width, b.y, 1, -1], [b.x + b.width, b.y + b.height, 1, 1], [b.x, b.y + b.height, -1, 1]];
+  for (const [x, y, h, v] of corners) {
+    assert.match(await cursor(x, y), /resize/);
+    assert.match(await cursor(x + h * 24, y + v * 24), /turn\.svg/);
+    assert.equal(await cursor(x - h * 25, y - v * 25), 'move');
+  }
+  assert.equal(await page.evaluate(async () => (await fetch('/turn.svg')).headers.get('content-type')), 'image/svg+xml');
+  // A quarter turn, held from outside the bottom right corner.
+  const [cx, cy] = [b.x + b.width / 2, b.y + b.height / 2], r = [b.width / 2 + 24, b.height / 2 + 24];
+  await page.mouse.move(cx + r[0], cy + r[1]); await page.mouse.down();
+  for (let i = 1; i <= 9; i++) { const a = (i * Math.PI) / 18; await page.mouse.move(cx + r[0] * Math.cos(a) - r[1] * Math.sin(a), cy + r[0] * Math.sin(a) + r[1] * Math.cos(a)); if (i === 4) { assert.match(await page.locator('.selection').evaluate((e) => getComputedStyle(e).cursor), /turn\.svg/); await shot('corner-turning'); } }
+  await page.mouse.up(); await settled();
+  const now = await box();
+  assert.ok(now.height > now.width, JSON.stringify([b, now]));
+  assert.ok(Math.abs(now.x + now.width / 2 - cx) < 3 && Math.abs(now.y + now.height / 2 - cy) < 3, 'about its middle');
+  // A finger a little way off a corner resizes, as before.
+  const [fx, fy] = [now.x + now.width + 16, now.y + now.height + 16];
+  await fingers([[fx, fy, fx + 60, fy + 60]]); await settled();
+  const big = await box();
+  assert.ok(big.height > now.height + 20 && big.height > big.width, JSON.stringify([now, big]));
+  await shot('corner-after');
+});
+
 await check('turning: any amount, ink lands under the pen, circling works there, and it straightens', async () => {
   await newNote(); await usePen('B');
   await penAway();

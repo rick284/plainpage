@@ -325,7 +325,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     selection?.close();
     swapping = false;
     byWord = words;
-    selection = new Selection({
+    selection = new Selection({ phone,
       stage, view, session, moved, say,
       copy(list) {
         clip = [...list];

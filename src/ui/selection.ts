@@ -16,6 +16,7 @@ const LARGEST = 4096;
 /** On screen. Anything smaller could not be held between its own corners. */
 const LEAST = 64;
 const TAP = 6;
+const FINGER = 20;
 /** With more lines than this, each is not outlined. */
 const MOST_OUTLINED = 300;
 const STILL: Change = { cx: 0, cy: 0, scale: 1, angle: 0, dx: 0, dy: 0 };
@@ -37,6 +38,7 @@ export function picture(ink: readonly Drawn[], layers: Layer[], area: Bounds, sc
 export interface SelectionHost {
   stage: HTMLElement;
   view: View;
+  phone: boolean;
   session: DocumentSession;
   /** The page moved under the selection. */
   moved(): void;
@@ -67,6 +69,8 @@ export class Selection {
 
   constructor(private readonly to: SelectionHost, private ink: Drawn[]) {
     this.#area = this.#measure();
+    this.#box.classList.toggle('fine', !to.phone);
+    for (const near of ['nw', 'ne', 'se', 'sw']) this.#box.append(h('div', { class: `around ${near}`, 'data-handle': 'turn', 'data-near': near }));
     for (const corner of ['n', 'e', 's', 'w', 'nw', 'ne', 'se', 'sw', 'turn']) this.#box.append(h('div', { class: `handle ${corner}`, 'data-handle': corner }));
     const { session } = to;
     const move = button('Move to page', () => void this.#toPage());
@@ -257,6 +261,14 @@ export class Selection {
     return toPage(this.to.view.place, { x: at.x - box.left, y: at.y - box.top });
   }
 
+  /** Which handle was taken hold of. A finger is broad, so it still resizes from a little way off a corner. */
+  #handle(e: PointerEvent): string | undefined {
+    const { handle, near } = (e.target as HTMLElement).dataset, a = this.#area;
+    if (!near || e.pointerType !== 'touch') return handle;
+    const p = this.#spot({ x: e.clientX, y: e.clientY }), away = FINGER / this.to.view.place.scale;
+    return Math.abs(p.x - (near.includes('w') ? a.x0 : a.x1)) <= away && Math.abs(p.y - (near.includes('n') ? a.y0 : a.y1)) <= away ? near : handle;
+  }
+
   #down = (e: PointerEvent): void => {
     e.preventDefault();
     if (this.#drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
@@ -269,8 +281,8 @@ export class Selection {
     }, side ? 0 : 500);
     this.#wandered = false;
     this.#began = { x: e.clientX, y: e.clientY };
-    const handle = (e.target as HTMLElement).dataset['handle'];
-    const at = { x: e.clientX, y: e.clientY }, a = this.#area;
+    const at = { x: e.clientX, y: e.clientY }, a = this.#area, handle = this.#handle(e);
+    this.#box.classList.toggle('turning', handle === 'turn');
     this.#box.setPointerCapture(e.pointerId);
     this.#drag = { pointer: e.pointerId, kind: !handle ? 'move' : handle === 'turn' ? 'turn' : /^[ew]$/.test(handle) ? 'across' : /^[ns]$/.test(handle) ? 'down' : 'size', ...this.#spot(at), at };
     // Corners resize about the opposite corner, and sides stretch away from the opposite side; turning is about the middle.
@@ -344,6 +356,7 @@ export class Selection {
     clearTimeout(this.#holdTimer);
     clearInterval(this.#scroller);
     this.#drag = null;
+    this.#box.classList.remove('turning');
     this.#change = STILL;
     this.#box.querySelector('.lifted')?.remove();
     const { view, session } = this.to;

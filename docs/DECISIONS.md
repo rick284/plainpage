@@ -318,3 +318,4 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - A page added after a dated one is the next day, week, month or year that the note has no page for. Set up for all pages, they count on from the page being shown.
 - Changing the hours changes only what is printed. Ink stays where it was written.
 - Typed words run across the page and not inside the boxes, so planners are best written on by hand. Events from Google Calendar are not printed on them.
+- Except on the phone, the space just outside each corner of a selection turns it and shows arrows (`public/turn.svg`, our own drawing); the corner square still resizes. The square above the box stays, since a finger cannot hover. A finger near a corner still resizes.
