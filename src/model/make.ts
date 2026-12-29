@@ -1,11 +1,11 @@
 import { ulid } from './id';
 import { orderBetween } from './order';
-import type { Id, Item, Layer, Page, TextWidth } from './types';
+import type { Id, Item, Layer, Page, Space, TextWidth } from './types';
 
 export interface PageSize { id: string; name: string; width: number; height: number; mm: readonly [number, number] }
 
 /** Page units in a millimetre, so ink and printed lines are the same real size on every paper. */
-const PER_MM = 9;
+export const PER_MM = 9;
 const paperSize = (id: string, name: string, across: number, down: number): PageSize =>
   ({ id, name, width: Math.round(across * PER_MM), height: Math.round(down * PER_MM), mm: [across, down] });
 
@@ -31,13 +31,17 @@ export const LANDSCAPE: readonly PageSize[] = PAGE_SIZES.map((s) =>
 
 export const ALL_SIZES: readonly PageSize[] = [...PAGE_SIZES, ...LANDSCAPE];
 
-export const sizeOf = (page: { width: number }): PageSize | undefined => ALL_SIZES.find((s) => s.width === page.width);
+export const sizeOf = (page: { width: number; space?: Space }): PageSize | undefined => { const width = bareWidth(page); return ALL_SIZES.find((s) => s.width === width); };
+
+/** The page without any blank margins added to it. */
+export const bareWidth = ({ width, space }: { width: number; space?: Space }): number => width - (space ? space.left + space.right : 0);
+export const bareHeight = ({ height, space }: { height: number; space?: Space }): number => height - (space ? space.top + space.bottom : 0);
 
 /** Points, 72 to the inch. Standard papers print at their true size. The two screen shapes print as wide as A4 held the same way. */
-export function printSize(page: { width: number; height: number }): { width: number; height: number } {
+export function printSize(page: { width: number; height: number; space?: Space }): { width: number; height: number } {
   const size = sizeOf(page);
   const screen = !size || size.name === PHONE_PAGE.name || size.name === SURFACE_PAGE.name;
-  const width = !screen ? (size.mm[0] * 72) / 25.4 : size && LANDSCAPE.includes(size) ? 842 : 595;
+  const bare = !screen ? (size.mm[0] * 72) / 25.4 : size && LANDSCAPE.includes(size) ? 842 : 595, width = (bare * page.width) / bareWidth(page);
   return { width, height: (width * page.height) / page.width };
 }
 

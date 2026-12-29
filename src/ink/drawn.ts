@@ -39,7 +39,7 @@ export function standIn(from: Drawn, points: InkPoint[], change: Partial<Stroke>
 
 export const PAPER_COLOUR = '#F6F3EA';
 
-type Sheet = Pick<Page, 'width' | 'height' | 'paper' | 'layers' | 'heading' | 'background'>;
+type Sheet = Pick<Page, 'width' | 'height' | 'paper' | 'layers' | 'heading' | 'background' | 'space'>;
 
 /** Everything visible in drawing order. */
 export function inOrder(page: Pick<Page, 'layers'>, ink: Iterable<Drawn>, hidden?: ReadonlySet<Id>): Drawn[] {

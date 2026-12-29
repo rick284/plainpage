@@ -4,7 +4,7 @@ import { lies, ready } from '../ink/pictures';
 import { toScreen } from '../ink/place';
 import { behindWords } from '../ink/stack';
 import { drawText, type TextLayout } from '../text/layout';
-import { printSize } from '../model/make';
+import { bareHeight, bareWidth, printSize } from '../model/make';
 import type { Page } from '../model/types';
 import { spread } from './backdrops';
 import type { PDFDocument as Source, PDFPage } from 'pdf-lib';
@@ -40,7 +40,7 @@ function layer({ width, height }: Page, white: boolean, paint: (ctx: CanvasRende
  * drawings sharp, with the ink laid on top. `pages` gives one at a time, so a long note does not fill the memory.
  */
 export async function flatPdf(title: string, pages: AsyncIterable<FlatPage>, read: (sha: string) => Promise<Blob | null>): Promise<Blob> {
-  const { BlendMode, degrees, PDFDocument, PDFString } = await import('pdf-lib');
+  const { BlendMode, degrees, PDFDocument, PDFString, rgb } = await import('pdf-lib');
   const out = await PDFDocument.create();
   out.setTitle(title);
   out.setProducer('Plainpage');
@@ -101,6 +101,15 @@ export async function flatPdf(title: string, pages: AsyncIterable<FlatPage>, rea
     sheet!.setCropBox(...edge);
     sheet!.setRotation(degrees(turn));
     out.addPage(sheet);
+    if (page.space) {
+      // What a printer trims off lies outside the page. It must not show in the margins.
+      const { left, top } = page.space, right = left + bareWidth(page), foot = top + bareHeight(page);
+      for (const [ax, ay, bx, by] of [[0, 0, page.width, top], [0, foot, page.width, page.height], [0, 0, left, page.height], [right, 0, page.width, page.height]] as const) {
+        if (bx - ax < 1 || by - ay < 1) continue;
+        const [px, py] = place(ax, ay), [qx, qy] = place(bx, by);
+        sheet!.drawRectangle({ x: Math.min(px, qx), y: Math.min(py, qy), width: Math.abs(qx - px), height: Math.abs(qy - py), color: rgb(1, 1, 1) });
+      }
+    }
     follow(sheet!, page, ink, place);
     const ordered = inOrder(page, ink), darkens = (d: Drawn) => d.stroke.tool === 'highlighter' || d.stroke.tool === 'shader';
     // Its lower left corner as seen, and turned so that it is upright once the page is.

@@ -110,6 +110,47 @@ await check('ink goes on the page, the eraser leaves the page alone, and Send gi
   for (let n = 0; n < 3; n++) { assert.ok(seen[n][0] > 100, 'ink'); near(seen[n][1], seen[n + 3][1], 3, `page ${n + 1} across`); near(seen[n][2], seen[n + 3][2], 3, `page ${n + 1} down`); }
 });
 
+await check('space: margins go round every page of a PDF, ink can go there, and Send makes the pages larger with the original in place', async () => {
+  const bytes = await make([{}, { turn: 90 }, { crop: 40 }]);
+  await fromHome('Margins.pdf', bytes, 3); await opened();
+  await tap('More'); await tap('Add space');
+  for (let i = 0; i < 4; i++) await tap('More space, left');
+  for (let i = 0; i < 2; i++) { await tap('More space, right'); await tap('More space, above'); }
+  await tap('All 3 pages'); await shot('space'); await tap('Apply'); await page.waitForTimeout(900); await settled();
+  const [first] = (await table('pages')).map((p) => p.fields).filter((f) => f.space), wide = first.width.v, left = 360, top = 180;
+  assert.deepEqual(first.space.v, { left: 360, top: 180, right: 180, bottom: 0 });
+  const k = (await page.evaluate(() => document.querySelector('.paper').clientWidth)) / wide, own = (wide - 540) / 595;
+  await shot('space-pdf');
+  const box = await darkBox();
+  near(box[0], (left + 100 * own) * k, 3, 'square, left'); near(box[1], (top + 100 * own) * k, 3, 'square, top');
+  // In the margin. The page still fills the screen, so none of it is off the side.
+  await usePen('B');
+  const at = 1368 - wide * k;
+  await draw(at + 20, 300, 60); await penAway();
+  await tap('Undo'); await settled(); await tap('Redo'); await settled();
+  const [saved] = await Promise.all([page.waitForEvent('download'), sendPdf()]);
+  const doc = await PDFDocument.load(readFileSync(await saved.path())), points = 595 / (wide - 540);
+  for (const [i, p] of doc.getPages().entries()) {
+    const { width, height } = p.getCropBox(), [w, h] = i === 1 ? [height, width] : [width, height];
+    near(w, 595 + 540 * points, 1, `page ${i + 1} across`); near(h, 842 + 180 * points, 1, `page ${i + 1} down`);
+  }
+  // Brought back in, the square is where it was, and what the crop hid is still hidden.
+  await fromHome('Margins back.pdf', readFileSync(await saved.path()), 3); await opened(); await page.waitForTimeout(700);
+  for (let n = 1; n <= 3; n++) {
+    const now = await darkBox(), across = await page.evaluate(() => document.querySelector('.paper').clientWidth);
+    near(now[0], ((left + 100 * own) / wide) * across, 4, `sent page ${n}, left`); near(now[1], ((top + 100 * own) / wide) * across, 4, `sent page ${n}, top`);
+    await shot(`space-back-${n}`);
+    if (n < 3) { await tap('Next page'); await page.waitForTimeout(700); }
+  }
+});
+
+await check('space: a blank page goes before or after this one, and is left out of the margins', async () => {
+  await tap('Previous page'); await settled(); await tap('More'); await tap('Add space'); await tap('Before this one'); await settled();
+  assert.equal(await page.locator('.count').textContent(), '2/4');
+  await tap('Undo'); await settled();
+  assert.match(await page.locator('.count').textContent(), /\/3$/);
+});
+
 await check('pages go into a notebook before or after this one, all or some, as one step', async () => {
   await page.goto(url); await tap('New'); await tap('Notebook'); await tap('Create'); await opened();
   const bytes = await make([{ text: 'Alpha' }, { text: 'Bravo' }, { text: 'Charlie' }, { text: 'Delta' }]);

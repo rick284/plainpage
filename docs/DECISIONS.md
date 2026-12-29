@@ -358,3 +358,12 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - More, or a right click, then "Capture part of the page". The next loop drawn is not ink: the box around it becomes a picture of the page as it looks, typed words, ink and any PDF included. The page itself is not changed.
 - It goes at the end of the note chosen: under what is on the last page if there is room at a readable size, or on a new page. It never covers anything.
 - The picture keeps the page it came from in `url`, as `#/page/` and the page's id. Choosing the picture offers "Go to its page", which works on the other device too. It is a flat picture, so changing the source later does not change it.
+
+## Add space (30 December, `BUILD-SPEC.md` 10.6)
+
+- More, or a right click, then "Add space": blank margins of up to 200 mm on any side, for this page or all of them, or a blank page before or after this one. One step to undo.
+- The margins are kept as `space` on the page, and its width and height include them. The paper's lines, a file behind it and typed words keep to the rest, so nothing on the page moves against anything else.
+- Space on the left or above moves the ink, so each line is written again in its new place, as when it is moved with the lasso. A line drawn at the same time on another device that had not heard of it yet is not lost, but sits off by the width of the margin.
+- Taking space away stops at whatever is drawn in it. A line at the edge may hang over by 2.7 mm, as it always could.
+- A PDF sent from here has larger pages with the original where it was. What a printer trims off, outside the page, is covered in white.
+- A page that is made wider or narrower now still fills the screen's width.

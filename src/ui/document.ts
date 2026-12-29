@@ -1,6 +1,6 @@
 import { behind } from '../ink/behind';
 import { followWords, type Printed } from '../ink/follow';
-import { ArrowDown, ArrowDownToLine, ArrowUp, BoxSelect, BringToFront, Camera, ChevronLeft, ChevronRight, ClipboardPaste, Cloud, CopyPlus, Ellipsis, Eraser, ExternalLink, FileText, Globe, Image, Lasso, Layers, Link2, Menu, MousePointer2, Paperclip, Plus, Redo2, Scan, Send, SendToBack, SlidersHorizontal, SquareArrowDown, SquareArrowUp, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
+import { ArrowDown, ArrowDownToLine, ArrowUp, BoxSelect, BringToFront, Camera, ChevronLeft, ChevronRight, ClipboardPaste, Cloud, CopyPlus, Ellipsis, Eraser, ExternalLink, FileText, Globe, Image, Lasso, Layers, Link2, Menu, MousePointer2, Paperclip, Plus, Expand, Redo2, Scan, Send, SendToBack, SlidersHorizontal, SquareArrowDown, SquareArrowUp, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
 import { inOrder, isInk, type Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
 import type { InkOptions, InkSurfaceEvents, PointedAt } from '../ink/InkSurface';
@@ -10,11 +10,12 @@ import { circled, lineAt, wordAround } from '../ink/select';
 import { IDLE, View } from '../ink/View';
 import { WebInkSurface } from '../ink/WebInkSurface';
 import { trashedBy } from '../model/library';
-import { itemOps, sizeOf, type PageSize } from '../model/make';
+import { bareHeight, bareWidth, itemOps, sizeOf, type PageSize } from '../model/make';
 import type { Id, Item } from '../model/types';
 import type { Touched } from '../store/idb';
 import { isCard } from '../ink/cards';
 import { capture } from './capture';
+import { askSpace } from './space';
 import { openPlaced } from './cards';
 import { askLink, choosePages, layOut, PHOTO, pickFile, placedCard, put, take, takeFromDrive, type Brought, type Card, type Got } from './bring';
 import { assetOps, pagesFrom } from '../files/bring';
@@ -269,6 +270,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       { label: 'Redo', run: () => void step('redo'), node: Redo2, off: !session.canRedo },
       'line',
       { label: 'Page setup', run: () => void setup(), node: SlidersHorizontal },
+      { label: 'Add space', run: () => void space(), node: Expand },
       { label: 'New page', run: act(() => session.addPage()), node: Plus },
       { label: 'Duplicate page', run: act(() => void session.duplicatePages(new Set([session.page.id]))), node: CopyPlus },
       { label: 'Delete page', run: act(deletePage), node: Trash2, off: session.pages.length < 2 },
@@ -312,6 +314,15 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     panel.close();
     const said = await pageSetup(session, null);
     if (said) say(said);
+  }
+
+  async function space(): Promise<void> {
+    if (busy) return;
+    selection?.close();
+    closeEditor();
+    panel.close();
+    const said = await askSpace(session);
+    if (said && !stopped) say(said);
   }
 
   function deletePage(): void {
@@ -692,7 +703,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     if ('card' in got) { putCard(got.card); return; }
     const where = await choose<'before' | 'after'>('Where should the words go?', [{ label: 'New pages, after this one', value: 'after' }, { label: 'New pages, before this one', value: 'before' }]);
     if (!where || stopped) return;
-    const { page } = session, made = overPages(item, { width: page.width, height: sizeOf(page)?.height ?? page.height, paper: page.background ? 'plain' : page.paper, ...(page.textWidth ? { textWidth: page.textWidth } : {}) }, got.words);
+    const { page } = session, made = overPages(item, { width: bareWidth(page), height: sizeOf(page)?.height ?? bareHeight(page), paper: page.background ? 'plain' : page.paper, ...(page.textWidth ? { textWidth: page.textWidth } : {}) }, got.words);
     session.insertPages((after, before) => { let order = after; return made.map((m) => ({ ...m.page, order: (order = orderBetween(order, before)) })); }, where === 'before', made.flatMap((m) => m.blocks));
     if (got.note) say(got.note);
   }
@@ -839,6 +850,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       { label: 'New page', value: () => session.addPage(), node: Plus },
       ...(session.pages.length > 1 ? [{ label: 'Delete page', value: deletePage, node: Trash2 }] : []),
       { label: 'Page setup', value: () => void setup(), node: SlidersHorizontal },
+      { label: 'Add space', value: () => void space(), node: Expand },
       ...(source ? [{ label: 'Open original', value: () => { window.open(source, '_blank', 'noopener,noreferrer'); }, node: ExternalLink }] : []),
       { label: 'Capture part of the page', value: startCapture, node: Scan },
       { label: 'Go to page', value: scrub },

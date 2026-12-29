@@ -376,3 +376,7 @@ dialog:has(.beside) { width: min(960px, calc(100vw - 32px)); }
 .thirds button { min-width: 0; padding: 0; font-size: 13px; }
 .preview { display: grid; justify-items: center; margin-bottom: var(--u); }
 .preview canvas { max-width: 180px; max-height: 180px; border: 1px solid var(--ink-2); }
+.steps { margin: var(--u) 0 calc(2 * var(--u)); border-top: 1px solid var(--rule); }
+.step { display: flex; align-items: center; min-height: var(--hit); border-bottom: 1px solid var(--rule); }
+.step .name { flex: 1; }
+.step .size { width: 72px; text-align: center; font-size: 15px; }

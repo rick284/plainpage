@@ -1,10 +1,11 @@
 import type { Bounds } from '../ink/brush';
 import type { Behind } from '../ink/behind';
+import { bareWidth } from '../model/make';
 import type { Page } from '../model/types';
 import { openPhoto, sized } from './photos';
 import { Pdf, PdfProblem, type Area, type Words } from './pdfs';
 
-type Sheet = Pick<Page, 'width' | 'height' | 'background'>;
+type Sheet = Pick<Page, 'width' | 'height' | 'background' | 'space'>;
 type Background = NonNullable<Page['background']>;
 /** A file ready to be drawn: a PDF, or one picture. */
 interface Source {
@@ -24,9 +25,9 @@ const CLOSE_ENOUGH = 0.95;
 const OPEN_FILES = 3;
 
 /** Where the whole of a file's page falls on a page, in page units. Blank margins and cropping move it. */
-export function spread({ width, background }: Sheet, shape: number): { x: number; y: number; w: number; h: number } {
-  const crop = background!.crop, w = width / (crop?.w ?? 1), h = w * shape;
-  return { x: -(crop?.x ?? 0) * w, y: -(crop?.y ?? 0) * h, w, h };
+export function spread(page: Sheet, shape: number): { x: number; y: number; w: number; h: number } {
+  const { crop } = page.background!, { space } = page, w = bareWidth(page) / (crop?.w ?? 1), h = w * shape;
+  return { x: (space?.left ?? 0) - (crop?.x ?? 0) * w, y: (space?.top ?? 0) - (crop?.y ?? 0) * h, w, h };
 }
 
 const keyOf = (b: Background) => `${b.file}/${b.page}/${b.rotate}`;

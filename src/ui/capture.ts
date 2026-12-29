@@ -6,7 +6,7 @@ import { inOrder, paintSheet } from '../ink/drawn';
 import { ready } from '../ink/pictures';
 import { trashedBy } from '../model/library';
 import { ulid } from '../model/id';
-import { itemOps, newPage, sizeOf } from '../model/make';
+import { bareHeight, bareWidth, itemOps, newPage, sizeOf } from '../model/make';
 import { orderBetween } from '../model/order';
 import type { Id, Page, Placed } from '../model/types';
 import type { NewOp } from '../store/store';
@@ -45,7 +45,7 @@ async function placeIn(app: App, item: Id, size: { w: number; h: number }): Prom
     const top = Math.max(last.heading?.height ?? 0, text?.bottom ?? 0, ...ink.map((d) => d.bounds.y1)) + GAP, room = last.height - top - FOOT;
     if (room >= size.h * Math.min(1, (last.width * 0.86) / size.w)) return { page: last, fresh: false, number: pages.length, at: { ...fit(last, top), order: orderBetween(topPicture(ink), null) } };
   }
-  const shape = last ? { width: last.width, height: sizeOf(last)?.height ?? last.height } : deviceSize(app.phone);
+  const shape = last ? { width: bareWidth(last), height: sizeOf(last)?.height ?? bareHeight(last) } : deviceSize(app.phone);
   const page = newPage(item, { width: shape.width, height: shape.height, paper: last ? (last.background ? 'plain' : last.paper) : lastPaper() }, last);
   return { page, fresh: true, number: pages.length + 1, at: { ...fit(page, GAP * 2), order: orderBetween(null, null) } };
 }

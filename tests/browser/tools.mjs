@@ -451,7 +451,7 @@ await check('page setup: lines, margin and size from the menus, for one page or 
 await check('page setup: words run across an A3 page or down a column, and Undo puts it back', async () => {
   await newNote();
   await more('Page setup'); await tap('A3'); await tap('Standard'); await tap('Margin line'); await tap('Apply'); await settled();
-  await tap('Full page'); await settled();
+  await more('Full page'); await settled();
   await tap('Type');
   await page.keyboard.type(`${'Steel arrives on Monday and the crane is booked for the day after. '.repeat(9)}`); await page.keyboard.press('Enter'); await page.keyboard.type('Second');
   await page.keyboard.press('Escape'); await settled();

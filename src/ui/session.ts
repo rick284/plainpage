@@ -6,11 +6,11 @@ import { moved, type Change } from '../ink/select';
 import { arranged, nextTo, onTopOf, overAll, stacked, withPlace, type Arrange } from '../ink/stack';
 import { encodePoints } from '../model/codec';
 import { ulid } from '../model/id';
-import { newPage, sizeOf, type PageStyle } from '../model/make';
+import { bareHeight, bareWidth, newPage, sizeOf, type PageStyle } from '../model/make';
 import { orderBetween } from '../model/order';
 import { onward } from '../model/planner';
 import type { StoredBlock } from '../model/reduce';
-import type { Block, Id, InkPoint, InputKind, Layer, Page, Placed, Reading, Rect, Seen, Stroke } from '../model/types';
+import type { Block, Id, InkPoint, InputKind, Layer, Page, Placed, Reading, Rect, Seen, Space, Stroke } from '../model/types';
 import type { NewOp, PageContent, Store } from '../store/store';
 import { beside, placed, tied } from '../text/anchor';
 import { sameBlock, settled, sortBlocks } from '../text/blocks';
@@ -23,7 +23,7 @@ interface Part { removed: Drawn | null; added: Drawn[] }
 /** What happened to the list of pages, or to a page's settings. */
 interface PagesChange { before: Page[]; after: Page[]; showBefore: Id; showAfter: Id }
 interface TextChange { before: readonly StoredBlock[]; after: readonly StoredBlock[] }
-interface Step { page: Id; parts: Part[]; pages: PagesChange | null; text: TextChange | null; forward: NewOp[]; back: NewOp[] }
+interface Step { page: Id; parts: Part[]; pages: PagesChange | null; text: TextChange | null; /** Ink moved on other pages by the same step. */ also?: { page: Id; parts: Part[] }[]; forward: NewOp[]; back: NewOp[] }
 interface Spot { x: number; y: number }
 
 export type EraseKind = 'part' | 'line';
@@ -235,13 +235,66 @@ export class DocumentSession {
   /** Adds a page at the end, in the same size and paper as the one before it. A lengthened page is not copied at its new length. */
   addPage(): void {
     const last = this.pages.at(-1)!;
-    const { width, height } = last, used = new Set(this.pages.map((p) => p.paper));
+    const width = bareWidth(last), used = new Set(this.pages.map((p) => p.paper));
     // A planner with dates goes on to the next that this note has no page for.
     let paper = onward(last.paper);
     while (paper !== last.paper && used.has(paper)) paper = onward(paper);
-    const page = newPage(this.item, { width, height: sizeOf(last)?.height ?? height, paper }, last);
+    const page = newPage(this.item, { width, height: sizeOf(last)?.height ?? bareHeight(last), paper }, last);
     this.#blank(page.id);
     this.#do([], { after: [...this.pages, page], show: page.id, forward: [{ t: 'page.put', p: page }], back: [{ t: 'page.remove', id: page.id }] });
+  }
+
+  /** An empty page like this one, before or after it. */
+  addBeside(before: boolean): void {
+    const { page } = this, style = { width: bareWidth(page), height: sizeOf(page)?.height ?? bareHeight(page), paper: page.background ? 'plain' : page.paper };
+    this.insertPages((low, high) => [{ ...newPage(this.item, style, page), order: orderBetween(low, high) }], before);
+  }
+
+  /** How much of a page's added margins could be taken away again without anything on it being lost. */
+  async spare(page: Page): Promise<Space> {
+    const { space = NO_SPACE } = page, all = [...(await this.ink(page)).values()].map((d) => d.bounds);
+    // A line that begins at the edge of the page hangs over it a little. That much does not count.
+    const least = (most: number, gaps: number[]) => { const gap = Math.floor(Math.min(most, ...gaps)); return most - gap <= OVERHANG ? most : Math.max(0, gap); };
+    return {
+      left: least(space.left, all.map((b) => b.x0)), top: least(space.top, all.map((b) => b.y0)),
+      right: least(space.right, all.map((b) => page.width - b.x1)), bottom: least(space.bottom, all.map((b) => page.height - b.y1)),
+    };
+  }
+
+  /** Gives pages blank margins, as one step. Everything on them moves along. Returns how many had to keep more than was asked. */
+  async setSpace(ids: ReadonlySet<Id>, to: Space): Promise<number> {
+    const moves: { page: Page; next: Page; parts: Part[] }[] = [], sides = ['left', 'top', 'right', 'bottom'] as const;
+    let kept = 0;
+    // All read first, so that nothing can be drawn between looking and moving.
+    for (const page of this.pages) if (ids.has(page.id)) await this.ink(page);
+    for (const page of this.pages.filter((p) => ids.has(p.id))) {
+      const ink = [...(await this.ink(page)).values()], was = page.space ?? NO_SPACE, spare = await this.spare(page), space = { ...NO_SPACE };
+      for (const side of sides) space[side] = Math.max(to[side], was[side] - spare[side]);
+      if (sides.some((side) => space[side] !== to[side])) kept++;
+      if (sides.every((side) => space[side] === was[side])) continue;
+      const dx = space.left - was.left, dy = space.top - was.top;
+      const next: Page = {
+        ...page, space, width: bareWidth(page) + space.left + space.right, height: bareHeight(page) + space.top + space.bottom,
+        ...(page.textTop === undefined ? {} : { textTop: page.textTop + dy }),
+      };
+      const text = this.layout(next), change: Change = { cx: 0, cy: 0, scale: 1, angle: 0, dx, dy };
+      const parts = dx === 0 && dy === 0 ? [] : ink.map((d): Part => ({
+        removed: d, added: [d.picture ? pictured(movedPicture(d.picture, change)) : tiedAs(d, standIn(d, moved(d.points, change)), text)],
+      }));
+      moves.push({ page, next, parts });
+    }
+    // Another device may have changed a page since. Nothing is done to that one.
+    const still = moves.filter((m) => this.pages.includes(m.page)), next = new Map(still.map((m) => [m.page.id, m.next]));
+    if (still.length === 0) return kept;
+    const ops = (from: (m: (typeof still)[number]) => Page) => still.flatMap((m) => (['space', 'width', 'height', 'textTop'] as const)
+      .filter((f) => m.next[f] !== m.page[f]).map((field): NewOp => ({ t: 'page.set', id: m.page.id, field, value: from(m)[field] })));
+    const here = still.find((m) => m.page.id === this.page.id), also = still.filter((m) => m !== here && m.parts.length > 0).map((m) => ({ page: m.page.id, parts: m.parts }));
+    const step = this.#step(here?.parts ?? [], { after: this.pages.map((p) => next.get(p.id) ?? p), show: this.page.id, forward: ops((m) => m.next), back: ops((m) => m.page) });
+    step.also = also;
+    for (const { parts } of also) { step.forward.push(...forward(parts)); step.back.push(...backward(parts)); }
+    this.#remember(step);
+    this.#play(step, 'after');
+    return kept;
   }
 
   /** Puts pages in beside the one being shown. `make` is told the places they go between. */
@@ -614,14 +667,16 @@ export class DocumentSession {
   }
 
   /** Shows a page as it is on one side of a step. */
-  #play({ page, parts, pages, text }: Step, side: 'before' | 'after'): void {
+  #play({ page, parts, pages, text, also = [] }: Step, side: 'before' | 'after'): void {
     if (text) this.#text.set(page, text[side]);
     const added = parts.flatMap((p) => p.added);
     if (side === 'before') {
       if (pages) this.#show(pages.before, pages.showBefore);
       this.#swap(page, added, removedIn(parts));
+      for (const a of also) this.#swap(a.page, a.parts.flatMap((p) => p.added), removedIn(a.parts));
     } else {
       this.#swap(page, removedIn(parts), added);
+      for (const a of also) this.#swap(a.page, removedIn(a.parts), a.parts.flatMap((p) => p.added));
       if (pages) this.#show(pages.after, pages.showAfter);
     }
     if (!text) return;
@@ -677,13 +732,17 @@ export function lookAt(page: Page, { strokes, blocks, placed: pictures }: Pick<P
   return { ink: [...pictures.map(pictured), ...strokes.map((s) => placed(s, text))], text };
 }
 
+export const NO_SPACE: Space = { left: 0, top: 0, right: 0, bottom: 0 };
+/** Ink that was beside a paragraph is still beside it. */
+const tiedAs = (from: Drawn, d: Drawn, text: TextLayout | null) => (from.stroke.anchor ? tied(d, text, from.stroke.anchor.block) : tied(d, null));
+const OVERHANG = 24;
 const NO_WORDS: readonly StoredBlock[] = [];
 /** Room left under the last line. */
 const FOOT = 96;
 
 /** How tall a page must be to hold these words. It never gets shorter. */
 export function heightFor(page: Page, words: readonly Block[]): number {
-  const bottom = (layoutText(page, words)?.bottom ?? 0) + FOOT, more = Math.round((sizeOf(page)?.height ?? page.height) / 2);
+  const bottom = (layoutText(page, words)?.bottom ?? 0) + FOOT + (page.space?.bottom ?? 0), more = Math.round((sizeOf(page)?.height ?? page.height) / 2);
   return bottom > page.height ? page.height + Math.ceil((bottom - page.height) / more) * more : page.height;
 }
 const sameText = (a: readonly StoredBlock[], b: readonly StoredBlock[]) =>

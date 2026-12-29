@@ -1,4 +1,5 @@
 import type { Page } from '../model/types';
+import { bareHeight, bareWidth } from '../model/make';
 import { readPlanner } from '../model/planner';
 import type { Bounds } from './brush';
 import { drawPlanner } from './planners';
@@ -21,7 +22,20 @@ export const HEADING_FONTS = {
 const MEETING_TOP = 200;
 
 /** Everything printed on a page: its heading, if it has one, then its paper below. */
-export function drawPrint(ctx: CanvasRenderingContext2D, page: Pick<Page, 'paper' | 'width' | 'height' | 'heading'>, area: Bounds): void {
+export function drawPrint(ctx: CanvasRenderingContext2D, page: Pick<Page, 'paper' | 'width' | 'height' | 'heading' | 'space'>, area: Bounds): void {
+  const { space } = page;
+  if (space) {
+    // Margins added to it stay blank.
+    const { space: _, ...rest } = page, bare = { ...rest, width: bareWidth(page), height: bareHeight(page) };
+    ctx.save();
+    ctx.translate(space.left, space.top);
+    ctx.beginPath();
+    ctx.rect(0, 0, bare.width, bare.height);
+    ctx.clip();
+    drawPrint(ctx, bare, { x0: area.x0 - space.left, x1: area.x1 - space.left, y0: area.y0 - space.top, y1: area.y1 - space.top });
+    ctx.restore();
+    return;
+  }
   const { paper, width, height, heading } = page;
   if (!heading) { drawPaper(ctx, paper, width, height, area); return; }
   const top = heading.height, up = paper === 'meeting' ? MEETING_TOP : 0;

@@ -94,8 +94,11 @@ export class View {
   /** Takes new settings for the page being shown, such as its paper or layers, and its words. */
   update(page: Page, text: TextLayout | null): void {
     if (page === this.#page && text === this.#text) return;
+    // Made wider or narrower, it still fills the screen as it did.
+    const zoom = this.#page?.id === page.id && this.#page.width !== page.width && !this.#free ? this.zoom : 0;
     this.#page = page;
     this.#text = text;
+    if (zoom > 0) this.place = { ...this.place, scale: this.fit * zoom };
     this.#clamp();
     this.redraw();
   }

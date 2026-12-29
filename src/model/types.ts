@@ -61,6 +61,8 @@ export interface Page {
   paper: string;
   layers: Layer[];
   background?: { file: string; page: number; crop?: Rect; rotate: 0 | 90 | 180 | 270 };
+  /** Blank margins added round the page. `width` and `height` include them. Its paper, file and typed words keep to the rest. */
+  space?: Space;
   /** The meeting this page is for. `series` is shared by every date of a repeating one. */
   event?: { calendar: string; id: string; series?: string };
   heading?: Heading;
@@ -71,6 +73,8 @@ export interface Page {
   /** Handwriting on this page, turned into text and checked. The ink stays the master. */
   reading?: Reading;
 }
+
+export interface Space { left: number; top: number; right: number; bottom: number }
 
 /** `version` says which ink was read, so a page written on since can be told apart. */
 export interface Reading { text: string; model: string; version: string; at: number }

@@ -2,7 +2,7 @@ import type { Page } from '../model/types';
 import type { Bounds } from './brush';
 import type { Printed } from './follow';
 
-type Sheet = Pick<Page, 'width' | 'height' | 'background'>;
+type Sheet = Pick<Page, 'width' | 'height' | 'background' | 'space'>;
 
 /** What lies under the ink on a page made from a file. Drawing it takes time, so it is asked for first. */
 export interface Behind {

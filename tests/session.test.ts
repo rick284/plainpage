@@ -109,6 +109,9 @@ const actions: ((s: Session, n: number) => void | Promise<void>)[] = [
   (s, n) => s.setPage('paper', n % 2 ? 'grid' : 'plain'),
   (s, n) => s.setPage('height', 2000 + n),
   (s, n) => { const to = s.pages[n % s.pages.length]!; const ink = s.visible().slice(0, 2); return ink.length && to !== s.page ? s.moveInk(ink, to) : undefined; },
+  async (s, n) => { await s.setSpace(new Set(n % 2 ? s.pages.map((p) => p.id) : [s.page.id]), { left: (n % 5) * 90, top: (n % 4) * 90, right: (n % 3) * 90, bottom: (n % 7) * 90 }); },
+  async (s, n) => { await s.setSpace(new Set([s.page.id]), { left: (n % 4) * 90, top: (n % 3) * 90, right: 0, bottom: 0 }); },
+  (s, n) => s.addBeside(n % 2 === 0),
   async (s, n) => { s.index = n % s.pages.length; await s.ink(); },
 ];
 
@@ -305,4 +308,39 @@ test('any run of moves keeps every key sortable, and changes nothing but the ord
       if (done && how === 'forward' && some.length === 1) expect(now.indexOf([...chosen][0])).toBe(was.indexOf([...chosen][0]) + 1);
     }
   }), { numRuns: 60 });
+});
+
+test('space on every page moves what is on them along, as one step, and is not taken from under anything', async () => {
+  const { store, save } = memory();
+  const s = await DocumentSession.open(store, save, 'item', { width: 1620, height: 2160, paper: 'ruled-standard' });
+  await s.ink();
+  type(s, (list) => { list.push({ id: ulid(), style: 'body', runs: [{ text: 'Beam' }] }); });
+  const box = s.layout()!.boxes[0]!, first = { x: box.x, top: box.top };
+  s.addStroke(line(box.top + 10), 'pen', pen);
+  s.addPage();
+  await s.ink();
+  s.addStroke(line(500), 'pen', pen);
+  s.place([{ kind: 'card', title: 'f', url: 'https://a.example', x: 40, y: 900, w: 300, h: 100 }]);
+  const all = new Set(s.pages.map((p) => p.id)), before = await both(s, store);
+  expect(await s.setSpace(all, { left: 180, top: 90, right: 270, bottom: 0 })).toBe(0);
+  expect(s.pages.map((p) => [p.width, p.height])).toEqual([[2070, 2250], [2070, 2250]]);
+  const ink = s.visible();
+  expect(ink.filter((d) => !d.picture).map((d) => [Math.round(d.points[0]!.x), Math.round(d.points[0]!.y)])).toEqual([[180, 590]]);
+  expect(ink.find((d) => d.picture)!.picture).toMatchObject({ x: 220, y: 990 });
+  const moved = s.layout(s.pages[0]!)!.boxes[0]!;
+  expect([moved.x, moved.top]).toEqual([first.x + 180, first.top + 90]);
+  expect([...(await s.ink(s.pages[0]!)).values()][0]!.points[0]!.x).toBeCloseTo(180, 0);
+  // A new page is like the one before, without the space.
+  s.addPage();
+  expect(s.page).toMatchObject({ width: 1620, height: 2160 });
+  s.undo(); s.undo();
+  const [disk, screen] = await both(s, store);
+  expect(screen).toBe(before[1]);
+  expect(disk).toBe(before[0]);
+  s.redo();
+  // Something drawn in the margin stops it going.
+  s.index = 1; await s.ink();
+  s.addStroke(line(700), 'pen', pen);
+  expect(await s.setSpace(all, { left: 0, top: 0, right: 0, bottom: 0 })).toBe(1);
+  expect(s.pages.map((p) => p.width)).toEqual([1620, 1800]);
 });
