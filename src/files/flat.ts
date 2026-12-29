@@ -1,11 +1,13 @@
 import { finished, inOrder, paintDrawn, type Drawn } from '../ink/drawn';
-import { ready } from '../ink/pictures';
+import { webLink } from '../ink/cards';
+import { lies, ready } from '../ink/pictures';
+import { toScreen } from '../ink/place';
 import { behindWords } from '../ink/stack';
 import { drawText, type TextLayout } from '../text/layout';
 import { printSize } from '../model/make';
 import type { Page } from '../model/types';
 import { spread } from './backdrops';
-import type { PDFDocument as Source } from 'pdf-lib';
+import type { PDFDocument as Source, PDFPage } from 'pdf-lib';
 
 /** Pixels across a page. Enough to print sharply at A4. */
 const WIDTH = 1654;
@@ -38,7 +40,7 @@ function layer({ width, height }: Page, white: boolean, paint: (ctx: CanvasRende
  * drawings sharp, with the ink laid on top. `pages` gives one at a time, so a long note does not fill the memory.
  */
 export async function flatPdf(title: string, pages: AsyncIterable<FlatPage>, read: (sha: string) => Promise<Blob | null>): Promise<Blob> {
-  const { BlendMode, degrees, PDFDocument } = await import('pdf-lib');
+  const { BlendMode, degrees, PDFDocument, PDFString } = await import('pdf-lib');
   const out = await PDFDocument.create();
   out.setTitle(title);
   out.setProducer('Plainpage');
@@ -56,13 +58,29 @@ export async function flatPdf(title: string, pages: AsyncIterable<FlatPage>, rea
     return doc;
   };
 
+  /** Cards for web pages can be followed from the PDF. `place` turns a spot on the page into points on the sheet. */
+  const follow = (sheet: PDFPage, { layers }: Page, ink: readonly Drawn[], place: (x: number, y: number) => [number, number]) => {
+    for (const { picture: o } of inOrder({ layers }, ink)) {
+      const link = o?.kind === 'card' ? webLink(o.url) : null;
+      if (!o || !link) continue;
+      const spots = [[0, 0], [o.w, 0], [o.w, o.h], [0, o.h]].map(([x, y]) => { const p = toScreen(lies(o), { x: x!, y: y! }); return place(p.x, p.y); });
+      const across = spots.map(([x]) => x), up = spots.map(([, y]) => y);
+      const uri = PDFString.of(link.replace(/[()\\]/g, (c) => `%${c.charCodeAt(0).toString(16)}`));
+      sheet.node.addAnnot(out.context.register(out.context.obj({
+        Type: 'Annot', Subtype: 'Link', Rect: [Math.min(...across), Math.min(...up), Math.max(...across), Math.max(...up)], Border: [0, 0, 0], A: { Type: 'Action', S: 'URI', URI: uri },
+      })));
+    }
+  };
+
   for await (const { page, ink, text } of pages) {
     const b = page.background, from = b && (await original(b.file));
     if (!b || !from) {
       const width = Math.round(Math.min(WIDTH, (TALLEST * page.width) / page.height));
       const picture = await out.embedJpg(await bytesOf(await finished(page, ink, width, text), 'image/jpeg', 0.85));
       const { width: w, height: h } = printSize(page);
-      out.addPage([w, h]).drawImage(picture, { x: 0, y: 0, width: w, height: h });
+      const sheet = out.addPage([w, h]);
+      sheet.drawImage(picture, { x: 0, y: 0, width: w, height: h });
+      follow(sheet, page, ink, (x, y) => [(x * w) / page.width, h - (y * h) / page.height]);
       continue;
     }
     const [sheet] = await out.copyPages(from, [b.page - 1]);
@@ -83,6 +101,7 @@ export async function flatPdf(title: string, pages: AsyncIterable<FlatPage>, rea
     sheet!.setCropBox(...edge);
     sheet!.setRotation(degrees(turn));
     out.addPage(sheet);
+    follow(sheet!, page, ink, place);
     const ordered = inOrder(page, ink), darkens = (d: Drawn) => d.stroke.tool === 'highlighter' || d.stroke.tool === 'shader';
     // Its lower left corner as seen, and turned so that it is upright once the page is.
     const [x, y] = place(0, page.height), size = { x, y, width: page.width * k, height: page.height * k, rotate: degrees(turn) };

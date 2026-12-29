@@ -1,6 +1,7 @@
 import type { InkPoint, Page, Placed, Rect } from '../model/types';
 import { behind } from './behind';
 import { overlaps, union, type Bounds } from './brush';
+import { isCard, paintCard } from './cards';
 import type { Drawn } from './drawn';
 import { boxOnPage, boxOnScreen, tidyAngle, toScreen, type Place, type Spot } from './place';
 import type { Change } from './select';
@@ -65,7 +66,7 @@ export function paintPicture(ctx: CanvasRenderingContext2D, o: Placed, area: Bou
   ctx.beginPath();
   ctx.rect(0, 0, o.w, o.h);
   ctx.clip();
-  behind.draw(ctx, sheetOf(o), b);
+  if (isCard(o)) paintCard(ctx, o); else behind.draw(ctx, sheetOf(o), b);
   ctx.restore();
 }
 
@@ -74,7 +75,7 @@ export function paintPicture(ctx: CanvasRenderingContext2D, o: Placed, area: Bou
  * page that can now be drawn better, or null. `live` says whether it is still wanted.
  */
 export async function ready(page: Pick<Page, 'width' | 'height' | 'background'>, ink: Iterable<Drawn>, scale: number, area: Bounds | null, soon = true, live = () => true): Promise<Bounds | null> {
-  const seen = [...ink].flatMap((d) => (d.picture && (!area || overlaps(d.bounds, area)) ? [{ o: d.picture, bounds: d.bounds }] : []));
+  const seen = [...ink].flatMap((d) => (d.picture && !isCard(d.picture) && (!area || overlaps(d.bounds, area)) ? [{ o: d.picture, bounds: d.bounds }] : []));
   const fresh: Bounds[] = [];
   const back = page.background ? await behind.want(page, scale, area, soon) : null;
   if (back) fresh.push(back);

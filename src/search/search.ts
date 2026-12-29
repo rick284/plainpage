@@ -35,7 +35,7 @@ export class Index {
         add(p.id, i + 1, 'meeting', (p.heading?.lines ?? []).map((l) => l.text).join(' '));
         add(p.id, i + 1, 'handwriting', p.reading?.text ?? '');
         if (p.background) add(p.id, i + 1, 'document', files.get(p.background.file)?.[p.background.page - 1] ?? '');
-        for (const o of placed) if (o.page === p.id && o.file) add(p.id, i + 1, 'document', files.get(o.file)?.[(o.sheet ?? 1) - 1] ?? '');
+        for (const o of placed) if (o.page === p.id) add(p.id, i + 1, 'document', o.kind === 'card' ? [o.title, o.url].filter(Boolean).join(' ') : files.get(o.file ?? '')?.[(o.sheet ?? 1) - 1] ?? '');
       }
     }
   }

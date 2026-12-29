@@ -11,7 +11,7 @@ import { button, h, iconButton } from './dom';
 import { onRightClick, openMenu } from './menu';
 import { KIND_NAMES, shape } from './shapes';
 import { askTags } from './tags';
-import { askLink, FILES, openNew, pickFile, take, takeFromDrive } from './bring';
+import { askLink, openNew, pickFile, take, takeFromDrive } from './bring';
 import { inbox } from '../files/inbox';
 import { copyItem } from '../model/copy';
 import { connect, needsPerson, syncLine, syncText } from './sync';
@@ -106,7 +106,7 @@ export async function filesScreen(app: App, folder: Id | null, gathered: Gathere
       { label: 'Web page', value: 'web', node: Globe, note: 'From its address' },
     ]);
     if (kind === 'file' || kind === 'drive' || kind === 'web') {
-      const file = kind === 'file' ? await pickFile(FILES) : null;
+      const file = kind === 'file' ? await pickFile('') : null;
       const got = kind === 'web' ? await askLink(app) : kind === 'drive' ? await takeFromDrive(app) : file && (await take(app, file));
       if (got) await openNew(app, got, parent);
       void app.files.run();

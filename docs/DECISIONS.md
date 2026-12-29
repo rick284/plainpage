@@ -345,3 +345,10 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - New pages are Full page. One added after a page where Column was chosen is a column too.
 - Pages from before keep their column until changed, because their lines would break in other places and leave underlines and circles beside the wrong words. A page's `textWidth` is empty until then.
 - Page setup changes the width only when one of the two is tapped, so changing the lines or margin of all pages never moves words by surprise. A page whose words then need more room is made longer, in the same step for Undo.
+
+## Small cards (30 December, `BUILD-SPEC.md` 10.6)
+
+- A file the app cannot make pages of is kept whole and sits on a page as a card. The app says it cannot be drawn on. A file named as a PDF, photo or Office file that is not one inside is still refused as damaged.
+- Anything that could be drawn on can be only a card instead. A web address can be a card with no connection, because nothing is fetched.
+- A double tap opens a card, or one tap while reading on the phone. Files are handed to the phone's Share menu or saved with the downloads, never opened inside the app: a web page or drawing with scripts could reach the notes. Only `http` and `https` addresses are followed.
+- In a sent PDF the card looks as it does on the page, and a web address can be tapped. In Word its name is a link under the picture.

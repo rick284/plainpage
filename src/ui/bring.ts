@@ -1,11 +1,12 @@
 import type { Bounds } from '../ink/brush';
 import type { Id, Placed } from '../model/types';
-import { bringIn, checkSize, describe, documentOf, kindOf, numbersText, pageNumbers, Refused, store, type Brought } from '../files/bring';
-import { DOC, DOCX, OFFICE_FILES, officeOf, OWN, pagesOf, whyNot, type Office } from '../files/office';
+import { cardSize } from '../ink/cards';
+import { bringIn, checkSize, describe, documentOf, kindOf, numbersText, pageNumbers, Refused, shouldOpen, store, type Brought } from '../files/bring';
+import { DOC, DOCX, officeOf, OWN, pagesOf, whyNot, type Office } from '../files/office';
 import type { Found } from '../google/drive';
 import type { Asset } from '../model/types';
 import { ulid } from '../model/id';
-import { itemOps } from '../model/make';
+import { itemOps, newPage } from '../model/make';
 import type { Article } from '../files/web';
 import { draftsIn, wordsOf } from '../text/html';
 import { overPages } from '../text/pages';
@@ -19,7 +20,6 @@ import { fetched, fromDrive } from './drive';
 export type { Brought };
 export const PDF = 'application/pdf,.pdf';
 export const PHOTO = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif';
-export const FILES = `${PDF},${PHOTO},${OFFICE_FILES}`;
 /** More than this on one page would be too small to use. */
 const MOST_HERE = 12;
 
@@ -42,21 +42,23 @@ export async function during<T>(title: string, work: Promise<T>): Promise<T> {
   try { return await work; } finally { clearTimeout(timer); dialog.remove(); }
 }
 
-/** Pages to draw on, or words to type among. */
-export type Got = { pages: Brought } | { words: Draft[]; title: string; note: string };
+/** A file or an address that sits on a page as a small card. */
+export interface Card { title: string; url?: string; asset?: Asset; /** It could not have been anything else. */ only?: true }
+/** Pages to draw on, words to type among, or a card. */
+export type Got = { pages: Brought } | { words: Draft[]; title: string; note: string } | { card: Card };
 
 /** Says why something could not be brought in. */
-async function explain(error: unknown, link?: string): Promise<null> {
+async function explain(error: unknown, link?: string, card?: Card): Promise<Got | null> {
   const full = error instanceof DOMException && error.name === 'QuotaExceededError', google = whyNot(error, link);
   const text = error instanceof Refused ? error.message : full ? 'There is not enough room on this device for that file.' : google ?? 'That file could not be brought in. Nothing was changed.';
-  const open = await choose(text, google && link ? [{ label: 'Open in Google', value: true }] : []);
-  if (open) window.open(link, '_blank', 'noopener');
-  return null;
+  const how = await choose<'open' | 'card'>(text, [...(google && link ? [{ label: 'Open in Google', value: 'open' as const }] : []), ...(card ? [{ label: 'Keep it as a small card', value: 'card' as const, note: 'A link that opens it' }] : [])]);
+  if (how === 'open') window.open(link, '_blank', 'noopener');
+  return how === 'card' ? { card: card! } : null;
 }
 
 const SPLITS = 'Wide sheets are cut across several pages. To keep an area whole, save it as a PDF in the sheet and bring that in.';
 /** Whether to draw on the file as it looks, or take its words. Null when neither. */
-async function askHow(name: string, words: boolean, sheet: boolean): Promise<How | null> {
+async function askHow(name: string, words: boolean, sheet: boolean): Promise<Whole | null> {
   if (!words) return !sheet || (await choose(SPLITS, [{ label: 'Go on', value: true }])) ? 'pages' : null;
   return choose(name, [
     { label: 'Write on it', value: 'pages', note: 'Looks the same' },
@@ -71,11 +73,14 @@ async function readWords(file: Blob, name: string): Promise<Got> {
   return { words: drafts, title: name.replace(/\.[a-z0-9]{1,5}$/i, ''), note: lost };
 }
 
-type How = 'pages' | 'words';
+type Whole = 'pages' | 'words';
+type How = Whole | 'card';
+const AS_CARD = { label: 'Only a small card', value: 'card' as const, note: 'A link that opens it' };
 /** Checks a file of any kind the app can use, and keeps it on this device. `ask` says how it is wanted, where there is a choice. */
-export async function bringAny(app: App, file: File, origin: Asset['origin'], ask: (name: string, words: boolean, sheet: boolean) => Promise<How | null>): Promise<Got | null> {
+export async function bringAny(app: App, file: File, origin: Asset['origin'], ask: (name: string, words: boolean, sheet: boolean) => Promise<Whole | null>): Promise<Got | null> {
   checkSize(file.size, file.name);
   const start = new Uint8Array(await file.slice(0, 2048).arrayBuffer()), office = kindOf(start) ? null : officeOf(start, file.name);
+  if (!office && !kindOf(start) && !shouldOpen(file.name)) return { card: { title: file.name, asset: await during(`Bringing in ${file.name}`, store(app.shelf, file, file.name, file.type || 'application/octet-stream', origin)), only: true } };
   if (!office) {
     const pages = await during(`Bringing in ${file.name}`, bringIn(app.shelf, file, file.name, origin));
     void describe(app.shelf, pages.asset.sha256).catch(() => {});
@@ -87,7 +92,7 @@ export async function bringAny(app: App, file: File, origin: Asset['origin'], as
 }
 
 /** The same, saying why when it cannot. */
-export async function take(app: App, file: File, origin: Asset['origin'] = { kind: 'device', fetchedAt: Date.now() }, how: How | null = null): Promise<Got | null> {
+export async function take(app: App, file: File, origin: Asset['origin'] = { kind: 'device', fetchedAt: Date.now() }, how: Whole | null = null): Promise<Got | null> {
   try { return await bringAny(app, file, origin, how ? async () => how : askHow); } catch (error) { return explain(error); }
 }
 
@@ -99,6 +104,7 @@ export async function bringLink(app: App, link: string, ask: (article: Article) 
   if (found instanceof File) return bringAny(app, found, origin(link), askHow);
   if (found.parts.length === 0) throw new Refused(`No article was found on that page. It may need a login, or be built by its scripts. ${web.PRINT}`);
   const how = await ask(found);
+  if (how === 'card') return { card: { title: found.title, url: found.url } };
   if (how === 'words') return { words: [{ id: ulid(), style: 'body', runs: [{ text: `${found.from}, ${found.url}`, italic: true }] }, ...draftsIn(found.parts)], title: found.title, note: '' };
   if (!how) return null;
   const name = found.title, { file } = await during('Fetching its pictures', web.articleFile(found));
@@ -108,11 +114,12 @@ export async function bringLink(app: App, link: string, ask: (article: Article) 
   return { pages };
 }
 export async function takeLink(app: App, link: string): Promise<Got | null> {
-  if (!navigator.onLine) { await choose('Offline. Fetching a web page needs a connection.', []); return null; }
+  const plain: Card = { title: link.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''), url: link };
+  if (!navigator.onLine) return explain(new Refused('Offline. Fetching a web page needs a connection.'), undefined, plain);
   try {
     return await bringLink(app, link, ({ title, short }) => choose<How>(short ? `Only a few words came through from ${title}. For all of it, open it in the browser, choose Print, then Save as PDF.` : title, [
-      { label: 'Write on it', value: 'pages', note: 'As pages, easy to read' }, { label: 'Use the text', value: 'words', note: 'Typed words to change' }]));
-  } catch (error) { return explain(error); }
+      { label: 'Write on it', value: 'pages', note: 'As pages, easy to read' }, { label: 'Use the text', value: 'words', note: 'Typed words to change' }, AS_CARD]));
+  } catch (error) { return explain(error, undefined, plain); }
 }
 
 /** Asks for an address. */
@@ -142,7 +149,7 @@ export async function takeFromDrive(app: App, chosen?: Found): Promise<Got | nul
   const own = OWN[file.mimeType], origin: Asset['origin'] = { kind: 'drive', ref: file.id, fetchedAt: Date.now() };
   try {
     checkSize(Number(file.size ?? 0), file.name);
-    if (!own && /^application\/vnd\.google-apps\./.test(file.mimeType)) throw new Refused(`${file.name} is a kind of Google file that has no pages to draw on.`);
+    if (!own && /^application\/vnd\.google-apps\./.test(file.mimeType)) return await explain(new Refused(`${file.name} is a kind of Google file that has no pages to draw on.`), undefined, file.webViewLink ? { title: file.name, url: file.webViewLink } : undefined);
     const how = own ? await askHow(file.name, file.mimeType === DOC, own === 'Google Sheet') : 'pages';
     if (!how) return null;
     const got = await during(`Fetching ${file.name}`, fetched(app, file, how));
@@ -159,8 +166,19 @@ export async function newFromWords(app: App, { words, title, note }: Extract<Got
   app.go(`item/${id}`);
 }
 
+/** Says that it cannot be drawn on, and offers a note with its card on the first page. */
+async function newFromCard(app: App, card: Card, parent: Id | null): Promise<void> {
+  if (card.only && !(await choose(`${card.title} cannot be drawn on. It can sit in a note as a small card that opens it.`, [{ label: 'Make a note with it', value: true }]))) return;
+  const id = ulid(), page = newPage(id, { ...deviceSize(app.phone), paper: lastPaper() }, null), at = { x: page.width * 0.2, y: page.height * 0.12 };
+  app.saver.save([...(card.asset ? [{ t: 'asset.put' as const, a: card.asset }] : []), ...itemOps(id, { kind: 'notebook', parent, title: card.title.replace(/\.[a-z0-9]{1,8}$/i, '') }), { t: 'page.put', p: page },
+    { t: 'placed.put', o: { ...placedCard(card, page), ...at, id: ulid(), page: page.id, layer: page.layers[0]!.id, order: 'a', angle: 0 } }]);
+  await app.saver.idle();
+  app.go(`item/${id}`);
+}
+export const placedCard = ({ title, url, asset }: Card, page: { width: number }) => ({ kind: 'card' as const, title, ...(url ? { url } : {}), ...(asset ? { file: asset.sha256 } : {}), ...cardSize(page) });
+
 /** Opens what was brought in as a document of its own. */
-export const openNew = (app: App, got: Got, parent: Id | null): Promise<void> => ('pages' in got ? newDocument(app, got.pages, parent) : newFromWords(app, got, parent));
+export const openNew = (app: App, got: Got, parent: Id | null): Promise<void> => ('pages' in got ? newDocument(app, got.pages, parent) : 'card' in got ? newFromCard(app, got.card, parent) : newFromWords(app, got, parent));
 
 /** Pictures of every page to tap, and a line to write their numbers in. Each keeps up with the other. */
 function pagePicker(app: App, { asset, sizes }: Brought): { body: HTMLElement[]; use: (close: (numbers: number[]) => void) => HTMLButtonElement; stop: () => void } {
@@ -231,12 +249,13 @@ export async function choosePages(app: App, brought: Brought): Promise<number[] 
 }
 
 /** Asks where they go: on the page being written on, or as pages of their own. */
-export function put({ asset }: Brought, { length }: readonly number[]): Promise<'here' | 'before' | 'after' | null> {
+export function put({ asset }: Brought, { length }: readonly number[]): Promise<'here' | 'before' | 'after' | 'card' | null> {
   const many = length > 1, own = many ? 'As new pages' : 'As a new page';
   return choose(many ? `Where should these ${length} pages go?` : `Where should ${asset.mime === 'application/pdf' ? 'this page' : 'this photo'} go?`, [
     ...(length <= MOST_HERE ? [{ label: 'On this page', value: 'here' as const, note: 'Move and resize it' }] : []),
     { label: `${own}, after this one`, value: 'after' },
     { label: `${own}, before this one`, value: 'before' },
+    AS_CARD,
   ]);
 }
 

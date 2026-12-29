@@ -10,7 +10,6 @@ const OFFICE: Record<string, Office> = {
   pptx: { mime: `${O}presentationml.presentation`, as: `${G}presentation`, what: 'PowerPoint' }, ppt: { mime: 'application/vnd.ms-powerpoint', as: `${G}presentation`, what: 'PowerPoint' },
   xlsx: { mime: `${O}spreadsheetml.sheet`, as: `${G}spreadsheet`, what: 'Excel' }, xls: { mime: 'application/vnd.ms-excel', as: `${G}spreadsheet`, what: 'Excel' },
 };
-export const OFFICE_FILES = Object.keys(OFFICE).map((e) => `.${e}`).join(',');
 /** Google's own kinds that have pages. */
 export const OWN: Record<string, 'Google Doc' | 'Google Slides' | 'Google Sheet'> = { [DOC]: 'Google Doc', [`${G}presentation`]: 'Google Slides', [`${G}spreadsheet`]: 'Google Sheet' };
 

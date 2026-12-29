@@ -13,7 +13,9 @@ import { trashedBy } from '../model/library';
 import { itemOps, sizeOf, type PageSize } from '../model/make';
 import type { Id, Item } from '../model/types';
 import type { Touched } from '../store/idb';
-import { askLink, choosePages, FILES, layOut, PHOTO, pickFile, put, take, takeFromDrive, type Brought, type Got } from './bring';
+import { isCard } from '../ink/cards';
+import { openPlaced } from './cards';
+import { askLink, choosePages, layOut, PHOTO, pickFile, placedCard, put, take, takeFromDrive, type Brought, type Card, type Got } from './bring';
 import { assetOps, pagesFrom } from '../files/bring';
 import { BOTH, lasting, linkProblem, linkToDoc } from './link';
 import { sendAs } from './send';
@@ -212,10 +214,14 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
         if (rest) byWord = true;
         if (next.length > 0) select(next, byWord); else selection?.close();
       } else if (twice && isInk(found)) select(wordAround(session.visible(), found));
+      else if (twice && isCard(found.picture)) { lastTap.time = 0; void openThing(found); }
       else if (!on || had.length > 1) select([found], !isInk(found));
       return;
     }
     if (selection) { if (!held && !add) selection.close(); return; }
+    // While reading there is nothing to choose, so one tap opens a card.
+    const card = phone && !writing && !busy ? thingAt(at) : null;
+    if (card && isCard(card.picture)) { lastTap.time = 0; void openThing(card); return; }
     const spot = () => { const b = stage.getBoundingClientRect(); return { x: at.client.x - b.left, y: at.client.y - b.top }; };
     if (mode === 'type' && writing) { openEditor(spot()); return; }
     if (ticked) { lastTap.time = 0; session.toggleTick(box!.id); return; }
@@ -361,7 +367,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
         void navigator.clipboard?.writeText('Handwriting').catch(() => {});
       },
       tapped: (at, add, finger) => { if (mode === 'point') tapped(spotAt(at, finger), add); },
-      menu: (at) => pageMenu(spotAt(at)), arrange: arrangeMenu,
+      menu: (at) => pageMenu(spotAt(at)), arrange: arrangeMenu, open: (d) => void openThing(d),
       convert: (list) => void toText(list),
       gather: () => gather(!gathering),
       closed: () => { selection = null; if (!swapping) gathering = false; refresh(); if (!swapping) void takeIn(); },
@@ -655,12 +661,12 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     const what = await choose<'photo' | 'camera' | 'file' | 'drive' | 'web'>('Insert', [
       { label: 'Photo', value: 'photo', node: Image },
       ...(phone ? [{ label: 'Take a photo', value: 'camera' as const, node: Camera }] : []),
-      { label: 'File', value: 'file', node: FileText, note: 'PDF, Word and more' },
+      { label: 'File', value: 'file', node: FileText, note: 'PDF, Word or any other' },
       { label: 'From Google Drive', value: 'drive', node: Cloud },
       { label: 'Web page', value: 'web', node: Globe },
     ]);
     if (!what) return;
-    const file = what === 'drive' || what === 'web' ? null : await pickFile(what === 'file' ? FILES : PHOTO, what === 'camera');
+    const file = what === 'drive' || what === 'web' ? null : await pickFile(what === 'file' ? '' : PHOTO, what === 'camera');
     const got = what === 'web' ? await askLink(app) : what === 'drive' ? await takeFromDrive(app) : file && (await take(app, file, { kind: what === 'camera' ? 'camera' : 'device', fetchedAt: Date.now() }));
     if (got && !stopped) await add(got);
     void app.files.run();
@@ -668,6 +674,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
 
   async function add(got: Got): Promise<void> {
     if ('pages' in got) return bring(got.pages);
+    if ('card' in got) { putCard(got.card); return; }
     const where = await choose<'before' | 'after'>('Where should the words go?', [{ label: 'New pages, after this one', value: 'after' }, { label: 'New pages, before this one', value: 'before' }]);
     if (!where || stopped) return;
     const { page } = session, made = overPages(item, { width: page.width, height: sizeOf(page)?.height ?? page.height, paper: page.background ? 'plain' : page.paper, ...(page.textWidth ? { textWidth: page.textWidth } : {}) }, got.words);
@@ -675,14 +682,35 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     if (got.note) say(got.note);
   }
 
+  /** The part of the page in view. */
+  function inView() {
+    const { page } = session, seen = boxOnPage(view.place, { x0: 0, y0: 0, x1: stage.clientWidth, y1: stage.clientHeight });
+    return { x0: Math.max(0, seen.x0), y0: Math.max(0, seen.y0), x1: Math.min(page.width, seen.x1), y1: Math.min(page.height, seen.y1) };
+  }
+
+  function putCard(card: Card): void {
+    if (card.asset) app.saver.save([{ t: 'asset.put', a: card.asset }]);
+    const o = placedCard(card, session.page), seen = inView();
+    useMode('point');
+    select(session.place([{ ...o, x: Math.max(0, (seen.x0 + seen.x1 - o.w) / 2), y: (seen.y0 + seen.y1 - o.h) / 2 }]));
+    refresh();
+    say(card.only ? `${card.title} cannot be drawn on, so it is a small card. Double tap it to open it.` : 'Drag to move. Double tap to open it.');
+  }
+
+  async function openThing(d: Drawn): Promise<void> {
+    if (!d.picture || busy) return;
+    const said = await openPlaced(app, d.picture, (id) => { const at = session.indexOf(id); if (at >= 0) void showPage(at); return at >= 0; });
+    if (said && !stopped) say(said);
+  }
+
   async function bring(brought: Brought): Promise<void> {
     const numbers = await choosePages(app, brought);
     const where = numbers && !stopped && (await put(brought, numbers));
     if (!numbers || !where || stopped) return;
+    if (where === 'card') { const asset = brought.from ?? brought.asset; putCard({ title: asset.name, asset }); return; }
     app.saver.save(assetOps(brought));
     if (where !== 'here') { session.insertPages((after, before) => pagesFrom(brought, session.item, numbers, after, before), where === 'before'); return; }
-    const { page } = session, seen = boxOnPage(view.place, { x0: 0, y0: 0, x1: stage.clientWidth, y1: stage.clientHeight });
-    const pictures = layOut(brought, numbers, { x0: Math.max(0, seen.x0), y0: Math.max(0, seen.y0), x1: Math.min(page.width, seen.x1), y1: Math.min(page.height, seen.y1) });
+    const pictures = layOut(brought, numbers, inView());
     // With the pointer, a tap beside the picture lets go of it and marks nothing.
     useMode('point');
     select(session.place(pictures));

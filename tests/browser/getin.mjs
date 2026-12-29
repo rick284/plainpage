@@ -37,7 +37,7 @@ const ask = async (address) => { await tap('New'); await pick(/^Web page/); awai
 await check('a web page says it needs Google, then comes in as pages with its title, address, date and pictures', async () => {
   await home();
   await ask('news.example/story');
-  await page.getByText(/need Google connected/).waitFor(); await tap('OK');
+  await page.getByText(/need Google connected/).waitFor(); await tap('Cancel');
   await page.goto(`${url}/#/settings`); await page.evaluate(() => { location.href = '/api/auth-start'; });
   await page.waitForTimeout(1500);
   await home(); await ask('news.example/story');
@@ -58,7 +58,7 @@ await check('its words can be used instead, a PDF at an address is a PDF, and an
   assert.ok((await all('blocks')).join().includes('Paragraph 11'));
   await home(); await ask('https://news.example/plan.pdf'); await opened();
   await home(); await ask('https://news.example/empty');
-  await page.getByText(/Save as PDF/).waitFor(); await tap('OK');
+  await page.getByText(/Save as PDF/).waitFor(); await tap('Cancel');
   await ask('not an address'); await page.getByText(/not a web address/).waitFor(); await tap('OK');
 });
 

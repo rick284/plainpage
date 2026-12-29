@@ -1,4 +1,5 @@
 import { finished, inOrder, paintDrawn, type Drawn } from '../ink/drawn';
+import { webLink } from '../ink/cards';
 import { ready } from '../ink/pictures';
 import type { Block, Page, Run } from '../model/types';
 import type { Draft } from '../text/blocks';
@@ -37,7 +38,7 @@ async function inkPicture(page: Page, ink: readonly Drawn[]): Promise<{ data: Ui
 
 /** What both kinds of Word file are made with. */
 async function maker() {
-  const { Document, HeadingLevel, ImageRun, Packer, PageBreak, Paragraph, TextRun } = await import('docx');
+  const { Document, ExternalHyperlink, HeadingLevel, ImageRun, Packer, PageBreak, Paragraph, TextRun } = await import('docx');
   type Line = InstanceType<typeof Paragraph>;
   const picture = (type: 'png' | 'jpg', data: Uint8Array, width: number, height: number, alt: string) =>
     new Paragraph({ children: [new ImageRun({ type, data, transformation: { width, height }, altText: { name: alt, title: alt, description: alt } })] });
@@ -64,7 +65,12 @@ async function maker() {
     title, creator: 'Plainpage', numbering: { config: [{ reference: 'numbers', levels: Array.from({ length: 9 }, (_, level) => ({ level, format: 'decimal' as const, text: `%${level + 1}.`, style: { paragraph: { indent: { left: 540 + level * STEP, hanging: 360 } } } })) }] },
     sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: margin, bottom: margin, left: margin, right: margin } } }, children }],
   }));
-  return { HeadingLevel, PageBreak, Paragraph, TextRun, picture, paragraph, apart, file };
+  /** A picture cannot be followed, so the address of each card goes under it as words. */
+  const links = (drawn: readonly Drawn[]) => drawn.flatMap(({ picture: o }) => {
+    const link = o?.kind === 'card' ? webLink(o.url) : null;
+    return o && link ? [new Paragraph({ children: [new ExternalHyperlink({ link, children: [new TextRun({ text: o.title, style: 'Hyperlink' })] })] })] : [];
+  });
+  return { links, HeadingLevel, PageBreak, Paragraph, TextRun, picture, paragraph, apart, file };
 }
 
 /** Paragraphs and pictures in order, under a title and a few lines about where they came from. */
@@ -88,7 +94,7 @@ export async function wordFrom(title: string, about: readonly string[], parts: r
  * beside. A page made from a file goes in whole, as a picture.
  */
 export async function wordFile(title: string, pages: AsyncIterable<FlatPage>): Promise<Blob> {
-  const { HeadingLevel, PageBreak, Paragraph, TextRun, picture, paragraph, apart, file } = await maker();
+  const { links, HeadingLevel, PageBreak, Paragraph, TextRun, picture, paragraph, apart, file } = await maker();
   const children: InstanceType<typeof Paragraph>[] = [];
   let first = true;
   for await (const { page, ink, text } of pages) {
@@ -98,7 +104,7 @@ export async function wordFile(title: string, pages: AsyncIterable<FlatPage>): P
     const shown = inOrder(page, ink);
     if (page.background) {
       const k = Math.min(WIDE / page.width, HIGH / page.height), canvas = await finished(page, ink, Math.round(page.width * k * SHARP), text);
-      children.push(picture('jpg', await bytesOf(canvas, 'image/jpeg'), Math.round(page.width * k), Math.round(page.height * k), 'A page with handwriting'));
+      children.push(picture('jpg', await bytesOf(canvas, 'image/jpeg'), Math.round(page.width * k), Math.round(page.height * k), 'A page with handwriting'), ...links(shown));
       continue;
     }
     for (const line of page.heading?.lines ?? []) children.push(new Paragraph({ children: [new TextRun(line.text)], ...(line.style === 'title' ? { heading: HeadingLevel.HEADING_1 } : {}) }));
@@ -109,6 +115,7 @@ export async function wordFile(title: string, pages: AsyncIterable<FlatPage>): P
       children.push(paragraph(box.block));
     }
     put();
+    children.push(...links(shown));
   }
   return file(title, children);
 }

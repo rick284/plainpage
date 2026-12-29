@@ -44,6 +44,9 @@ export function kindOf(bytes: Uint8Array): string | null {
   return null;
 }
 
+/** Whether a file says by its name that it is one of the kinds the app can use. If it is not one inside, it is damaged. */
+export const shouldOpen = (name: string): boolean => /\.(pdf|jpe?g|png|webp|hei[cf]|docx?|pptx?|xlsx?)$/i.test(name);
+
 export function checkSize(bytes: number, name: string): void {
   if (bytes > MOST_BYTES) throw new Refused(`${name} is ${sizeText(bytes)}. The most a file can be is ${sizeText(MOST_BYTES)}.`);
 }

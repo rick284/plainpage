@@ -2,6 +2,7 @@ import { boxOnScreen, toPage, toScreen } from '../ink/place';
 import { boundsOf, type Bounds, union } from '../ink/brush';
 import { inOrder, isInk, paintDrawn, PAPER_COLOUR, type Drawn } from '../ink/drawn';
 import { wordAround, type Change, moved } from '../ink/select';
+import { isCard, pageIn } from '../ink/cards';
 import type { Arrange } from '../ink/stack';
 import type { View } from '../ink/View';
 import type { Layer } from '../model/types';
@@ -9,7 +10,7 @@ import { askCrop } from './crop';
 import { askColour, choose } from './dialog';
 import { button, h, iconButton } from './dom';
 import type { MenuEntry } from './menu';
-import { BoxSelect, BringToFront, SquareDashedMousePointer, X, ClipboardCopy, Copy, CopyPlus, Crop, FileOutput, Palette, Scissors, Trash2, Type } from 'lucide';
+import { BoxSelect, BringToFront, SquareDashedMousePointer, X, ClipboardCopy, Copy, CopyPlus, Crop, ExternalLink, FileOutput, Palette, Scissors, Trash2, Type } from 'lucide';
 import type { DocumentSession } from './session';
 
 const EDGE = 40;
@@ -51,6 +52,8 @@ export interface SelectionHost {
   tapped(at: { x: number; y: number }, add: boolean, finger: boolean): void;
   /** Right clicked, or held still. */
   menu(at: { x: number; y: number }): void;
+  /** Opens what a card stands for, or the page a picture was taken from. */
+  open(d: Drawn): void;
   /** Offers ways to move it over or under other things. */
   arrange(at: { x: number; y: number }): void;
   /** Starts or stops adding to it with every tap. */
@@ -81,11 +84,12 @@ export class Selection {
     const arrange = button('Arrange', () => { const b = arrange.getBoundingClientRect(); to.arrange({ x: b.left, y: b.bottom }); });
     this.#more = button('Select more', () => to.gather());
     this.#menu = h('div', { class: 'selection-menu', role: 'toolbar', 'aria-label': 'Selected' },
+      ...this.#leads().map(({ label, run }) => button(label, run)),
       button('Cut', () => this.cut()),
       button('Copy', () => this.copy()),
       button('Duplicate', () => this.duplicate()),
       button('Delete', () => this.remove(), Trash2),
-      ...(ink.length === 1 && ink[0]!.picture ? [button('Crop', () => void this.#crop())] : []),
+      ...(ink.length === 1 && ink[0]!.picture && !isCard(ink[0]!.picture) ? [button('Crop', () => void this.#crop())] : []),
       ...(ink.some(isInk) ? [button('Colour', () => void this.#colour()), button('Convert to text', () => to.convert(this.ink.filter(isInk)))] : []),
       arrange, button('Copy as image', () => void this.#image()),
       move, this.#more, iconButton(X, 'Deselect', () => this.close()));
@@ -100,6 +104,12 @@ export class Selection {
     });
     to.stage.append(this.#box, this.#menu);
     this.place();
+  }
+
+  /** Where it goes, if it is one thing that goes anywhere. */
+  #leads(): { label: string; run: () => void; node: typeof ExternalLink }[] {
+    const [only] = this.ink, o = this.ink.length === 1 ? only!.picture : undefined;
+    return isCard(o) || pageIn(o?.url) ? [{ label: isCard(o) ? 'Open' : 'Go to its page', run: () => { this.close(); this.to.open(only!); }, node: ExternalLink }] : [];
   }
 
   /** Shows apart the things it holds, so that it is plain what is in it and what only lies between. */
@@ -161,6 +171,7 @@ export class Selection {
   entries(at: { x: number; y: number }, paste: MenuEntry[], word: (() => void) | null): MenuEntry[] {
     const { session, convert } = this.to, some = this.ink.some(isInk);
     return [
+      ...this.#leads(),
       { label: 'Cut', run: () => this.cut(), node: Scissors, keys: 'Ctrl+X' },
       { label: 'Copy', run: () => this.copy(), node: Copy, keys: 'Ctrl+C' },
       ...paste,
@@ -170,7 +181,7 @@ export class Selection {
       { label: 'Deselect', run: () => this.close(), node: X, keys: 'Esc' },
       ...(word ? [{ label: 'Select whole word', run: word, node: BoxSelect }] : []),
       ...(some ? [{ label: 'Colour', run: () => void this.#colour(), node: Palette }, { label: 'Convert to text', run: () => convert(this.ink.filter(isInk)), node: Type }] : []),
-      ...(this.ink.length === 1 && this.ink[0]!.picture ? [{ label: 'Crop', run: () => void this.#crop(), node: Crop }] : []),
+      ...(this.ink.length === 1 && this.ink[0]!.picture && !isCard(this.ink[0]!.picture) ? [{ label: 'Crop', run: () => void this.#crop(), node: Crop }] : []),
       { label: 'Arrange', run: () => this.to.arrange(at), node: BringToFront },
       { label: 'Copy as image', run: () => void this.#image(), node: ClipboardCopy },
       { label: 'Move to page', run: () => void this.#toPage(), node: FileOutput, off: session.pages.length < 2 },
