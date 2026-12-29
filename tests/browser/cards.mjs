@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import JSZip from 'jszip';
 import { PDFDocument, PDFName } from 'pdf-lib';
-import { check, context, finish, launch, page, settled, shot, tap, url } from './harness.mjs';
+import { check, context, draw, finish, launch, page, penAway, PHONE, settled, shot, tap, touch, url, usePen } from './harness.mjs';
 
 const zip = Buffer.from(await new JSZip().file('a.txt', 'Steel').generateAsync({ type: 'uint8array' }));
 const pdf = async () => { const d = await PDFDocument.create(); d.addPage([595, 842]).drawText('Alpha', { x: 60, y: 760 }); return Buffer.from(await d.save()); };
@@ -95,5 +95,65 @@ await check('Search finds a card by its name and its address', async () => {
   }
 });
 
+await check('a circled part of a page goes into another note as a picture, and leads back to its page', async () => {
+  const note = async (name) => { await page.goto(`${url}/#/`); await page.locator('.files').waitFor(); await tap('New'); await tap('Notebook'); await page.getByRole('textbox', { name: 'Name' }).fill(name); await tap('Create'); await opened(); };
+  const circle = async (x0, y0, x1, y1) => { await page.mouse.move(x0, y0); await page.mouse.down(); for (const p of [[x1, y0], [x1, y1], [x0, y1], [x0, y0]]) await page.mouse.move(...p, { steps: 6 }); await page.mouse.up(); };
+  const pictures = async () => (await all('placed')).filter((r) => r.put && !r.removed).map((r) => r.value).filter((o) => o.kind === 'image' && o.url);
+  await note('Diary'); await note('Site plan');
+  await usePen('B'); await draw(500, 300); await penAway();
+  const strokes = (await all('strokes')).length;
+  await tap('More'); await pick('Capture part of the page');
+  await page.getByText(/Circle the part/).waitFor();
+  await circle(400, 200, 900, 500);
+  await shot('capture-where');
+  await pick('Diary'); await page.getByText('It is in Diary, on page 1.').waitFor(); await pick('Go there'); await page.getByRole('button', { name: 'Close Diary' }).waitFor(); await settled();
+  await page.waitForTimeout(500); await shot('capture-there');
+  assert.equal((await all('strokes')).length, strokes, 'the loop is not ink');
+  const [one] = await pictures(), ratio = one.w / one.h;
+  assert.ok(Math.abs(ratio - 500 / 300) < 0.05, `${ratio}`);
+  assert.equal(one.title, 'From Site plan, page 1');
+  // Ink is in the picture, not only paper.
+  const dark = await page.evaluate(([x, y, w, h]) => { const c = document.querySelector('.paper'), k = c.width / c.clientWidth, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 90) n++; return n; }, [0, 0, 0, 0]);
+  assert.ok(dark > 200, `${dark} dark dots`);
+  // A second goes below the first, not over it.
+  await page.goBack(); await page.getByRole('button', { name: 'Close Site plan' }).waitFor(); await settled();
+  await tap('More'); await pick('Capture part of the page'); await circle(400, 200, 900, 500); await pick('Diary'); await tap('Cancel');
+  const [a, b] = (await pictures()).sort((x, y) => x.y - y.y);
+  assert.ok(b.page !== a.page || b.y >= a.y + a.h, 'they do not overlap');
+  // The next loop draws again.
+  await usePen('B'); await draw(500, 600); await penAway(); await settled();
+  assert.equal((await all('strokes')).length, strokes + 1);
+  // Back to where it came from.
+  await page.goto(`${url}/#/`); await page.locator('.files').waitFor(); await page.getByRole('button', { name: /^Diary/ }).click(); await opened();
+  await page.getByRole('button', { name: 'Close Diary' }).waitFor(); await tap('Pointer'); await page.keyboard.press('Control+a');
+  await page.keyboard.press('Escape');
+  const view = await page.evaluate(() => { const c = document.querySelector('.paper').getBoundingClientRect(); return [c.left + c.width / 2, c.top]; });
+  await page.mouse.click(view[0], view[1] + 250);
+  await page.locator('.selection-menu').getByRole('button', { name: 'Go to its page' }).click();
+  await page.getByRole('button', { name: 'Close Site plan' }).waitFor();
+});
+
+await check('Escape gives up on a capture, and a tiny loop says it was too small', async () => {
+  await tap('More'); await pick('Capture part of the page'); await page.keyboard.press('Escape');
+  await tap('More'); await pick('Capture part of the page');
+  await page.mouse.move(500, 300); await page.mouse.down(); await page.mouse.move(508, 308, { steps: 4 }); await page.mouse.move(500, 300, { steps: 4 }); await page.mouse.up();
+  await page.getByText(/too small/).waitFor();
+});
+
 await context.close();
+await check('phone: a finger circles part of a page while reading, and one tap opens a card', async () => {
+  await launch(PHONE);
+  await page.goto(url); await page.locator('.files').waitFor();
+  await tap('New'); await give(() => pick(/^File from this device/), 'Beam.dwg', Buffer.from('AC1032 drawing')); await pick('Make a note with it'); await opened();
+  await shot('card-phone');
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.touchscreen.tap(212, 115)]);
+  assert.equal(saved.suggestedFilename(), 'Beam.dwg');
+  await page.touchscreen.tap(212, 500); await tap('More'); await pick('Capture part of the page');
+  await touch('touchStart', [60, 60, 0]); for (const [x, y] of [[340, 60], [340, 300], [60, 300], [60, 62]]) await touch('touchMove', [x, y, 0]); await touch('touchEnd');
+  await pick('New notebook'); const from = page.url(), images = async () => (await all('placed')).filter((r) => r.value.kind === 'image').length, before = await images(); await pick('Go there'); await page.waitForURL((u) => u.href !== from); await opened(); await page.waitForTimeout(500);
+  assert.equal(await images(), before + 1);
+  await shot('capture-phone');
+});
+
+await page.context().close();
 finish('card');

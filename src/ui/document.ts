@@ -1,6 +1,6 @@
 import { behind } from '../ink/behind';
 import { followWords, type Printed } from '../ink/follow';
-import { ArrowDown, ArrowDownToLine, ArrowUp, BoxSelect, BringToFront, Camera, ChevronLeft, ChevronRight, ClipboardPaste, Cloud, CopyPlus, Ellipsis, Eraser, ExternalLink, FileText, Globe, Image, Lasso, Layers, Link2, Menu, MousePointer2, Paperclip, Plus, Redo2, Send, SendToBack, SlidersHorizontal, SquareArrowDown, SquareArrowUp, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
+import { ArrowDown, ArrowDownToLine, ArrowUp, BoxSelect, BringToFront, Camera, ChevronLeft, ChevronRight, ClipboardPaste, Cloud, CopyPlus, Ellipsis, Eraser, ExternalLink, FileText, Globe, Image, Lasso, Layers, Link2, Menu, MousePointer2, Paperclip, Plus, Redo2, Scan, Send, SendToBack, SlidersHorizontal, SquareArrowDown, SquareArrowUp, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
 import { inOrder, isInk, type Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
 import type { InkOptions, InkSurfaceEvents, PointedAt } from '../ink/InkSurface';
@@ -14,6 +14,7 @@ import { itemOps, sizeOf, type PageSize } from '../model/make';
 import type { Id, Item } from '../model/types';
 import type { Touched } from '../store/idb';
 import { isCard } from '../ink/cards';
+import { capture } from './capture';
 import { openPlaced } from './cards';
 import { askLink, choosePages, layOut, PHOTO, pickFile, placedCard, put, take, takeFromDrive, type Brought, type Card, type Got } from './bring';
 import { assetOps, pagesFrom } from '../files/bring';
@@ -105,6 +106,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   /** Adding goes by single lines, or by words, as the choice itself was made. */
   let byWord = true;
   const adding = () => selection !== null && (gathering || keyHeld);
+  /** The next loop drawn is a part of the page to take a picture of. */
+  let capturing = false;
   let editor: Editor | null = null;
   let strip: Strip | null = null;
   let pages: PagesView | null = null;
@@ -167,6 +170,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     menu: (at) => pageMenu(at),
     lasso(loop) {
       busy = false;
+      if (capturing) { stopCapture(); void capture(app, session, title, loop).then((said) => { if (said && !stopped) say(said); if (!stopped) void takeIn(); }, () => { if (!stopped) say('The picture could not be made. Nothing was changed.'); }); return; }
       const caught = loop.length > 2 ? circled(session.visible(), loop) : [];
       if (mode === 'eraser') { session.remove(caught.filter(isInk)); refresh(); void takeIn(); return; }
       if (caught.length > 0) { select(caught); return; }
@@ -177,6 +181,14 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       if (picture) select([picture]); else if (clip.length > 0) void offerPaste(first);
     },
   };
+  function startCapture(): void {
+    closeEditor();
+    closeStrip();
+    capturing = true;
+    refresh();
+    say('Circle the part of the page to capture. To stop, choose any tool.');
+  }
+  function stopCapture(): void { capturing = false; refresh(); }
   /** The topmost picture at a spot on the page. */
   const pictureAt = (at: { x: number; y: number }) => inOrder(session.page, session.visible()).findLast((d) => touches(d, at));
   /** What was chosen before a box that adds to it. */
@@ -251,6 +263,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       pasting,
       { label: 'Select all', run: selectAll, node: BoxSelect, keys: 'Ctrl+A', off: session.visible().length === 0 },
       { label: 'Insert photo or file', run: () => void insert(), node: Paperclip },
+      { label: 'Capture part of the page', run: startCapture, node: Scan },
       'line',
       { label: 'Undo', run: () => void step('undo'), node: Undo2, off: !session.canUndo },
       { label: 'Redo', run: () => void step('redo'), node: Redo2, off: !session.canRedo },
@@ -556,6 +569,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
 
   function useMode(next: Mode): void {
     selection?.close();
+    capturing = false;
     if (next !== 'type') closeEditor();
     mode = next;
     if (next === 'a' || next === 'b') {
@@ -594,6 +608,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     closeEditor();
     panel.close();
     writing = !writing;
+    capturing = false;
     barOpen = writing;
     if (!writing) closeStrip();
     refresh();
@@ -825,6 +840,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       ...(session.pages.length > 1 ? [{ label: 'Delete page', value: deletePage, node: Trash2 }] : []),
       { label: 'Page setup', value: () => void setup(), node: SlidersHorizontal },
       ...(source ? [{ label: 'Open original', value: () => { window.open(source, '_blank', 'noopener,noreferrer'); }, node: ExternalLink }] : []),
+      { label: 'Capture part of the page', value: startCapture, node: Scan },
       { label: 'Go to page', value: scrub },
       ...(phone ? [{ label: strip ? 'Close writing strip' : 'Writing strip', value: strip ? closeStrip : openStrip }] : []),
       ...(view.isWhole ? [] : [{ label: 'Full page', value: () => { view.showWhole(); moved(); } }]),
@@ -890,8 +906,8 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
 
   function refresh(): void {
     const options: InkOptions = {
-      mode: mode === 'eraser' ? (eraser === 'circle' ? 'lasso' : 'erase') : mode === 'lasso' ? 'lasso' : 'draw',
-      fingerDraws: phone, reading: !writing || mode === 'type' || mode === 'point' || adding(), pointing: writing && (mode === 'point' || adding()), still: !phone && recall('still', false),
+      mode: capturing ? 'lasso' : mode === 'eraser' ? (eraser === 'circle' ? 'lasso' : 'erase') : mode === 'lasso' ? 'lasso' : 'draw',
+      fingerDraws: phone, reading: !capturing && (!writing || mode === 'type' || mode === 'point' || adding()), pointing: !capturing && writing && (mode === 'point' || adding()), still: !phone && recall('still', false),
     };
     if (selection) { selection.adding = adding(); selection.gathering = gathering; }
     for (const s of [surface, strip]) {
@@ -934,6 +950,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
   function key(e: KeyboardEvent): void {
     const at = e.target as HTMLElement;
     if (editor || busy || pages || !writing || at.closest('input, textarea, select, dialog, [contenteditable]') || document.querySelector('dialog')) return;
+    if (capturing && e.key === 'Escape') { e.preventDefault(); stopCapture(); return; }
     const name = e.key.toLowerCase(), up = e.code === 'BracketRight', ctrl = e.ctrlKey || e.metaKey;
     const work = selection && (up || e.code === 'BracketLeft') && ctrl !== e.altKey
       ? () => { if (e.altKey) selectNext(up ? 'above' : 'below'); else selection?.arrange(e.shiftKey ? (up ? 'front' : 'back') : up ? 'forward' : 'backward'); }

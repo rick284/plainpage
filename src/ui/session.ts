@@ -695,7 +695,7 @@ const removedIn = (parts: readonly Part[]) => parts.flatMap((p) => (p.removed ? 
 
 const orderly = (o: Placed) => JSON.stringify([o.page, o.layer, o.order, o.file, o.sheet, o.x, o.y, o.w, o.h, o.angle, o.crop && [o.crop.x, o.crop.y, o.crop.w, o.crop.h], o.z && [o.z.layer, o.z.key]]);
 const samePicture = (a: Placed, b: Placed | undefined) => b !== undefined && orderly(a) === orderly(b);
-const topPicture = (list: Iterable<Drawn>) => [...list].reduce<string | null>((top, { picture }) => (picture && (top === null || picture.order > top) ? picture.order : top), null);
+export const topPicture = (list: Iterable<Drawn>) => [...list].reduce<string | null>((top, { picture }) => (picture && (top === null || picture.order > top) ? picture.order : top), null);
 /** Copies lie over each other as the originals do on `from`, and over what is already on the page they go to. */
 function copies(ink: readonly Drawn[], from: Page, there: Iterable<Drawn>, layer: Id, copy: (d: Drawn, order: string) => Drawn, to = from): Drawn[] {
   const all = [...there];

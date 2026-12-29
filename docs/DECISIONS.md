@@ -352,3 +352,9 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - Anything that could be drawn on can be only a card instead. A web address can be a card with no connection, because nothing is fetched.
 - A double tap opens a card, or one tap while reading on the phone. Files are handed to the phone's Share menu or saved with the downloads, never opened inside the app: a web page or drawing with scripts could reach the notes. Only `http` and `https` addresses are followed.
 - In a sent PDF the card looks as it does on the page, and a web address can be tapped. In Word its name is a link under the picture.
+
+## Capture (30 December, `BUILD-SPEC.md` 10.6)
+
+- More, or a right click, then "Capture part of the page". The next loop drawn is not ink: the box around it becomes a picture of the page as it looks, typed words, ink and any PDF included. The page itself is not changed.
+- It goes at the end of the note chosen: under what is on the last page if there is room at a readable size, or on a new page. It never covers anything.
+- The picture keeps the page it came from in `url`, as `#/page/` and the page's id. Choosing the picture offers "Go to its page", which works on the other device too. It is a flat picture, so changing the source later does not change it.

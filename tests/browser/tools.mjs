@@ -1024,6 +1024,8 @@ await context.close();
 await check('phone: opens to read, writes on request, and the writing strip lands small on the page', async () => {
   await launch(PHONE);
   await newNote('Quick sheet');
+  // Along the bottom of a narrow phone it folds into More. On the left there is room.
+  await more('Move toolbar'); await tap('Left'); await settled();
   assert.ok(await page.getByRole('button', { name: 'Stop writing' }).isVisible());
   await fingers([[60, 120, 300, 160]]);
   await settled();
