@@ -145,6 +145,7 @@ dialog button.row { width: 100%; justify-content: flex-start; padding: 0 var(--u
 dialog h3, .field h3 { margin: 0 0 2px; font-weight: 500; font-size: 13px; color: var(--ink-2); }
 .about { margin-bottom: calc(1.5 * var(--u)); }
 .about p { white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog a.button.row { width: 100%; padding: 0 var(--u); gap: var(--u); border-bottom: 1px solid var(--rule); }
 dialog a.button.main { background: var(--ink); color: var(--paper); }
 dialog.chooser { width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 0; border: 0; }
 dialog.chooser[open] { display: flex; flex-direction: column; }

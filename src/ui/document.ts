@@ -1,6 +1,6 @@
 import { behind } from '../ink/behind';
 import { followWords, type Printed } from '../ink/follow';
-import { ArrowDown, ArrowDownToLine, ArrowUp, BoxSelect, BringToFront, Camera, ChevronLeft, ChevronRight, ClipboardPaste, Cloud, CopyPlus, Ellipsis, Eraser, ExternalLink, FileText, Globe, Image, Lasso, Layers, Menu, MousePointer2, Paperclip, Plus, Redo2, Send, SendToBack, SlidersHorizontal, SquareArrowDown, SquareArrowUp, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
+import { ArrowDown, ArrowDownToLine, ArrowUp, BoxSelect, BringToFront, Camera, ChevronLeft, ChevronRight, ClipboardPaste, Cloud, CopyPlus, Ellipsis, Eraser, ExternalLink, FileText, Globe, Image, Lasso, Layers, Link2, Menu, MousePointer2, Paperclip, Plus, Redo2, Send, SendToBack, SlidersHorizontal, SquareArrowDown, SquareArrowUp, SquarePen, Trash2, Type, Undo2, X, type IconNode } from 'lucide';
 import { inOrder, isInk, type Drawn } from '../ink/drawn';
 import { Gestures } from '../ink/gestures';
 import type { InkOptions, InkSurfaceEvents, PointedAt } from '../ink/InkSurface';
@@ -15,6 +15,7 @@ import type { Id, Item } from '../model/types';
 import type { Touched } from '../store/idb';
 import { askLink, choosePages, FILES, layOut, PHOTO, pickFile, put, take, takeFromDrive, type Brought, type Got } from './bring';
 import { assetOps, pagesFrom } from '../files/bring';
+import { BOTH, lasting, linkProblem, linkToDoc } from './link';
 import { sendAs } from './send';
 import { pageSetup } from './setup';
 import { overPages } from '../text/pages';
@@ -56,6 +57,8 @@ export interface DocumentScreen {
   fileArrived(sha: string): void;
   /** A font some words use has come, so lines may break elsewhere. */
   fontsArrived(): void;
+  /** The notes have just synced: a good moment to look at the Google Doc this one may be linked to. */
+  synced(): void;
   /** Something from outside to put in this note: dropped, pasted or shared. */
   give(get: () => Promise<Got | null>): Promise<void>;
   /** Pastes ink copied in the app. */
@@ -734,6 +737,25 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     refresh();
   }
 
+  async function link(): Promise<void> {
+    const words = await linkToDoc(app, item, title);
+    if (words && !stopped) say(words);
+  }
+  let told: string | null = null;
+  function lookAtDoc(): void {
+    // Words come in when nobody is typing. Until then there is no point in fetching them.
+    if (editor?.busy || busy) return;
+    app.links.look(item).then((done) => {
+      if (!done) return;
+      told = null;
+      if (done.both > 0 && !stopped) say(BOTH);
+    }, (error) => {
+      const words = linkProblem(error);
+      // Said once, and not every minute.
+      if (lasting(error) && !stopped && told !== words) { told = words; say(words); }
+    });
+  }
+
   async function details(): Promise<Item | undefined> { return (await app.store.items()).find((i) => i.id === item); }
   async function tag(): Promise<void> {
     await app.saver.idle();
@@ -767,7 +789,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
     panel.close();
     editor?.flush();
     await app.saver.idle();
-    const favourite = (await details())?.favourite === true, source = await original();
+    const about = await details(), favourite = about?.favourite === true, source = await original();
     const options: { label: string; value: () => void; node?: IconNode }[] = [
       ...bar.folded.filter((i) => !(i.el as HTMLButtonElement).disabled).map((i) => ({ label: i.el === tools.write ? tools.write.title : i.name, value: i.run })),
       ...(clip.length > 0 ? [{ label: 'Paste', value: () => paste() }] : []),
@@ -784,6 +806,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
       { label: 'Recent notes', value: () => void recent() },
       ...(session.page.event ? [{ label: 'Event', value: () => void linkedEvent() }] : []),
       { label: 'Convert to text', value: () => void toText() },
+      { label: about?.doc ? 'Linked Google Doc' : 'Link to a Google Doc', value: () => void link(), node: Link2 },
       { label: 'Rename', value: () => void rename() },
       { label: 'Tags', value: () => void tag() },
       { label: favourite ? 'Remove from favourites' : 'Add to favourites', value: () => app.saver.save(itemOps(item, { favourite: !favourite })) },
@@ -918,6 +941,7 @@ export async function documentScreen(app: App, item: Id, title: string, parent: 
         void app.store.items().then((items) => { title = items.find((i) => i.id === item)?.title ?? title; refresh(); });
       }
     },
+    synced: lookAtDoc,
     async give(get) {
       if (busy) return;
       selection?.close();

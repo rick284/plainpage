@@ -293,6 +293,14 @@ With PDFs made for the test, not real ones, and a pretend Google Drive. This doe
 - Choosing ink by a tap, a second tap for the word, and a dragged box with pen and finger. Adding and taking out with Shift, Ctrl and Select more. Right-click menus on ink, page, overview and files, with deleting and undo.
 - A second device lists the PDF at once, fetches it only when opened, and then shows it with no connection.
 
+### Linked Google Doc, tested by machine, 29 December 2026
+
+Against a pretend Google Docs written for the test. The real one is untested, and this does not count towards the gate.
+
+- Every kind of paragraph goes across, other tabs stay as they were, and formatting on either side survives changes from the other.
+- 6,000 random runs with two devices, a person typing in the Doc, and requests or replies lost: all three always ended the same, and no paragraph was lost that nobody had deleted. The same test fails when any of its safeguards is taken out. An earlier version lost a paragraph once in about 1,600 runs. The cause was found and fixed before it was published, and has a test of its own.
+- To try for real: link a note to a new Doc and to an old one, change both sides, and change one paragraph on both sides at once.
+
 ## Phase 0, already tested by machine
 
 Simulated input in desktop Chromium, 28 December 2026. This does not count towards any gate.

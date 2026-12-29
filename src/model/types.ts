@@ -32,6 +32,19 @@ export interface Item {
   trashedAt?: number;
   source?: { driveFileId: string; mime: string; checksum?: string };
   recognitionAllowed: boolean;
+  doc?: DocLink;
+}
+
+/** A tab of a Google Doc that holds the same typed words as this note. */
+export interface DocLink {
+  id: string;
+  tab: string;
+  name: string;
+  /** What both sides last agreed on (see text/link.ts). */
+  base: [block: Id, note: string, doc?: string][];
+  /** What they agreed on before, kept until the Doc is known to have been written. That write leaves `mark` in the Doc. */
+  was?: [block: Id, note: string, doc?: string][];
+  mark?: string;
 }
 
 export interface Layer { id: Id; name: string; visible: boolean }

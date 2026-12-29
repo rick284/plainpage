@@ -307,6 +307,29 @@ export class IdbStore implements Store {
     return touchedBy(envelopes);
   }
 
+  /**
+   * Saves changes that come from a Google Doc. They count as another device's, so a change made here
+   * meanwhile is kept beside them, and never lost. Sent on like any other.
+   */
+  async receiveFromDoc(ops: readonly NewOp[]): Promise<Touched> {
+    await this.#file();
+    const envelopes: Envelope[] = [];
+    await this.#transact(await this.#open(), [...TABLES, 'outbox', 'meta'], async (tx) => {
+      const [clock, loaded] = await Promise.all([this.#clock(tx), this.#load(tx, ops as readonly Op[])]);
+      const device = `${clock.device}.doc`;
+      for (const op of ops) {
+        const envelope: Envelope = { v: 1, opId: ulid(), clock: { n: Math.max(0, ...Object.values(clock.seen)) + 1, device }, op: op as Op };
+        clock.seen[device] = envelope.clock.n;
+        this.#reduceInto(loaded, envelope);
+        tx.objectStore('outbox').put(envelope);
+        envelopes.push(envelope);
+      }
+      this.#putAll(tx, loaded);
+      tx.objectStore('meta').put(clock, 'clock');
+    });
+    return touchedBy(envelopes);
+  }
+
   /** After an update, takes in changes the older app could not understand. */
   async learnUnknown(): Promise<Touched> {
     let known: Envelope[] = [];

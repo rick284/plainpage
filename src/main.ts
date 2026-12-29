@@ -12,6 +12,9 @@ import { Saver } from './store/saver';
 import type { NewOp } from './store/store';
 import { Sync } from './sync/sync';
 import { FileSync } from './sync/files';
+import { DocLinks } from './sync/docs';
+import { Docs } from './google/docs';
+import { heightFor } from './ui/session';
 import { Shelf } from './files/shelf';
 import { Backdrops } from './files/backdrops';
 import { describe } from './files/bring';
@@ -47,7 +50,7 @@ const calendar = new Calendar(new CalendarApi(account), new CalendarStore(), asy
 const sync = new Sync(store, drive, {
   status(status) {
     app.watch?.(status);
-    if (status.kind === 'ok' && !status.working && status.waiting === 0) { void files.run(); void backups.weekly(); }
+    if (status.kind === 'ok' && !status.working && status.waiting === 0) { void files.run(); void backups.weekly(); open?.synced(); }
   },
   arrived(touched) {
     if (open) open.arrived(touched);
@@ -61,6 +64,14 @@ const sync = new Sync(store, drive, {
     });
   },
   awake: () => document.visibilityState === 'visible',
+});
+const links = new DocLinks(store, new Docs(account), drive, sync, {
+  arrived(touched) { if (open) open.arrived(touched); },
+  saved: () => saver.idle(),
+  async alone(item, work) {
+    return navigator.locks.request(`plainpage-doc-${item}`, { ifAvailable: true }, async (lock) => { if (lock) await work(); return lock !== null; });
+  },
+  height: heightFor,
 });
 const backups = new Backups(store, drive, async () => {
   do await new Promise((resolve) => requestIdleCallback(resolve, { timeout: 200 })); while (open && (await new Promise((resolve) => setTimeout(resolve, 1000)), true));
@@ -81,7 +92,7 @@ putBehind(backdrops);
 whenFontsArrive(() => open?.fontsArrived());
 
 const app: App = {
-  store, saver, sync, drive, backups, calendar, shelf, files, fresh: null, watch: null, persisted: null, offlineReady: null,
+  store, saver, sync, drive, links, backups, calendar, shelf, files, fresh: null, watch: null, persisted: null, offlineReady: null,
   phone: /Android/i.test(navigator.userAgent),
   go(route) {
     if (location.hash === `#/${route}`) void show();
@@ -155,7 +166,10 @@ async function show(again = false): Promise<void> {
   try {
     const screen = await screenFor(location.hash.slice(2));
     if (turn !== showing) return;
+    const left = open?.item;
     open?.stop();
+    // Whatever was typed last goes to its Google Doc after the note is closed.
+    if (left && (!('item' in screen) || screen.item !== left)) void links.look(left, 0).catch(() => {});
     open = screen instanceof HTMLElement ? null : screen;
     root.replaceChildren(screen instanceof HTMLElement ? screen : screen.el);
     if (scrolled) root.querySelector('.items')?.scrollTo(0, scrolled);

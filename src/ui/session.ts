@@ -380,8 +380,8 @@ export class DocumentSession {
     const fields: Partial<Page> = {};
     if (start !== (page.textTop ?? usualTop(page))) fields.textTop = start;
     // The page grows to hold what is typed.
-    const bottom = (layoutText({ ...page, ...fields }, after)?.bottom ?? 0) + FOOT, more = Math.round((sizeOf(page)?.height ?? page.height) / 2);
-    if (bottom > page.height) fields.height = page.height + Math.ceil((bottom - page.height) / more) * more;
+    const height = heightFor({ ...page, ...fields }, after);
+    if (height > page.height) fields.height = height;
 
     // Ink beside a deleted paragraph stays where it is now, not where it was first written.
     const lost = new Set(gone.map((b) => b.id));
@@ -680,6 +680,12 @@ export function lookAt(page: Page, { strokes, blocks, placed: pictures }: Pick<P
 const NO_WORDS: readonly StoredBlock[] = [];
 /** Room left under the last line. */
 const FOOT = 96;
+
+/** How tall a page must be to hold these words. It never gets shorter. */
+export function heightFor(page: Page, words: readonly Block[]): number {
+  const bottom = (layoutText(page, words)?.bottom ?? 0) + FOOT, more = Math.round((sizeOf(page)?.height ?? page.height) / 2);
+  return bottom > page.height ? page.height + Math.ceil((bottom - page.height) / more) * more : page.height;
+}
 const sameText = (a: readonly StoredBlock[], b: readonly StoredBlock[]) =>
   a.length === b.length && a.every((x, i) => x.id === b[i]!.id && sameBlock(x, b[i]!));
 const byId = (ink: readonly Drawn[]) => new Map(ink.map((d) => [d.stroke.id, d]));

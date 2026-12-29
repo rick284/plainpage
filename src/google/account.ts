@@ -33,11 +33,11 @@ export class Account {
       this.#token = null;
       if (again) return this.ask(service, url, init, wait, false);
     }
-    const body = (await reply.json().catch(() => null)) as { error?: { errors?: { reason?: string }[] } } | null;
+    const body = (await reply.json().catch(() => null)) as { error?: { message?: string; errors?: { reason?: string }[] } } | null;
     const reason = body?.error?.errors?.[0]?.reason ?? '';
     if (reason === 'storageQuotaExceeded') throw new GoogleError('full');
     if (reason === 'exportSizeLimitExceeded') throw new GoogleError('too-big');
     if (reply.status === 429 || reply.status >= 500 || /rateLimit|quotaExceeded/i.test(reason)) throw new GoogleError('busy');
-    throw new GoogleError(`${service} ${reply.status}`);
+    throw new GoogleError(`${service} ${reply.status}`, { said: body?.error?.message ?? '' });
   }
 }

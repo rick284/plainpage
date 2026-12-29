@@ -6,7 +6,8 @@ import type { Id, Item } from './types';
 
 /** A whole note again, with everything new, so changing one never changes the other. */
 export function copyItem(item: StoredItem, title: string, pages: readonly { page: StoredPage; content: PageContent }[]): { id: Id; ops: NewOp[] } {
-  const { id: _, changedAt: __, trashedAt: ___, ...fields } = item, id = ulid();
+  const { id: _, changedAt: __, trashedAt: ___, doc: ______, ...fields } = item, id = ulid();
+  // Two notes may not both keep one Doc.
   const ops: NewOp[] = itemOps(id, { ...fields, title, favourite: false } as Partial<Item>);
   for (const { page: { changedAt: ____, event: _____, ...page }, content } of pages) {
     // The calendar goes on opening the first note.

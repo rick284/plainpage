@@ -10,6 +10,7 @@ import type { Saver } from '../store/saver';
 import type { NewOp } from '../store/store';
 import type { Sync, SyncStatus } from '../sync/sync';
 import type { Drive } from '../google/drive';
+import type { DocLinks } from '../sync/docs';
 import type { Backups } from './backups';
 
 export interface App {
@@ -17,6 +18,8 @@ export interface App {
   saver: Saver<NewOp[]>;
   sync: Sync;
   drive: Drive;
+  /** Notes whose typed words are also in a Google Doc. */
+  links: DocLinks;
   backups: Backups;
   calendar: Calendar;
   /** Whole files kept on this device, and the copying of them to and from Drive. */

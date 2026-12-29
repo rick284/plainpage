@@ -110,7 +110,7 @@ export function restoreInto(title: string, changes: readonly Envelope[], made: D
   const itemIds = new Map(kept.map((i) => [i.id, ulid()]));
   const parent = (i: StoredItem): Id => (i.trashedAt ? bin : itemIds.get(parentOf(i, items) ?? '') ?? folder);
   for (const i of kept) {
-    const { id, changedAt: _, trashedAt: __, ...fields } = i;
+    const { id, changedAt: _, trashedAt: __, doc: ___, ...fields } = i;
     ops.push(...itemOps(itemIds.get(id)!, { ...fields, parent: parent(i) } as Partial<Item>));
   }
   const pageIds = new Map<Id, Id>();

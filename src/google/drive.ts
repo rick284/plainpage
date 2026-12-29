@@ -98,6 +98,15 @@ export class Drive {
     }));
   }
 
+  /** An empty Google Doc. */
+  async makeDoc(name: string, parent?: string): Promise<string> {
+    const reply = await this.#ask(`${API}?fields=id`, {
+      method: 'POST', headers: { 'content-type': 'application/json; charset=UTF-8' },
+      body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.document', appProperties: { plainpage: 'export' }, ...(parent ? { parents: [parent] } : {}) }),
+    });
+    return ((await reply.json()) as { id: string }).id;
+  }
+
   /** For files under 5 MB. Arrives whole or not at all. */
   create(file: NewFile, bytes: Uint8Array): Promise<void> {
     const edge = `edge-${crypto.randomUUID()}`;

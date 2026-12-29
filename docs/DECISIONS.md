@@ -325,3 +325,16 @@ Also in Phase 1: copy the Phase 0 test strokes (database `plainpage-phase-0`) in
 - New ink goes above anything brought to the front on its layer, so it is never drawn out of sight.
 - Any colour can be mixed in a box by dragging (asked for by the owner), in place of the browser's own picker. It is the one place with colours running into each other: they are the choice itself, not decoration.
 - Every drawing tool has an opacity, from 5% to 100% (asked for by the owner). A stroke keeps it only if it is not the tool's usual one: 45% for the highlighter, 12% for the shader and 100% for the rest, so ink drawn before looks the same. Changing tool goes back to the usual one. A single line crossing itself does not darken; a second line over it does, which is how shading builds up.
+
+## Linked Google Doc (29 December, `BUILD-SPEC.md` 10.4)
+
+- What both sides last agreed on is kept on the note as one short code for each paragraph, so it can be seen which side changed. It holds no words.
+- Only words and the kind of paragraph go across. A changed paragraph is changed only where its letters differ, so bold, links and comments on the rest of it stay, on both sides.
+- A checkbox is a typed ☐ or ☑ in the Doc. Google does not say whether a box in its own checklists is ticked.
+- What comes from the Doc is saved as if from another device. Something typed here at the same moment is then kept beside it, and never replaced.
+- Notes are synced before the Doc is read and again before it is written, so the other device never takes words in the Doc for new ones. Each write also moves an unseen mark (a named range) in the tab. It arrives with the words or not at all, so a write whose reply was lost is never guessed at. Going by which words matched was tried first, and could lose a new paragraph when the same edit had been made in both places.
+- A paragraph changed on both sides becomes two paragraphs, one after the other, in both places. One deleted on one side and changed on the other stays.
+- A tab emptied all at once does not empty the note. The person is told, and can put the words back or unlink. The same goes for a deleted tab. Suggested changes must be accepted or rejected first.
+- It is checked when the note opens, after each sync while it is open (at most every 15 seconds), and when it is closed. A note that is not open is not checked.
+- A new Doc has its one tab named Plainpage. In a Doc that has one already, the next is "Plainpage 2". A copy of a note, or one restored from a backup, is not linked.
+- My files says when a device is not syncing (asked for by the owner), after the phone had never been connected and nothing had said so.
